@@ -47,6 +47,22 @@ impl<'a> Engine<'a> {
         }
     }
 
+    pub fn keyboard_trigger(&self, down: &[bool], suspended: bool) -> Option<usize> {
+        if !self.initialized {
+            return None;
+        }
+        let map = if self.profile.shift.is_some_and(|index| down[index]) {
+            &self.profile.shift_map
+        } else if self.desktop_on && !suspended {
+            &self.profile.desktop
+        } else {
+            return None;
+        };
+        down.iter().enumerate().position(|(index, active)| {
+            *active && !self.previous[index] && matches!(map.get(&index), Some(Action::Keyboard))
+        })
+    }
+
     pub fn update(
         &mut self,
         down: &[bool],
@@ -170,6 +186,37 @@ mod tests {
         fn click(&mut self, right: bool) {
             self.1.push(right);
         }
+    }
+
+    #[test]
+    fn keyboard_uses_fresh_presses_in_the_active_map() {
+        let profile = Profile::parse(
+            r#"<profile device="*" desktopOnStart="true">
+            <toggle><control id="button:0"/><control id="button:1"/></toggle>
+            <shift control="button:2"/>
+            <desktop><keyboard control="button:3"/></desktop>
+            <shiftMap><keyboard control="button:4"/></shiftMap></profile>"#,
+        )
+        .unwrap();
+        let mut engine = Engine::new(&profile);
+        let mut output = Recording::default();
+        let now = Instant::now();
+        let mut down = [false; 5];
+        down[3] = true;
+        engine.update(&down, false, now, &mut output);
+        assert_eq!(engine.keyboard_trigger(&down, false), None);
+        down[3] = false;
+        engine.update(&down, false, now, &mut output);
+        down[3] = true;
+        assert_eq!(engine.keyboard_trigger(&down, false), Some(3));
+        assert_eq!(engine.keyboard_trigger(&down, true), None);
+        down[2] = true;
+        assert_eq!(engine.keyboard_trigger(&down, false), None);
+        down[4] = true;
+        assert_eq!(engine.keyboard_trigger(&down, true), Some(4));
+        engine.reset(&mut output);
+        assert_eq!(engine.keyboard_trigger(&down, false), None);
+        assert!(engine.desktop_on);
     }
 
     #[test]

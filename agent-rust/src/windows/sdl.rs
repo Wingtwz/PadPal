@@ -35,6 +35,7 @@ pub struct Sdl {
     flush_events: unsafe extern "C" fn(u32, u32),
     ids: unsafe extern "C" fn(*mut i32) -> *mut u32,
     free: unsafe extern "C" fn(*mut c_void),
+    pad_mapping: unsafe extern "C" fn(Pad) -> *mut c_char,
     name: unsafe extern "C" fn(u32) -> *const c_char,
     open: unsafe extern "C" fn(u32) -> Pad,
     close: unsafe extern "C" fn(Pad),
@@ -113,6 +114,10 @@ impl Sdl {
                 unsafe extern "C" fn(*mut i32) -> *mut u32
             ),
             free: function!("SDL_free", unsafe extern "C" fn(*mut c_void)),
+            pad_mapping: function!(
+                "SDL_GetGamepadMapping",
+                unsafe extern "C" fn(Pad) -> *mut c_char
+            ),
             name: function!(
                 "SDL_GetJoystickNameForID",
                 unsafe extern "C" fn(u32) -> *const c_char
@@ -303,6 +308,33 @@ impl Drop for Sdl {
     }
 }
 
+const KEYBOARD_BUTTONS: [i32; 8] = [0, 11, 12, 13, 14, 1, 2, 3];
+
+fn raw_mapping(input: &str) -> Vec<Reader> {
+    let number = |value: &str| value.trim_end_matches('~').parse::<i32>().ok();
+    if let Some(button) = input.strip_prefix('b').and_then(number) {
+        return vec![Reader::Button(button)];
+    }
+    if let Some((hat, mask)) = input
+        .strip_prefix('h')
+        .and_then(|value| value.split_once('.'))
+    {
+        if let (Ok(hat), Ok(mask)) = (hat.parse(), mask.parse()) {
+            return vec![Reader::Hat(hat, mask)];
+        }
+    }
+    for (prefix, directions) in [("+a", &[1][..]), ("-a", &[-1][..]), ("a", &[-1, 1][..])] {
+        if let Some(axis) = input.strip_prefix(prefix).and_then(number) {
+            return directions
+                .iter()
+                .map(|&direction| Reader::Axis(axis, direction))
+                .collect();
+        }
+    }
+    Vec::new()
+}
+
+#[derive(PartialEq, Eq)]
 enum Reader {
     Button(i32),
     PadButton(i32),
@@ -320,6 +352,43 @@ pub struct Gamepad<'a> {
 }
 
 impl Gamepad<'_> {
+    pub fn keyboard_reserved(&self) -> Vec<bool> {
+        let mut reserved: Vec<_> = KEYBOARD_BUTTONS
+            .into_iter()
+            .map(Reader::PadButton)
+            .collect();
+        if !self.pad.is_null() {
+            unsafe {
+                let mapping = (self.sdl.pad_mapping)(self.pad);
+                if !mapping.is_null() {
+                    for field in CStr::from_ptr(mapping).to_string_lossy().split(',').skip(2) {
+                        if let Some((button, input)) = field.split_once(':') {
+                            if matches!(
+                                button,
+                                "a" | "b" | "x" | "y" | "dpup" | "dpdown" | "dpleft" | "dpright"
+                            ) {
+                                reserved.extend(raw_mapping(input));
+                            }
+                        }
+                    }
+                    (self.sdl.free)(mapping.cast());
+                }
+            }
+        }
+        self.readers
+            .iter()
+            .map(|reader| reserved.contains(reader))
+            .collect()
+    }
+
+    pub fn keyboard_buttons(&self) -> Option<[bool; 8]> {
+        if self.pad.is_null() {
+            return None;
+        }
+        // SDL_GamepadButton: SOUTH, DPAD_UP, DOWN, LEFT, RIGHT, EAST, WEST, NORTH.
+        Some(KEYBOARD_BUTTONS.map(|button| unsafe { (self.sdl.get_button)(self.pad, button) }))
+    }
+
     pub fn connected(&self) -> bool {
         unsafe { (self.sdl.connected)(self.joystick.as_ptr()) }
     }

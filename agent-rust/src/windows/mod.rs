@@ -4,6 +4,7 @@ mod admin_windows;
 #[allow(dead_code)]
 mod handoff_probe;
 mod integrity;
+mod keyboard;
 mod sdl;
 mod secure_desktop;
 mod service_control;
@@ -205,7 +206,10 @@ fn run_agent(
     let mut device: Option<Gamepad<'_>> = None;
     let mut rejected = HashSet::new();
     let mut down = vec![false; profile.controls.len()];
+    let mut desktop_down = down.clone();
+    let mut keyboard_reserved = Vec::new();
     let mut engine = Engine::new(profile);
+    let mut keyboard = keyboard::Keyboard::default();
     let mut output = WindowsOutput::default();
     output.diagnostics = service_stop.is_some();
     let protected =
@@ -306,6 +310,7 @@ fn run_agent(
         seen_default |= normal;
         sdl.pump();
         if device.as_ref().is_some_and(|pad| !pad.connected()) {
+            keyboard.close();
             device = None;
             next_discovery = now;
             down.fill(false);
@@ -392,6 +397,9 @@ fn run_agent(
             && tray::input_desktop_is_default()
             && exe_name(foreground_pid).as_deref() == Some("lockapp.exe");
         let output_ready = (output.winlogon.is_some() || normal) && capture.is_available();
+        if !normal || !output_ready {
+            keyboard.close();
+        }
         let route = if normal {
             "Default"
         } else if secure {
@@ -451,13 +459,33 @@ fn run_agent(
         }
         if let Some(pad) = device.as_ref().filter(|_| output_ready) {
             let suspended = !secure && foreground.suspended(foreground_pid, &profile.suspend);
-            let (desktop, changed) = engine.update(&down, suspended, now, &mut output);
+            let trigger = if normal {
+                engine.keyboard_trigger(&down, suspended)
+            } else {
+                None
+            };
+            let was_open = keyboard.is_open();
+            let intercepted = keyboard.consume(pad, profile, &down, trigger);
+            let (desktop, changed) = if let Some(opening_control) = keyboard.opening_control() {
+                if !was_open {
+                    keyboard_reserved = pad.keyboard_reserved();
+                }
+                for (i, state) in desktop_down.iter_mut().enumerate() {
+                    *state = down[i] && !keyboard_reserved[i] && i != opening_control;
+                }
+                engine.update(&desktop_down, suspended, now, &mut output)
+            } else if intercepted {
+                engine.reset(&mut output);
+                (false, false)
+            } else {
+                engine.update(&down, suspended, now, &mut output)
+            };
             if changed {
                 tray.set_desktop_enabled(engine.desktop_on);
                 println!("Desktop: {}", if engine.desktop_on { "on" } else { "off" });
                 pad.rumble();
             }
-            if desktop {
+            if desktop || keyboard.is_open() {
                 if let Some(mapping) = &profile.cursor {
                     let ([x, y], active) = cursor.read(pad, mapping, elapsed);
                     moving |= active;
@@ -465,6 +493,10 @@ fn run_agent(
                         output.motion(MOUSEEVENTF_MOVE, x, y, 0);
                     }
                 }
+            } else {
+                cursor.reset();
+            }
+            if desktop && !keyboard.is_open() {
                 if let Some(mapping) = &profile.scroll {
                     let ([x, y], active) = scroll.read(pad, mapping, elapsed);
                     moving |= active;
@@ -476,7 +508,6 @@ fn run_agent(
                     }
                 }
             } else {
-                cursor.reset();
                 scroll.reset();
             }
         } else {
@@ -556,7 +587,6 @@ pub fn run_saved() -> Result<(), String> {
         .chain(
             folder
                 .ancestors()
-                .nth(3)
                 .map(|root| root.join("agent/Configurador.ps1")),
         )
         .find(|path| path.is_file())
@@ -632,6 +662,16 @@ fn open_configurator(
     profile: &Path,
     dll: &Path,
 ) -> std::io::Result<()> {
+    let script = std::path::absolute(script)?;
+    let profile = std::path::absolute(profile)?;
+    let dll = std::path::absolute(dll)?;
+    let error_log = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .map(|path| path.join("DesktopController"))
+        .and_then(|path| {
+            std::fs::create_dir_all(&path).ok()?;
+            std::fs::File::create(path.join("configurador-error.log")).ok()
+        });
     let child = Command::new(shell)
         .args(["-NoProfile", "-STA", "-File"])
         .arg(script)
@@ -642,7 +682,7 @@ fn open_configurator(
         .creation_flags(CREATE_NO_WINDOW)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stderr(error_log.map_or_else(Stdio::null, Stdio::from))
         .spawn()?;
     println!(
         "Notification area: configurator launched (PID {}).",

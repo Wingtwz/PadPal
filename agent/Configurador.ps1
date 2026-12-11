@@ -316,7 +316,7 @@ function New-MapEditor($Parent, [int] $GridRow) {
             if ($map.Grid.CurrentRow) { Start-Capture $map.Control }
         } catch { Show-Failure $_ }
     }
-    $action = Add-Choice $fields $ui.Action 116 @($ui.Keys, $ui.LeftClick, $ui.RightClick)
+    $action = Add-Choice $fields $ui.Action 150 @($ui.Keys, $ui.LeftClick, $ui.RightClick, $ui.Keyboard)
     $keyFields = [Windows.Forms.FlowLayoutPanel]::new()
     $keyFields.AutoSize = $true
     $keyFields.WrapContents = $false
@@ -442,6 +442,7 @@ function Open-Profile([string] $Path, [string] $Destination = $Path) {
             'bind' { Add-MapRow $map $node.GetAttribute('control') $ui.Keys $node.GetAttribute('keys') $node.GetAttribute('mode') }
             'leftClick' { Add-MapRow $map $node.GetAttribute('control') $ui.LeftClick '' '' }
             'rightClick' { Add-MapRow $map $node.GetAttribute('control') $ui.RightClick '' '' }
+            'keyboard' { Add-MapRow $map $node.GetAttribute('control') $ui.Keyboard '' '' }
         }
     }
     foreach ($map in @($desktopMapEditor, $shiftMapEditor)) {
@@ -512,6 +513,7 @@ function New-ProfileDocument {
                 { $_ -eq $ui.Keys } { [void](Add-Element $map.Element 'bind' @{ control = $control; keys = $keys; mode = $mode }) }
                 { $_ -eq $ui.LeftClick } { [void](Add-Element $map.Element 'leftClick' @{ control = $control }) }
                 { $_ -eq $ui.RightClick } { [void](Add-Element $map.Element 'rightClick' @{ control = $control }) }
+                { $_ -eq $ui.Keyboard } { [void](Add-Element $map.Element 'keyboard' @{ control = $control }) }
             }
         }
     }

@@ -134,7 +134,7 @@ public static partial class ControllerDiagnostic
         }
     }
 
-    private static AgentProfile LoadAgentProfile(string path)
+    private static AgentProfile LoadAgentProfile(string path, bool validateOnly = false)
     {
         var xml = new System.Xml.XmlDocument { XmlResolver = null };
         var settings = new System.Xml.XmlReaderSettings { DtdProcessing = System.Xml.DtdProcessing.Prohibit,
@@ -223,6 +223,17 @@ public static partial class ControllerDiagnostic
                             profile.Scroll = ReadStickMapping(node);
                             continue;
                         }
+                        if (node.Name == "keyboard")
+                        {
+                            var keyboard = ProfileElement(node, "keyboard", "control");
+                            string button = ReadControl(profile, keyboard.GetAttribute("control"));
+                            if (keyboard.HasChildNodes || map.ContainsKey(button))
+                                throw new FormatException("Invalid or duplicate binding: " + button);
+                            if (!validateOnly)
+                                throw new NotSupportedException("The on-screen keyboard requires the native Rust agent.");
+                            map.Add(button, new Binding { Control = button });
+                            continue;
+                        }
                         if (node.Name == "leftClick" || node.Name == "rightClick")
                         {
                             var click = ProfileElement(node, node.Name, "control");
@@ -266,7 +277,7 @@ public static partial class ControllerDiagnostic
 
     public static void ValidateAgentProfile(string path)
     {
-        LoadAgentProfile(path);
+        LoadAgentProfile(path, true);
         Console.WriteLine("Valid profile: " + path);
     }
 

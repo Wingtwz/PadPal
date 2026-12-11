@@ -51,6 +51,7 @@
     Detect = 'Detect'
     LeftClick = 'Left click'
     RightClick = 'Right click'
+    Keyboard = 'Toggle keyboard'
     KeyCombo = 'Key combination'
     Tap = 'Tap'
     Hold = 'Hold'

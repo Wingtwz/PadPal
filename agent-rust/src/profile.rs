@@ -16,6 +16,7 @@ pub enum Control {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Action {
+    Keyboard,
     Keys { keys: Vec<u16>, hold: bool },
     Click { right: bool },
 }
@@ -189,7 +190,7 @@ impl Profile {
                                     parse_cursor(node, speed)?
                                 });
                             }
-                            "bind" | "leftClick" | "rightClick" => {
+                            "bind" | "leftClick" | "rightClick" | "keyboard" => {
                                 let action = if name == "bind" {
                                     element(node, "bind", &["control", "keys", "mode"], &[])?;
                                     let hold = match attribute(node, "mode")? {
@@ -207,6 +208,9 @@ impl Profile {
                                         return Err("Duplicate keys in a binding.".into());
                                     }
                                     Action::Keys { keys, hold }
+                                } else if name == "keyboard" {
+                                    element(node, name, &["control"], &[])?;
+                                    Action::Keyboard
                                 } else {
                                     element(node, name, &["control"], &[])?;
                                     Action::Click {
