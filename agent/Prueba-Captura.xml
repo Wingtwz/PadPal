@@ -1,0 +1,18 @@
+<profile desktopOnStart="true" device="GameSir">
+  <toggle>
+    <control id="pad:back" />
+    <control id="pad:start" />
+  </toggle>
+  <shift control="pad:misc1" />
+  <desktop>
+    <leftStickMouse />
+    <leftClick control="pad:a" />
+    <bind control="pad:leftshoulder" keys="Alt+Tab" mode="tap" />
+    <bind control="padaxis:lefttrigger:+" keys="Alt" mode="hold" />
+    <bind control="padaxis:righttrigger:+" keys="Tab" mode="hold" />
+  </desktop>
+  <shiftMap>
+    <bind control="pad:a" keys="4" mode="tap" />
+    <bind control="pad:b" keys="5" mode="tap" />
+  </shiftMap>
+</profile>

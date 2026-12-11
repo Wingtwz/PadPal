@@ -1,0 +1,17 @@
+<profile desktopOnStart="true" device="*" dedicatedSticks="true">
+  <toggle>
+    <control id="pad:back" />
+    <control id="pad:dpdown" />
+  </toggle>
+  <shift enabled="false" />
+  <desktop>
+    <leftClick control="padaxis:righttrigger:+" />
+    <rightClick control="padaxis:lefttrigger:+" />
+    <bind control="pad:a" keys="Enter" mode="tap" />
+    <bind control="pad:b" keys="Esc" mode="tap" />
+    <bind control="pad:leftshoulder" keys="Alt+Tab" mode="tap" />
+    <cursor stick="left" deadZone="0.20" speed="900" acceleration="1" />
+    <scroll stick="right" deadZone="0.25" speed="12" acceleration="1" />
+  </desktop>
+  <shiftMap />
+</profile>

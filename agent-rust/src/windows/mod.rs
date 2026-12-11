@@ -1,0 +1,924 @@
+#[allow(dead_code)]
+mod admin_windows;
+#[path = "handoff_probe.rs"]
+#[allow(dead_code)]
+mod handoff_probe;
+mod integrity;
+mod sdl;
+mod secure_desktop;
+mod service_control;
+pub(crate) mod session_user;
+mod tray;
+mod winlogon_emitter;
+
+#[allow(unused_imports)]
+pub use winlogon_emitter::run as run_winlogon_emitter;
+
+#[allow(dead_code)]
+pub fn unregister_service() -> Result<(), String> {
+    service_control::unregister_command()
+}
+
+#[allow(dead_code)]
+pub fn probe_winlogon_output(
+    direct: bool,
+    variant: &str,
+    target: &'static str,
+) -> Result<(), String> {
+    integrity::require_elevation()?;
+    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+    let profile = Profile::load(&exe.with_file_name("Profile.xml"))?;
+    let sdl = Sdl::load(&exe.with_file_name("SDL3.dll"))?;
+    let emitter = if variant == "broker" {
+        None
+    } else {
+        Some(
+            secure_desktop::WinlogonOutput::start_on_winlogon(direct, target)
+                .map_err(|error| error.to_string())?,
+        )
+    };
+    let axis = profile
+        .cursor
+        .as_ref()
+        .map(|cursor| cursor.horizontal_axis)
+        .ok_or("The probe requires a cursor stick.")?;
+    let filter = profile.device.to_lowercase();
+
+    secure_desktop::event(121, false, &format!("Winlogon {variant} probe ready."));
+    let mut device = None;
+    let mut rejected = HashSet::new();
+    let mut armed = false;
+    let start = Instant::now();
+    let mut discovery = start;
+    while start.elapsed() < Duration::from_secs(if variant == "boot" { 120 } else { 60 }) {
+        sdl.pump();
+        if device
+            .as_ref()
+            .is_some_and(|pad: &Gamepad<'_>| !pad.connected())
+        {
+            device = None;
+            armed = false;
+        }
+        let now = Instant::now();
+        if device.is_none() && now >= discovery {
+            discovery = now + Duration::from_secs(1);
+            rejected.clear();
+            device = sdl.find_gamepad(&profile, &filter, &mut rejected)?;
+        }
+        if tray::input_desktop_is("Winlogon")
+            && (target != "logonui.exe"
+                || exe_name(integrity::foreground_pid()).as_deref() == Some(target))
+        {
+            if let Some(pad) = device.as_ref() {
+                let value = pad.axis(axis).unsigned_abs();
+                if value < 5000 {
+                    armed = true;
+                } else if armed && value > 16000 {
+                    let inputs = [mouse(MOUSEEVENTF_MOVE, 15, 0, 0)];
+                    let sent = if let Some(emitter) = &emitter {
+                        emitter.send(&inputs)
+                    } else {
+                        match winlogon_emitter::Emitter::start() {
+                            Ok(mut emitter) => emitter.send(&inputs),
+                            Err(error) => {
+                                secure_desktop::event(111, true, &format!("Winlogon broker probe could not start the emitter: {error}"));
+                                return Err(error.to_string());
+                            }
+                        }
+                    };
+                    secure_desktop::event(
+                        122,
+                        sent == 0,
+                        &format!(
+                            "Winlogon {variant} probe: SendInput accepted {sent}/1 pointer events."
+                        ),
+                    );
+                    return Ok(());
+                }
+            }
+        } else {
+            armed = false;
+        }
+        std::thread::sleep(Duration::from_millis(16));
+    }
+    secure_desktop::event(
+        123,
+        true,
+        &format!("Winlogon {variant} probe timed out before sending pointer input."),
+    );
+    Ok(())
+}
+
+#[allow(unused_imports)]
+pub(crate) use admin_windows::run_admin_windows;
+#[allow(unused_imports)]
+pub(crate) use handoff_probe::run_handoff_probe;
+pub use integrity::diagnose_foreground;
+
+use crate::{
+    engine::{Engine, Output},
+    profile::{Cursor, Profile},
+};
+use sdl::{Gamepad, Sdl};
+use std::{
+    collections::HashSet,
+    mem::size_of,
+    os::windows::process::CommandExt,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    ptr::null,
+    time::{Duration, Instant},
+};
+use tray::Tray;
+use windows_sys::{
+    core::w,
+    Win32::{
+        Foundation::{CloseHandle, FILETIME, HANDLE, WAIT_ABANDONED, WAIT_OBJECT_0},
+        System::{
+            Console::{SetConsoleCtrlHandler, CTRL_BREAK_EVENT, CTRL_C_EVENT},
+            RemoteDesktop::{ProcessIdToSessionId, WTSGetActiveConsoleSessionId},
+            Threading::{
+                CreateEventW, CreateMutexW, GetCurrentProcess, GetCurrentProcessId,
+                GetProcessTimes, OpenEventW, OpenProcess, QueryFullProcessImageNameW, ReleaseMutex,
+                WaitForSingleObject, CREATE_NO_WINDOW, PROCESS_NAME_WIN32,
+                PROCESS_QUERY_LIMITED_INFORMATION, SYNCHRONIZATION_SYNCHRONIZE,
+            },
+        },
+        UI::Input::KeyboardAndMouse::{
+            SendInput, INPUT, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
+            KEYEVENTF_KEYUP, MOUSEEVENTF_HWHEEL, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
+            MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_WHEEL,
+            MOUSEINPUT,
+        },
+    },
+};
+
+pub fn run(
+    dll: &Path,
+    profile_path: &Path,
+    profile: &Profile,
+    limit: Option<Duration>,
+    configurator: Option<(PathBuf, PathBuf)>,
+    log: Option<&Path>,
+) -> Result<(), String> {
+    run_agent(dll, profile_path, profile, limit, configurator, log, None)
+}
+
+fn run_agent(
+    dll: &Path,
+    profile_path: &Path,
+    profile: &Profile,
+    limit: Option<Duration>,
+    configurator: Option<(PathBuf, PathBuf)>,
+    log: Option<&Path>,
+    service_stop: Option<KernelHandle>,
+) -> Result<(), String> {
+    integrity::require_elevation()?;
+    let _resident = ResidentGuard::acquire()?;
+    let sdl = Sdl::load(dll)?;
+    let identity = agent_identity()?;
+    let mut tray = Tray::new(profile.desktop_on_start, configurator.is_some())?;
+    let stop = KernelHandle::event(w!(r"Local\DesktopController.ManagedStop"), true)?;
+    let vibration = KernelHandle::event(w!(r"Local\DesktopController.VibrationTest"), false)?;
+    let capture = KernelHandle::mutex(w!(r"Local\DesktopController.ControlCapture"))?;
+    let _console = ConsoleHandler::install();
+    print!("{identity}");
+    if let Some(log) = log {
+        std::fs::write(log, format!("{}\n{identity}", sdl.description))
+            .map_err(|error| error.to_string())?;
+    }
+    println!(
+        "Rust agent running. Desktop: {}",
+        if profile.desktop_on_start {
+            "on"
+        } else {
+            "off"
+        }
+    );
+
+    let start = Instant::now();
+    println!("Waiting for a compatible SDL controller.");
+    let mut previous = start;
+    let mut next_discovery = start;
+    let mut retry_rejected = start;
+    let filter = profile.device.to_lowercase();
+    let mut device: Option<Gamepad<'_>> = None;
+    let mut rejected = HashSet::new();
+    let mut down = vec![false; profile.controls.len()];
+    let mut engine = Engine::new(profile);
+    let mut output = WindowsOutput::default();
+    output.diagnostics = service_stop.is_some();
+    let protected =
+        service_stop.is_some() && profile_path.with_file_name("ProtectedDesktops").is_file();
+    let mut secure_requested = false;
+    let mut started_in_winlogon = false;
+    let mut seen_default = false;
+    let mut discovery_reports = HashSet::new();
+    let mut last_route = None;
+    let mut saw_activity = false;
+    let mut retry_secure = start;
+    let mut lock_button = None;
+    let mut cursor = Motion::default();
+    let mut scroll = Motion::default();
+    let mut foreground = Foreground::default();
+    let mut test_rumble = false;
+    if output.diagnostics {
+        secure_desktop::event(
+            113,
+            false,
+            &format!(
+                "Agent PID {} loaded {}. Profile: {}. Controller filter: {}. Desktop enabled: {}.",
+                unsafe { GetCurrentProcessId() },
+                sdl.description,
+                profile_path.display(),
+                profile.device,
+                profile.desktop_on_start,
+            ),
+        );
+    }
+    let result = loop {
+        if !tray.keep_running() {
+            break Ok(());
+        }
+        let now = Instant::now();
+        if limit.is_some_and(|duration| now.duration_since(start) >= duration) {
+            break Ok(());
+        }
+        tray.refresh_icon(now);
+        if let Some(register) = tray.take_service_request() {
+            service_control::manage(
+                register,
+                profile_path,
+                dll,
+                configurator.as_ref().map(|(script, _)| script.as_path()),
+            );
+        }
+        if tray.take_open_request() {
+            if let Some((script, shell)) = configurator.as_ref() {
+                let result = if service_stop.is_some() {
+                    let mut session = 0;
+                    if unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &mut session) } == 0
+                        || unsafe { WTSGetActiveConsoleSessionId() } != session
+                    {
+                        Err(std::io::Error::other(
+                            "The agent is outside the active console session.",
+                        ))
+                    } else {
+                        session_user::SessionUser::query(session)
+                            .and_then(|user| user.open_configurator(script, shell))
+                    }
+                } else {
+                    open_configurator(script, shell, profile_path, dll)
+                };
+                if let Err(error) = result {
+                    eprintln!("Notification area: {error}");
+                }
+            }
+        }
+        let elapsed = now.duration_since(previous).as_secs_f64().min(0.016);
+        previous = now;
+        let normal = tray.can_move(now);
+        let secure = protected && !normal && tray::input_desktop_is("Winlogon");
+        started_in_winlogon |= secure;
+        if normal && started_in_winlogon && !seen_default {
+            device = None;
+            rejected.clear();
+            discovery_reports.clear();
+            next_discovery = now;
+            saw_activity = false;
+            down.fill(false);
+            engine.reset(&mut output);
+            output.release_mouse();
+            if let Err(error) = sdl.reopen_gamepads() {
+                secure_desktop::event(
+                    114,
+                    true,
+                    &format!("SDL could not reinitialize in Default: {error}"),
+                );
+                break Err(error);
+            }
+            secure_desktop::event(
+                114,
+                false,
+                "Reinitialized SDL controller discovery on first entry to Default.",
+            );
+        }
+        seen_default |= normal;
+        sdl.pump();
+        if device.as_ref().is_some_and(|pad| !pad.connected()) {
+            device = None;
+            next_discovery = now;
+            down.fill(false);
+            saw_activity = false;
+            discovery_reports.clear();
+            cursor.reset();
+            scroll.reset();
+            engine.reset(&mut output);
+            println!("Controller disconnected.");
+        }
+        if device.is_none() && now >= next_discovery {
+            if now >= retry_rejected {
+                rejected.clear();
+                retry_rejected = now + Duration::from_secs(8);
+            }
+            match sdl.find_gamepad_with(profile, &filter, &mut rejected, |message| {
+                if output.diagnostics && discovery_reports.insert(message.to_owned()) {
+                    secure_desktop::event(114, false, message);
+                }
+            }) {
+                Ok(found) => device = found,
+                Err(error) => break Err(error),
+            }
+            next_discovery = now + Duration::from_secs(1);
+        }
+        if test_rumble {
+            test_rumble = false;
+            if let Some(pad) = device.as_ref() {
+                pad.rumble();
+            } else {
+                println!("Rumble | No active controller");
+            }
+        }
+
+        engine.desktop_on = tray.desktop_enabled();
+        if secure != secure_requested {
+            engine.reset(&mut output);
+            output.release_mouse();
+            output.winlogon = None;
+            secure_requested = secure;
+            retry_secure = now;
+            cursor.reset();
+            scroll.reset();
+        }
+        if output
+            .winlogon
+            .as_ref()
+            .is_some_and(|emitter| !emitter.is_alive())
+        {
+            engine.reset(&mut output);
+            output.winlogon = None;
+            retry_secure = now + Duration::from_secs(2);
+        }
+        if secure && output.winlogon.is_none() && now >= retry_secure {
+            match winlogon_emitter::Emitter::start() {
+                Ok(emitter) => {
+                    secure_desktop::event(
+                        110,
+                        false,
+                        "The agent launched its emitter directly in Winlogon.",
+                    );
+                    output.winlogon = Some(emitter);
+                }
+                Err(error) => {
+                    secure_desktop::event(
+                        111,
+                        true,
+                        &format!("Winlogon emitter could not start: {error}"),
+                    );
+                    retry_secure = now + Duration::from_secs(2);
+                }
+            }
+        }
+        let mut moving = false;
+        output.release_mouse();
+        let foreground_pid = if device.is_some() {
+            integrity::foreground_pid()
+        } else {
+            0
+        };
+        let lock_screen = protected
+            && !secure
+            && !normal
+            && tray::input_desktop_is_default()
+            && exe_name(foreground_pid).as_deref() == Some("lockapp.exe");
+        let output_ready = (output.winlogon.is_some() || normal) && capture.is_available();
+        let route = if normal {
+            "Default"
+        } else if secure {
+            "Winlogon"
+        } else if lock_screen {
+            "LockApp"
+        } else {
+            "unavailable"
+        };
+        if output.diagnostics && last_route != Some((route, output_ready)) {
+            last_route = Some((route, output_ready));
+            saw_activity = false;
+            output.reported_result = [false; 2];
+            secure_desktop::event(
+                115,
+                false,
+                &format!("Input desktop: {route}. Profile output enabled: {output_ready}."),
+            );
+        }
+        if let Some(pad) = device.as_ref() {
+            pad.read(&mut down);
+            if output.diagnostics
+                && !saw_activity
+                && (down.iter().any(|pressed| *pressed)
+                    || [profile.cursor.as_ref(), profile.scroll.as_ref()]
+                        .into_iter()
+                        .flatten()
+                        .any(|stick| {
+                            [stick.horizontal_axis, stick.horizontal_axis + 1]
+                                .into_iter()
+                                .any(|axis| pad.axis(axis).unsigned_abs() > 9000)
+                        }))
+            {
+                saw_activity = true;
+                secure_desktop::event(
+                    116,
+                    false,
+                    &format!("SDL reported controller activity on {route}."),
+                );
+            }
+        }
+        if device.is_some() && lock_screen {
+            engine.reset(&mut output);
+            let pressed = down.iter().any(|button| *button);
+            if engine.desktop_on
+                && pressed
+                && lock_button == Some(false)
+                && tray::input_desktop_is_default()
+                && integrity::foreground_pid() == foreground_pid
+            {
+                output.key(0x20, true);
+                output.key(0x20, false);
+            }
+            lock_button = Some(pressed);
+        } else {
+            lock_button = None;
+        }
+        if let Some(pad) = device.as_ref().filter(|_| output_ready) {
+            let suspended = !secure && foreground.suspended(foreground_pid, &profile.suspend);
+            let (desktop, changed) = engine.update(&down, suspended, now, &mut output);
+            if changed {
+                tray.set_desktop_enabled(engine.desktop_on);
+                println!("Desktop: {}", if engine.desktop_on { "on" } else { "off" });
+                pad.rumble();
+            }
+            if desktop {
+                if let Some(mapping) = &profile.cursor {
+                    let ([x, y], active) = cursor.read(pad, mapping, elapsed);
+                    moving |= active;
+                    if x != 0 || y != 0 {
+                        output.motion(MOUSEEVENTF_MOVE, x, y, 0);
+                    }
+                }
+                if let Some(mapping) = &profile.scroll {
+                    let ([x, y], active) = scroll.read(pad, mapping, elapsed);
+                    moving |= active;
+                    if x != 0 {
+                        output.motion(MOUSEEVENTF_HWHEEL, 0, 0, x * 120);
+                    }
+                    if y != 0 {
+                        output.motion(MOUSEEVENTF_WHEEL, 0, 0, -y * 120);
+                    }
+                }
+            } else {
+                cursor.reset();
+                scroll.reset();
+            }
+        } else {
+            cursor.reset();
+            scroll.reset();
+            engine.reset(&mut output);
+        }
+
+        let wait = if moving {
+            8
+        } else if device.is_some() {
+            16
+        } else {
+            250
+        };
+        let handles = [
+            stop.0,
+            vibration.0,
+            service_stop
+                .as_ref()
+                .map_or(std::ptr::null_mut(), |stop| stop.0),
+        ];
+        match tray.wait(wait, &handles[..if service_stop.is_some() { 3 } else { 2 }]) {
+            Ok(WAIT_OBJECT_0) => break Ok(()),
+            Ok(1) => test_rumble = true,
+            Ok(2) if service_stop.is_some() => break Ok(()),
+            Ok(_) => {}
+            Err(error) => break Err(error),
+        }
+    };
+    engine.reset(&mut output);
+    output.release_mouse();
+    result
+}
+
+#[allow(dead_code)]
+pub fn run_from_service(nonce: &str) -> Result<(), String> {
+    if nonce.len() != 32 || !nonce.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err("Invalid service launch identifier.".into());
+    }
+    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+    let folder = exe.parent().ok_or("Missing service directory.")?;
+    let event: Vec<u16> = format!(r"Global\DesktopControllerAdminProbe-{nonce}")
+        .encode_utf16()
+        .chain([0])
+        .collect();
+    let handle = unsafe { OpenEventW(SYNCHRONIZATION_SYNCHRONIZE, 0, event.as_ptr()) };
+    if handle.is_null() {
+        return Err(std::io::Error::last_os_error().to_string());
+    }
+    let stop = KernelHandle(handle);
+    let script = std::fs::read_to_string(folder.join("ConfiguratorPath.txt"))
+        .map_err(|error| error.to_string())?;
+    let windows = std::env::var_os("SystemRoot").ok_or("SystemRoot is missing.")?;
+    let shell = PathBuf::from(windows).join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
+    let profile = folder.join("Profile.xml");
+    let settings = Profile::load(&profile)?;
+    run_agent(
+        &folder.join("SDL3.dll"),
+        &profile,
+        &settings,
+        None,
+        Some((PathBuf::from(script.trim()), shell)),
+        None,
+        Some(stop),
+    )
+}
+
+#[allow(dead_code)]
+pub fn run_saved() -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+    if integrity::require_elevation().is_err() {
+        return service_control::open_elevated(&exe).map_err(|error| error.to_string());
+    }
+    let folder = exe.parent().ok_or("Missing application directory.")?;
+    let script = std::iter::once(folder.join("Configurador.ps1"))
+        .chain(
+            folder
+                .ancestors()
+                .nth(3)
+                .map(|root| root.join("agent/Configurador.ps1")),
+        )
+        .find(|path| path.is_file())
+        .ok_or("Configurador.ps1 was not found beside the agent or in the repository.")?;
+    let windows = std::env::var_os("SystemRoot").ok_or("SystemRoot is missing.")?;
+    let shell = PathBuf::from(windows).join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
+    let data = std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA is missing.")?;
+    let data = PathBuf::from(data).join("DesktopController");
+    let profile = data.join("Profile.xml");
+    let dll = match std::fs::read_to_string(data.join("SDL3-path.txt")) {
+        Ok(path) => Some(PathBuf::from(path.trim())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return Err(error.to_string()),
+    };
+    if let Some(dll) = dll
+        .as_ref()
+        .filter(|dll| dll.is_file() && profile.is_file())
+    {
+        let settings = Profile::load(&profile)?;
+        return run(
+            dll,
+            &profile,
+            &settings,
+            None,
+            Some((script, shell)),
+            Some(&data.join("agente.log")),
+        );
+    }
+
+    Command::new(shell)
+        .args(["-NoProfile", "-STA", "-File"])
+        .arg(script)
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+fn agent_identity() -> Result<String, String> {
+    let mut created = FILETIME::default();
+    let mut exited = FILETIME::default();
+    let mut kernel = FILETIME::default();
+    let mut user = FILETIME::default();
+    if unsafe {
+        GetProcessTimes(
+            GetCurrentProcess(),
+            &mut created,
+            &mut exited,
+            &mut kernel,
+            &mut user,
+        )
+    } == 0
+    {
+        return Err(format!(
+            "GetProcessTimes: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    let ticks = (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime);
+    // FILETIME starts in 1601. DateTime.Ticks in the PowerShell launcher starts in year 1.
+    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+    Ok(format!(
+        "Agent PID: {} | started {}\nAgent launcher: {}\n",
+        unsafe { GetCurrentProcessId() },
+        ticks + 504_911_232_000_000_000,
+        exe.display()
+    ))
+}
+
+fn open_configurator(
+    script: &Path,
+    shell: &Path,
+    profile: &Path,
+    dll: &Path,
+) -> std::io::Result<()> {
+    let child = Command::new(shell)
+        .args(["-NoProfile", "-STA", "-File"])
+        .arg(script)
+        .arg("-Profile")
+        .arg(profile)
+        .arg("-SdlPath")
+        .arg(dll)
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    println!(
+        "Notification area: configurator launched (PID {}).",
+        child.id()
+    );
+    Ok(())
+}
+
+#[derive(Default)]
+struct Motion([f64; 2]);
+
+impl Motion {
+    fn reset(&mut self) {
+        self.0 = [0.0; 2];
+    }
+    fn read(&mut self, pad: &Gamepad<'_>, stick: &Cursor, elapsed: f64) -> ([i32; 2], bool) {
+        let rates = [
+            stick.rate(pad.axis(stick.horizontal_axis)),
+            stick.rate(pad.axis(stick.horizontal_axis + 1)),
+        ];
+        if rates == [0.0; 2] {
+            self.reset();
+            return ([0, 0], false);
+        }
+        let delta = std::array::from_fn(|axis| {
+            self.0[axis] += rates[axis] * elapsed;
+            let steps = self.0[axis] as i32;
+            self.0[axis] -= f64::from(steps);
+            steps
+        });
+        (delta, true)
+    }
+}
+
+#[derive(Default)]
+struct WindowsOutput {
+    blocked: bool,
+    mouse_release: Option<u32>,
+    winlogon: Option<winlogon_emitter::Emitter>,
+    diagnostics: bool,
+    reported_result: [bool; 2],
+}
+
+impl WindowsOutput {
+    fn send(&mut self, inputs: &[INPUT]) -> u32 {
+        let count = if let Some(winlogon) = &mut self.winlogon {
+            winlogon.send(inputs)
+        } else {
+            unsafe {
+                SendInput(
+                    inputs.len() as u32,
+                    inputs.as_ptr(),
+                    size_of::<INPUT>() as i32,
+                )
+            }
+        };
+        let success = count == inputs.len() as u32;
+        if self.diagnostics && !self.reported_result[usize::from(success)] {
+            self.reported_result[usize::from(success)] = true;
+            secure_desktop::event(
+                117,
+                !success,
+                if success {
+                    "Windows accepted controller output."
+                } else {
+                    "Windows did not accept the requested controller output."
+                },
+            );
+        }
+        if !success && !self.blocked {
+            eprintln!(
+                "Windows rejected an input event: {}",
+                std::io::Error::last_os_error()
+            );
+        }
+        self.blocked = !success;
+        count
+    }
+
+    fn motion(&mut self, flags: u32, x: i32, y: i32, data: i32) {
+        self.send(&[mouse(flags, x, y, data)]);
+    }
+
+    fn release_mouse(&mut self) {
+        if let Some(flags) = self.mouse_release {
+            if self.send(&[mouse(flags, 0, 0, 0)]) == 1 {
+                self.mouse_release = None;
+            }
+        }
+    }
+}
+
+impl Output for WindowsOutput {
+    fn key(&mut self, key: u16, pressed: bool) -> bool {
+        let mut flags = if pressed { 0 } else { KEYEVENTF_KEYUP };
+        if matches!(key, 0x5b | 0x2e | 0x25..=0x28) {
+            flags |= KEYEVENTF_EXTENDEDKEY;
+        }
+        let mut input = INPUT {
+            r#type: INPUT_KEYBOARD,
+            ..Default::default()
+        };
+        input.Anonymous.ki = KEYBDINPUT {
+            wVk: key,
+            dwFlags: flags,
+            ..Default::default()
+        };
+        self.send(&[input]) == 1
+    }
+    fn click(&mut self, right: bool) {
+        self.release_mouse();
+        if self.mouse_release.is_some() {
+            return;
+        }
+        let (down, up) = if right {
+            (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP)
+        } else {
+            (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP)
+        };
+        if self.send(&[mouse(down, 0, 0, 0), mouse(up, 0, 0, 0)]) == 1 {
+            self.mouse_release = Some(up);
+        }
+    }
+}
+
+fn mouse(flags: u32, dx: i32, dy: i32, data: i32) -> INPUT {
+    let mut input = INPUT {
+        r#type: INPUT_MOUSE,
+        ..Default::default()
+    };
+    input.Anonymous.mi = MOUSEINPUT {
+        dx,
+        dy,
+        mouseData: data as u32,
+        dwFlags: flags,
+        ..Default::default()
+    };
+    input
+}
+
+#[derive(Default)]
+struct Foreground {
+    pid: u32,
+    suspended: bool,
+}
+
+impl Foreground {
+    fn suspended(&mut self, pid: u32, executables: &HashSet<String>) -> bool {
+        if executables.is_empty() {
+            return false;
+        }
+        if self.pid != pid {
+            self.pid = pid;
+            let exe = exe_name(pid);
+            let suspended = exe.as_ref().is_some_and(|name| executables.contains(name));
+            if suspended != self.suspended {
+                if suspended {
+                    println!(
+                        "Desktop suspended: foreground executable is {}.",
+                        exe.unwrap()
+                    );
+                } else {
+                    println!("Desktop foreground suspension ended; restoring the manual state.");
+                }
+            }
+            self.suspended = suspended;
+        }
+        self.suspended
+    }
+}
+
+fn exe_name(pid: u32) -> Option<String> {
+    if pid == 0 {
+        return None;
+    }
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if handle.is_null() {
+        return None;
+    }
+    let mut path = vec![0u16; 32768];
+    let mut size = path.len() as u32;
+    let ok = unsafe {
+        let result =
+            QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, path.as_mut_ptr(), &mut size);
+        CloseHandle(handle);
+        result != 0
+    };
+    if !ok {
+        return None;
+    }
+    let filename = path[..size as usize]
+        .rsplit(|&part| part == u16::from(b'\\') || part == u16::from(b'/'))
+        .next()?;
+    Some(String::from_utf16_lossy(filename).to_lowercase())
+}
+
+struct ConsoleHandler(bool);
+impl ConsoleHandler {
+    fn install() -> Self {
+        Self(unsafe { SetConsoleCtrlHandler(Some(console_control), 1) != 0 })
+    }
+}
+impl Drop for ConsoleHandler {
+    fn drop(&mut self) {
+        if self.0 {
+            unsafe { SetConsoleCtrlHandler(Some(console_control), 0) };
+        }
+    }
+}
+unsafe extern "system" fn console_control(event: u32) -> i32 {
+    if matches!(event, CTRL_C_EVENT | CTRL_BREAK_EVENT) {
+        Tray::request_exit();
+        1
+    } else {
+        0
+    }
+}
+
+struct KernelHandle(HANDLE);
+
+impl KernelHandle {
+    fn checked(handle: HANDLE, action: &str) -> Result<Self, String> {
+        if handle.is_null() {
+            return Err(format!("{action}: {}", std::io::Error::last_os_error()));
+        }
+        Ok(Self(handle))
+    }
+
+    fn event(name: *const u16, manual: bool) -> Result<Self, String> {
+        Self::checked(
+            unsafe { CreateEventW(null(), i32::from(manual), 0, name) },
+            "CreateEventW",
+        )
+    }
+
+    fn mutex(name: *const u16) -> Result<Self, String> {
+        Self::checked(unsafe { CreateMutexW(null(), 0, name) }, "CreateMutexW")
+    }
+
+    fn try_acquire(&self) -> bool {
+        matches!(
+            unsafe { WaitForSingleObject(self.0, 0) },
+            WAIT_OBJECT_0 | WAIT_ABANDONED
+        )
+    }
+
+    fn is_available(&self) -> bool {
+        if !self.try_acquire() {
+            return false;
+        }
+        unsafe { ReleaseMutex(self.0) };
+        true
+    }
+}
+
+impl Drop for KernelHandle {
+    fn drop(&mut self) {
+        unsafe { CloseHandle(self.0) };
+    }
+}
+
+struct ResidentGuard(KernelHandle);
+
+impl ResidentGuard {
+    fn acquire() -> Result<Self, String> {
+        let mutex = KernelHandle::mutex(w!(r"Local\DesktopController.ResidentAgent"))?;
+        if mutex.try_acquire() {
+            Ok(Self(mutex))
+        } else {
+            Err("Stop the current Desktop Controller agent first.".into())
+        }
+    }
+}
+
+impl Drop for ResidentGuard {
+    fn drop(&mut self) {
+        unsafe { ReleaseMutex(self.0 .0) };
+    }
+}
