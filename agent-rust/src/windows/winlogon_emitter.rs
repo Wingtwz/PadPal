@@ -30,8 +30,8 @@ use windows_sys::Win32::{
     },
     UI::Input::KeyboardAndMouse::{
         SendInput, INPUT, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
-        KEYEVENTF_KEYUP, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_RIGHTDOWN,
-        MOUSEEVENTF_RIGHTUP, MOUSEINPUT,
+        KEYEVENTF_KEYUP, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN,
+        MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEINPUT,
     },
 };
 
@@ -295,6 +295,9 @@ impl HeldInput {
                 let (up, id) = match flags {
                     MOUSEEVENTF_LEFTDOWN | MOUSEEVENTF_LEFTUP => (MOUSEEVENTF_LEFTUP, 0x20000),
                     MOUSEEVENTF_RIGHTDOWN | MOUSEEVENTF_RIGHTUP => (MOUSEEVENTF_RIGHTUP, 0x20001),
+                    MOUSEEVENTF_MIDDLEDOWN | MOUSEEVENTF_MIDDLEUP => {
+                        (MOUSEEVENTF_MIDDLEUP, 0x20002)
+                    }
                     _ => return,
                 };
                 input.Anonymous.mi = MOUSEINPUT {

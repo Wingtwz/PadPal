@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "name": "Predeterminado",
+  "dedicatedSticks": true,
+  "desktop": {
+    "enabled": true,
+    "toggle": ["pad:back","pad:start"],
+    "cursor": { "acceleration": 1, "deadZone": 0.1, "speed": 1600, "stick": "left" },
+    "scroll": { "acceleration": 1, "deadZone": 0.1, "speed": 20, "stick": "right" },
+    "bindings": {
+      "pad:a": { "keys": ["Enter"], "mode": "tap", "type": "keyboard" },
+      "pad:b": { "keys": ["Esc"], "mode": "tap", "type": "keyboard" },
+      "pad:dpdown": { "keys": ["Down"], "mode": "hold", "type": "keyboard" },
+      "pad:dpleft": { "keys": ["Left"], "mode": "hold", "type": "keyboard" },
+      "pad:dpright": { "keys": ["Right"], "mode": "hold", "type": "keyboard" },
+      "pad:dpup": { "keys": ["Up"], "mode": "hold", "type": "keyboard" },
+      "pad:leftshoulder": { "keys": ["BrowserBack"], "mode": "tap", "type": "keyboard" },
+      "pad:leftstick": { "type": "onScreenKeyboard" },
+      "pad:rightshoulder": { "keys": ["BrowserForward"], "mode": "tap", "type": "keyboard" },
+      "pad:rightstick": { "button": "middle", "type": "mouse" },
+      "pad:x": { "keys": ["Backspace"], "mode": "hold", "type": "keyboard" },
+      "pad:y": { "keys": ["Alt","Tab"], "mode": "hold", "type": "keyboard" },
+      "padaxis:lefttrigger:+": { "button": "right", "type": "mouse" },
+      "padaxis:righttrigger:+": { "button": "left", "type": "mouse" }
+    }
+  },
+  "shift": {
+    "enabled": true,
+    "modifier": "pad:guide",
+    "bindings": {
+      "pad:a": { "keys": ["MediaPlayPause"], "mode": "tap", "type": "keyboard" },
+      "pad:back": { "keys": ["Alt","R"], "mode": "hold", "type": "keyboard" },
+      "pad:start": { "keys": ["Win","G"], "mode": "hold", "type": "keyboard" },
+      "pad:x": { "keys": ["Alt","F4"], "mode": "hold", "type": "keyboard" },
+      "pad:y": { "keys": ["Alt","Tab"], "mode": "hold", "type": "keyboard" }
+    }
+  },
+  "pauseOnFullscreen": true,
+  "foregroundSuspension": { "enabled": false, "executables": [] }
+}

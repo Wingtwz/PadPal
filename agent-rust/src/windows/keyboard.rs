@@ -17,35 +17,75 @@ use windows_sys::{
     },
 };
 
-const LETTERS: [&str; 5] = [
-    "1234567890",
-    "qwertyuiop",
-    "asdfghjklñ",
-    "zxcvbnm,.-",
-    "\0\t \r\u{8}",
-];
-const SYMBOLS: [&str; 5] = [
-    "1234567890",
-    "áéíóúü¿?¡!",
-    "@#€$%&/()=",
-    "ªºçÇ´^`~:;",
-    "\0\t \r\u{8}",
-];
-const EXTRA_SYMBOLS: [&str; 5] = [
-    "1234567890",
-    "ÁÉÍÓÚÜçÇªº",
-    "[]{}<>+-*_",
-    "\\|~^`´:;'\"",
-    "\0\t \r\u{8}",
+mod visual;
+
+const ACTIONS: &str = "\0\t \r\u{8}";
+const LAYOUTS: [[[&str; 5]; 4]; 2] = [
+    [
+        [
+            "1234567890",
+            "qwertyuiop",
+            "asdfghjklñ",
+            "zxcvbnm,.-",
+            ACTIONS,
+        ],
+        [
+            "!\"·$%&/()=",
+            "QWERTYUIOP",
+            "ASDFGHJKLÑ",
+            "ZXCVBNM;:_",
+            ACTIONS,
+        ],
+        [
+            "1234567890",
+            "áéíóúü¿?¡!",
+            "@#€$%&/()=",
+            "ªºçÇ´^`~:;",
+            ACTIONS,
+        ],
+        [
+            "1234567890",
+            "ÁÉÍÓÚÜçÇªº",
+            "[]{}<>+-*_",
+            "\\|~^`´:;'\"",
+            ACTIONS,
+        ],
+    ],
+    [
+        [
+            "1234567890",
+            "qwertyuiop",
+            "asdfghjkl;",
+            "zxcvbnm,./",
+            ACTIONS,
+        ],
+        [
+            "!@#$%^&*()",
+            "QWERTYUIOP",
+            "ASDFGHJKL:",
+            "ZXCVBNM<>?",
+            ACTIONS,
+        ],
+        [
+            "1234567890",
+            "!@#$%^&*()",
+            "-_=+[]{}\\|",
+            "`~'\";:,./?",
+            ACTIONS,
+        ],
+        [
+            "1234567890",
+            "<>€£¥¢©®™°",
+            "±×÷≠≈≤≥∞µπ",
+            "…–—“”‘’•·§",
+            ACTIONS,
+        ],
+    ],
 ];
 const ACTION_WIDTHS: [i32; 5] = [2, 1, 4, 1, 2];
 
-fn rows(symbols: bool, upper: bool) -> &'static [&'static str; 5] {
-    match (symbols, upper) {
-        (false, _) => &LETTERS,
-        (true, false) => &SYMBOLS,
-        (true, true) => &EXTRA_SYMBOLS,
-    }
+fn rows(english: bool, symbols: bool, upper: bool) -> &'static [&'static str; 5] {
+    &LAYOUTS[english as usize][2 * symbols as usize + upper as usize]
 }
 
 #[derive(Default)]
@@ -145,6 +185,7 @@ pub(super) struct Overlay {
     work: RECT,
     size: [i32; 2],
     position_latched: bool,
+    appearance: visual::Appearance,
 }
 
 impl Overlay {
@@ -177,8 +218,7 @@ impl Overlay {
                 return Err(std::io::Error::last_os_error());
             }
             let work = monitor.rcWork;
-            let width = (work.right - work.left).min(860);
-            let height = (work.bottom - work.top).min(310);
+            let [width, height] = visual::size(work.right - work.left, work.bottom - work.top);
             let window = CreateWindowExW(
                 WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
                 class.lpszClassName,
@@ -196,7 +236,14 @@ impl Overlay {
             if window.is_null() {
                 return Err(std::io::Error::last_os_error());
             }
-            SetWindowLongPtrW(window, GWLP_USERDATA, 16);
+            let appearance = visual::Appearance::load();
+            SetWindowLongPtrW(window, GWLP_USERDATA, appearance.state() | 16);
+            let radius = (width / 25).max(1);
+            let region = CreateRoundRectRgn(0, 0, width + 1, height + 1, radius, radius);
+            if !region.is_null() && SetWindowRgn(window, region, 0) == 0 {
+                DeleteObject(region);
+            }
+            #[cfg(not(test))]
             ShowWindow(window, SW_SHOWNOACTIVATE);
             Ok(Self {
                 window,
@@ -212,6 +259,7 @@ impl Overlay {
                 work,
                 size: [width, height],
                 position_latched: false,
+                appearance,
             })
         }
     }
@@ -286,16 +334,16 @@ impl Overlay {
         let previous_row = self.row;
         self.row = (self.row + usize::from(lower))
             .saturating_sub(usize::from(up))
-            .min(LETTERS.len() - 1);
+            .min(LAYOUTS[0][0].len() - 1);
         if previous_row != self.row {
-            let action_row = LETTERS.len() - 1;
+            let action_row = LAYOUTS[0][0].len() - 1;
             if self.row == action_row {
                 self.col = [0, 0, 1, 2, 2, 2, 2, 3, 4, 4][self.col];
             } else if previous_row == action_row {
                 self.col = [0, 2, 4, 7, 8][self.col];
             }
         }
-        let row = rows(self.symbols, self.upper)[self.row];
+        let row = rows(self.appearance.english(), self.symbols, self.upper)[self.row];
         self.col = (self.col + usize::from(right))
             .saturating_sub(usize::from(left))
             .min(row.chars().count() - 1);
@@ -316,7 +364,8 @@ impl Overlay {
             key = Some(' ');
         }
         unsafe {
-            let selection = (self.row * 16 + self.col) as isize
+            let selection = self.appearance.state()
+                | (self.row * 16 + self.col) as isize
                 | ((self.upper as isize) << 8)
                 | ((self.symbols as isize) << 9);
             if GetWindowLongPtrW(self.window, GWLP_USERDATA) != selection {
@@ -325,11 +374,7 @@ impl Overlay {
             }
             if let Some(key) = key {
                 let virtual_key = matches!(key, '\t' | '\r' | '\u{8}');
-                let code = if self.upper && !self.symbols {
-                    key.to_uppercase().next().unwrap_or(key) as u16
-                } else {
-                    key as u16
-                };
+                let code = key as u16;
                 let inputs = [0, KEYEVENTF_KEYUP].map(|flags| INPUT {
                     r#type: INPUT_KEYBOARD,
                     Anonymous: INPUT_0 {
@@ -372,6 +417,41 @@ impl Drop for Overlay {
     }
 }
 
+#[cfg(test)]
+#[test]
+#[ignore = "Run alone in an unlocked Windows session with a foreground window"]
+fn keyboard_window_cycles() {
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetGuiResources};
+    let counts = || unsafe {
+        let process = GetCurrentProcess();
+        (GetGuiResources(process, 0), GetGuiResources(process, 1))
+    };
+    let mut warm = (0, 0);
+    for cycle in 0..68 {
+        // Test builds keep the real window hidden. Never send input to the foreground app.
+        let overlay = Overlay::open(0, [false; 8]).unwrap();
+        let hwnd = overlay.window;
+        let mut keyboard = Keyboard::Open(overlay);
+        unsafe {
+            assert_ne!(IsWindow(hwnd), 0);
+            assert_eq!(IsWindowVisible(hwnd), 0);
+            InvalidateRect(hwnd, null(), 0);
+            SendMessageW(hwnd, WM_PAINT, 0, 0);
+        }
+        keyboard.close();
+        assert!(matches!(keyboard, Keyboard::AwaitRelease));
+        assert_eq!(unsafe { IsWindow(hwnd) }, 0);
+        if cycle == 3 {
+            warm = counts();
+        }
+    }
+    println!(
+        "GDI/USER after warmup: {warm:?}, after 64 cycles: {:?}",
+        counts()
+    );
+    assert_eq!(counts(), warm);
+}
+
 unsafe extern "system" fn window_proc(window: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_MOUSEACTIVATE => MA_NOACTIVATEANDEAT as LRESULT,
@@ -398,81 +478,7 @@ unsafe extern "system" fn window_proc(window: HWND, msg: u32, wp: WPARAM, lp: LP
             } else {
                 buffer
             };
-            let brush = GetStockObject(DC_BRUSH);
-            SetDCBrushColor(dc, 0x211c19);
-            FillRect(dc, &area, brush);
-            let state = GetWindowLongPtrW(window, GWLP_USERDATA) as usize;
-            let selected = state & 0xff;
-            let upper = state & 0x100 != 0;
-            let symbols = state & 0x200 != 0;
-            SetBkMode(dc, TRANSPARENT as i32);
-            let key_font = CreateFontW(-22, 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, w!("Segoe UI"));
-            let font = SelectObject(dc, GetStockObject(DEFAULT_GUI_FONT));
-            let mode = match (symbols, upper) {
-                (true, true) => "Más símbolos",
-                (true, false) => "Números y símbolos",
-                (false, true) => "Español · Mayúsculas",
-                (false, false) => "Español",
-            };
-            SetTextColor(dc, 0xe9ddd2);
-            let heading: Vec<u16> = mode.encode_utf16().collect();
-            TextOutW(dc, 16, 10, heading.as_ptr(), heading.len() as i32);
-            let hint: Vec<u16> = "Cruceta  Navegar     A  Escribir     B  Borrar     X  Espacio     Y  Mayús. / Más símbolos".encode_utf16().collect();
-            TextOutW(dc, 16, area.bottom - 23, hint.as_ptr(), hint.len() as i32);
-            if !key_font.is_null() {
-                SelectObject(dc, key_font);
-            }
-            let cell = (area.right - 26) / 10;
-            let height = (area.bottom - 62) / LETTERS.len() as i32;
-            for (row, letters) in rows(symbols, upper).iter().enumerate() {
-                let actions = row == LETTERS.len() - 1;
-                let mut x = (area.right - 10 * cell) / 2;
-                for (col, letter) in letters.chars().enumerate() {
-                    let width = cell * if actions { ACTION_WIDTHS[col] } else { 1 };
-                    let y = 33 + row as i32 * height;
-                    let mut rect = RECT {
-                        left: x,
-                        top: y,
-                        right: x + width - 5,
-                        bottom: y + height - 5,
-                    };
-                    let active = row * 16 + col == selected;
-                    SetDCBrushColor(
-                        dc,
-                        if active {
-                            0xd9f282
-                        } else if actions {
-                            0x49403b
-                        } else {
-                            0x39312d
-                        },
-                    );
-                    FillRect(dc, &rect, brush);
-                    SetTextColor(dc, if active { 0x211c16 } else { 0xf7f2eb });
-                    let label: Vec<u16> = match letter {
-                        '\0' if symbols => "ABC".encode_utf16().collect(),
-                        '\0' => "123 / #".encode_utf16().collect(),
-                        '\t' => "Tab".encode_utf16().collect(),
-                        ' ' => "Espacio".encode_utf16().collect(),
-                        '\r' => "Intro".encode_utf16().collect(),
-                        '\u{8}' => "Borrar".encode_utf16().collect(),
-                        ch if upper && !symbols => ch.to_uppercase().map(|ch| ch as u16).collect(),
-                        ch => vec![ch as u16],
-                    };
-                    DrawTextW(
-                        dc,
-                        label.as_ptr(),
-                        label.len() as i32,
-                        &mut rect,
-                        DT_CENTER | DT_VCENTER | DT_SINGLELINE,
-                    );
-                    x += width;
-                }
-            }
-            SelectObject(dc, font);
-            if !key_font.is_null() {
-                DeleteObject(key_font);
-            }
+            visual::paint(dc, area, GetWindowLongPtrW(window, GWLP_USERDATA) as usize);
             if dc == buffer {
                 BitBlt(screen, 0, 0, area.right, area.bottom, buffer, 0, 0, SRCCOPY);
                 SelectObject(buffer, previous_bitmap);

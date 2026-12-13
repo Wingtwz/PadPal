@@ -1,41 +1,79 @@
-use crate::profile::{Action, Profile};
+use crate::profile::{Action, MouseButton, Profile};
 use std::time::{Duration, Instant};
 
 pub trait Output {
     fn key(&mut self, key: u16, pressed: bool) -> bool;
-    fn click(&mut self, right: bool);
+    fn click(&mut self, button: MouseButton);
+    fn release_pointer(&mut self) -> bool {
+        true
+    }
 }
 
-pub struct Engine<'a> {
-    profile: &'a Profile,
+pub struct Engine {
+    pub(crate) profile: Profile,
     pub desktop_on: bool,
     previous: Vec<bool>,
     initialized: bool,
     shortcut_latched: bool,
     shortcut_started: Option<Instant>,
+    pending: Vec<Option<(bool, Instant)>>,
     holds: Vec<Option<bool>>,
     pressed: Vec<u16>,
     desired: Vec<u16>,
 }
 
-impl<'a> Engine<'a> {
-    pub fn new(profile: &'a Profile) -> Self {
+impl Engine {
+    pub fn new(profile: &Profile) -> Self {
         Self {
-            profile,
+            profile: profile.clone(),
             desktop_on: profile.desktop_on_start,
             previous: vec![false; profile.controls.len()],
             initialized: false,
             shortcut_latched: false,
             shortcut_started: None,
+            pending: vec![None; profile.controls.len()],
             holds: vec![None; profile.controls.len()],
             pressed: Vec::new(),
             desired: Vec::new(),
         }
     }
 
+    // The old engine retains any unacknowledged key-up for the next cycle.
+    pub fn replace(
+        &mut self,
+        mut next: Self,
+        output: &mut impl Output,
+        commit: impl FnOnce() -> Result<(), &'static str>,
+    ) -> Result<(), &'static str> {
+        next.desktop_on = self.desktop_on;
+        if !self.release_inputs(output) {
+            return Err("ERR_RELEASE");
+        }
+        commit()?;
+        *self = next;
+        Ok(())
+    }
+
+    fn release_inputs(&mut self, output: &mut impl Output) -> bool {
+        self.reset(output);
+        output.release_pointer() && self.pressed.is_empty()
+    }
+
+    // At shutdown there is no next polling cycle to retry rejected releases.
+    pub fn shutdown(&mut self, output: &mut impl Output) -> bool {
+        for _ in 0..2 {
+            if self.release_inputs(output) {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(8));
+        }
+        self.release_inputs(output)
+    }
+
     pub fn reset(&mut self, output: &mut impl Output) {
         self.initialized = false;
         self.shortcut_started = None;
+        self.pending.fill(None);
         self.holds.fill(None);
         self.desired.clear();
         let mut index = self.pressed.len();
@@ -51,7 +89,8 @@ impl<'a> Engine<'a> {
         if !self.initialized {
             return None;
         }
-        let map = if self.profile.shift.is_some_and(|index| down[index]) {
+        let shift = self.profile.shift.is_some_and(|index| down[index]);
+        let map = if shift {
             &self.profile.shift_map
         } else if self.desktop_on && !suspended {
             &self.profile.desktop
@@ -59,14 +98,31 @@ impl<'a> Engine<'a> {
             return None;
         };
         down.iter().enumerate().position(|(index, active)| {
-            *active && !self.previous[index] && matches!(map.get(&index), Some(Action::Keyboard))
+            let trigger = if self.profile.toggle.contains(&index) {
+                !*active && self.pending[index].is_some_and(|(layer, _)| layer == shift)
+            } else {
+                *active && !self.previous[index]
+            };
+            trigger && matches!(map.get(&index), Some(Action::Keyboard))
         })
     }
 
+    #[cfg(any(test, feature = "ipc-probe"))]
     pub fn update(
         &mut self,
         down: &[bool],
         suspended: bool,
+        now: Instant,
+        output: &mut impl Output,
+    ) -> (bool, bool) {
+        self.update_with_fullscreen(down, suspended, false, now, output)
+    }
+
+    pub fn update_with_fullscreen(
+        &mut self,
+        down: &[bool],
+        suspended: bool,
+        fullscreen_paused: bool,
         now: Instant,
         output: &mut impl Output,
     ) -> (bool, bool) {
@@ -82,17 +138,18 @@ impl<'a> Engine<'a> {
         if suspended || !any {
             self.shortcut_latched = any;
         }
-        if self.shortcut_latched || !self.profile.toggle.iter().all(|&index| down[index]) {
+        let chord = self.profile.toggle.iter().all(|&index| down[index]);
+        if self.shortcut_latched || !chord {
             self.shortcut_started = None;
         } else if now.duration_since(*self.shortcut_started.get_or_insert(now))
             >= Duration::from_secs(1)
         {
-            self.desktop_on = !self.desktop_on;
+            self.desktop_on = fullscreen_paused || !self.desktop_on;
             self.shortcut_latched = true;
             changed = true;
         }
 
-        let desktop = self.desktop_on && !suspended;
+        let desktop = self.desktop_on && !suspended && (!fullscreen_paused || changed);
         let shift = self.profile.shift.is_some_and(|index| down[index]);
         let map = if shift {
             Some(&self.profile.shift_map)
@@ -102,14 +159,36 @@ impl<'a> Engine<'a> {
             None
         };
         self.desired.clear();
+        // Consume a complete chord immediately, including staggered releases.
+        // A held action can start after a short grace period for the second button.
+        for &index in &self.profile.toggle {
+            if chord
+                || map.is_none()
+                || self.pending[index].is_some_and(|(layer, _)| layer != shift)
+            {
+                self.pending[index] = None;
+                self.holds[index] = None;
+            } else if down[index] && !self.previous[index] && !self.shortcut_latched {
+                self.pending[index] = Some((shift, now));
+            }
+        }
         for (index, &active) in down.iter().enumerate() {
             if !active || map.is_none() || self.holds[index] != Some(shift) {
                 self.holds[index] = None;
             }
             if active {
                 if let Some(Action::Keys { keys, hold: true }) = map.and_then(|m| m.get(&index)) {
-                    if !self.previous[index] || self.holds[index].is_some() {
+                    if self.profile.toggle.contains(&index) {
+                        if self.pending[index].is_some_and(|(_, start)| {
+                            now.duration_since(start) >= Duration::from_millis(150)
+                        }) {
+                            self.pending[index] = None;
+                            self.holds[index] = Some(shift);
+                        }
+                    } else if !self.previous[index] {
                         self.holds[index] = Some(shift);
+                    }
+                    if self.holds[index].is_some() {
                         append_unique(&mut self.desired, keys);
                     }
                 }
@@ -121,11 +200,14 @@ impl<'a> Engine<'a> {
         }
 
         for (index, &active) in down.iter().enumerate() {
-            if !active || self.previous[index] {
+            let released_tap = !active && self.pending[index].take().is_some();
+            if !released_tap
+                && (!active || self.previous[index] || self.profile.toggle.contains(&index))
+            {
                 continue;
             }
             match map.and_then(|m| m.get(&index)) {
-                Some(Action::Keys { keys, hold: false }) => {
+                Some(Action::Keys { keys, hold }) if !hold || released_tap => {
                     let held = self.desired.len();
                     append_unique(&mut self.desired, keys);
                     let pressed = apply(&mut self.pressed, &self.desired, output);
@@ -135,7 +217,7 @@ impl<'a> Engine<'a> {
                         return (desktop, changed);
                     }
                 }
-                Some(Action::Click { right }) => output.click(*right),
+                Some(Action::Click { button }) => output.click(*button),
                 _ => {}
             }
         }
@@ -177,25 +259,126 @@ fn apply(pressed: &mut Vec<u16>, desired: &[u16], output: &mut impl Output) -> b
 mod tests {
     use super::*;
     #[derive(Default)]
-    struct Recording(Vec<(u16, bool)>, Vec<bool>);
+    struct Recording(Vec<(u16, bool)>, Vec<MouseButton>);
     impl Output for Recording {
         fn key(&mut self, key: u16, pressed: bool) -> bool {
             self.0.push((key, pressed));
             true
         }
-        fn click(&mut self, right: bool) {
-            self.1.push(right);
+        fn click(&mut self, button: MouseButton) {
+            self.1.push(button);
         }
+    }
+
+    #[test]
+    fn shutdown_retries_only_pending_inputs_and_stops_on_persistent_failure() {
+        #[derive(Default)]
+        struct Sink {
+            keys: Vec<u16>,
+            pointer_attempts: usize,
+        }
+        impl Output for Sink {
+            fn key(&mut self, key: u16, pressed: bool) -> bool {
+                assert!(!pressed);
+                self.keys.push(key);
+                key == 13 || self.keys.len() > 2
+            }
+            fn click(&mut self, _: MouseButton) {
+                panic!()
+            }
+            fn release_pointer(&mut self) -> bool {
+                self.pointer_attempts += 1;
+                self.pointer_attempts == 2
+            }
+        }
+        let profile = Profile::parse(include_str!("../../agent/Base.json")).unwrap();
+        let mut engine = Engine::new(&profile);
+        engine.pressed = vec![17, 13];
+        let mut sink = Sink::default();
+        assert!(engine.shutdown(&mut sink));
+        assert_eq!(sink.keys, [13, 17, 17]);
+        assert_eq!(sink.pointer_attempts, 2);
+        assert!(!engine.shutdown(&mut sink));
+        assert_eq!(sink.pointer_attempts, 5);
+        assert_eq!(sink.keys.len(), 3);
+    }
+
+    #[test]
+    fn reload_waits_for_release_and_ignores_held_buttons() {
+        #[derive(Default)]
+        struct Sink {
+            fail_key: bool,
+            fail_mouse: bool,
+            keys: Vec<(u16, bool)>,
+        }
+        impl Output for Sink {
+            fn key(&mut self, key: u16, down: bool) -> bool {
+                self.keys.push((key, down));
+                down || !self.fail_key
+            }
+            fn click(&mut self, _: MouseButton) {
+                panic!()
+            }
+            fn release_pointer(&mut self) -> bool {
+                !self.fail_mouse
+            }
+        }
+        let base = r#"{"version":1,"name":"Test","desktop":{"enabled":true,"toggle":["button:0","button:1"],"bindings":{"button:2":{"type":"keyboard","keys":["Enter"],"mode":"hold"}}},"shift":{"enabled":false,"bindings":{}}}"#;
+        let mut engine = Engine::new(&Profile::parse(base).unwrap());
+        let next = || {
+            Engine::new(
+                &Profile::parse(&base.replace("Enter", "Esc").replace("true", "false")).unwrap(),
+            )
+        };
+        let mut output = Sink::default();
+        let now = Instant::now();
+        let held = [false, false, true];
+        engine.update(&[false; 3], false, now, &mut output);
+        engine.update(&held, false, now, &mut output);
+        output.fail_key = true;
+        assert_eq!(
+            engine.replace(next(), &mut output, || panic!()),
+            Err("ERR_RELEASE")
+        );
+        output.fail_key = false;
+        output.fail_mouse = true;
+        assert_eq!(
+            engine.replace(next(), &mut output, || panic!()),
+            Err("ERR_RELEASE")
+        );
+        assert_eq!(output.keys, [(13, true), (13, false), (13, false)]);
+        output.fail_mouse = false;
+        assert_eq!(
+            engine.replace(next(), &mut output, || Err("ERR_SAVE")),
+            Err("ERR_SAVE")
+        );
+        assert_eq!(engine.profile.source, base);
+        engine.replace(next(), &mut output, || Ok(())).unwrap();
+        assert!(engine.desktop_on);
+        for _ in 0..3 {
+            engine.update(&held, false, now, &mut output);
+        }
+        assert_eq!(output.keys.len(), 3);
+        engine.update(&[false; 3], false, now, &mut output);
+        engine.update(&held, false, now, &mut output);
+        engine.desktop_on = false;
+        engine
+            .replace(
+                Engine::new(&Profile::parse(base).unwrap()),
+                &mut output,
+                || Ok(()),
+            )
+            .unwrap();
+        assert!(!engine.desktop_on);
+        assert_eq!(&output.keys[3..], [(27, true), (27, false)]);
     }
 
     #[test]
     fn keyboard_uses_fresh_presses_in_the_active_map() {
         let profile = Profile::parse(
-            r#"<profile device="*" desktopOnStart="true">
-            <toggle><control id="button:0"/><control id="button:1"/></toggle>
-            <shift control="button:2"/>
-            <desktop><keyboard control="button:3"/></desktop>
-            <shiftMap><keyboard control="button:4"/></shiftMap></profile>"#,
+            r#"{"version":1,"name":"Test",
+            "desktop":{"enabled":true,"toggle":["button:0","button:1"],"bindings":{"button:3":{"type":"onScreenKeyboard"}}},
+            "shift":{"enabled":true,"modifier":"button:2","bindings":{"button:4":{"type":"onScreenKeyboard"}}}}"#,
         )
         .unwrap();
         let mut engine = Engine::new(&profile);
@@ -221,11 +404,9 @@ mod tests {
 
     #[test]
     fn shift_releases_desktop_holds_and_never_falls_through() {
-        let profile = Profile::parse(r#"<profile device="*" desktopOnStart="true">
-            <toggle><control id="button:0"/><control id="button:1"/></toggle>
-            <shift control="button:2"/>
-            <desktop><bind control="button:3" keys="Alt" mode="hold"/><bind control="button:4" keys="4" mode="tap"/></desktop>
-            <shiftMap><bind control="button:5" keys="5" mode="tap"/></shiftMap></profile>"#).unwrap();
+        let profile = Profile::parse(r#"{"version":1,"name":"Test",
+            "desktop":{"enabled":true,"toggle":["button:0","button:1"],"bindings":{"button:3":{"type":"keyboard","keys":["Alt"],"mode":"hold"},"button:4":{"type":"keyboard","keys":["4"],"mode":"tap"}}},
+            "shift":{"enabled":true,"modifier":"button:2","bindings":{"button:5":{"type":"keyboard","keys":["5"],"mode":"tap"}}}}"#).unwrap();
         let mut engine = Engine::new(&profile);
         let mut output = Recording::default();
         let mut down = [false; 6];
@@ -248,10 +429,132 @@ mod tests {
     }
 
     #[test]
+    fn game_pause_releases_desktop_keeps_shift_and_allows_manual_resume() {
+        let profile = Profile::parse(r#"{"version":1,"name":"Game","pauseOnFullscreen":true,
+            "desktop":{"enabled":true,"toggle":["button:0","button:1"],"bindings":{"button:3":{"type":"keyboard","keys":["Alt"],"mode":"hold"}}},
+            "shift":{"enabled":true,"modifier":"button:2","bindings":{"button:4":{"type":"keyboard","keys":["5"],"mode":"tap"}}}}"#).unwrap();
+        let mut engine = Engine::new(&profile);
+        let mut out = Recording::default();
+        let start = Instant::now();
+        let mut down = [false; 5];
+        engine.update_with_fullscreen(&down, false, false, start, &mut out);
+        down[3] = true;
+        assert!(
+            engine
+                .update_with_fullscreen(&down, false, false, start, &mut out)
+                .0
+        );
+        assert!(
+            !engine
+                .update_with_fullscreen(&down, false, true, start, &mut out)
+                .0
+        );
+        assert!(engine.desktop_on);
+        assert!(
+            engine
+                .update_with_fullscreen(&down, false, false, start, &mut out)
+                .0
+        );
+        assert_eq!(out.0, [(0xa4, true), (0xa4, false)]);
+        down[2] = true;
+        down[4] = true;
+        assert!(
+            !engine
+                .update_with_fullscreen(&down, false, true, start, &mut out)
+                .0
+        );
+        assert_eq!(out.0[2..], [(53, true), (53, false)]);
+        let toggle = [true, true, false, false, false];
+        engine.update_with_fullscreen(&toggle, false, true, start, &mut out);
+        assert_eq!(
+            engine.update_with_fullscreen(
+                &toggle,
+                false,
+                true,
+                start + Duration::from_secs(1),
+                &mut out
+            ),
+            (true, true)
+        );
+        assert!(engine.desktop_on);
+        engine.desktop_on = false;
+        assert!(
+            !engine
+                .update_with_fullscreen(
+                    &[false; 5],
+                    false,
+                    false,
+                    start + Duration::from_secs(2),
+                    &mut out
+                )
+                .0
+        );
+    }
+
+    #[test]
+    fn shared_shortcut_buttons_only_emit_individual_actions_outside_chords() {
+        let profile = Profile::parse(
+            r#"{"version":1,"name":"Shared",
+            "desktop":{"enabled":true,"toggle":["button:0","button:1"],"bindings":{
+              "button:0":{"type":"keyboard","keys":["Home"],"mode":"hold"},
+              "button:1":{"type":"mouse","button":"left"}}},
+            "shift":{"enabled":true,"modifier":"button:2","bindings":{
+              "button:0":{"type":"onScreenKeyboard"},
+              "button:1":{"type":"keyboard","keys":["End"],"mode":"tap"}}}}"#,
+        )
+        .unwrap();
+        let mut engine = Engine::new(&profile);
+        let mut out = Recording::default();
+        let now = Instant::now();
+        let mut step = |mask: u8, ms| {
+            let down = [mask & 1 != 0, mask & 2 != 0, mask & 4 != 0];
+            let keyboard = engine.keyboard_trigger(&down, false);
+            let (_, changed) =
+                engine.update(&down, false, now + Duration::from_millis(ms), &mut out);
+            (keyboard, changed)
+        };
+        step(0, 0);
+        step(1, 10);
+        step(0, 60);
+        step(2, 70);
+        step(0, 80);
+        step(1, 100);
+        step(3, 180);
+        assert_eq!(step(3, 1180), (None, true));
+        step(2, 1190);
+        step(0, 1200);
+        step(5, 1300);
+        assert_eq!(step(4, 1350), (Some(0), false));
+        step(6, 1400);
+        step(4, 1450);
+        step(5, 1500);
+        assert_eq!(step(7, 1550), (None, false));
+        assert_eq!(step(7, 2550), (None, true));
+        assert_eq!(step(0, 2600), (None, false));
+        step(1, 2700);
+        step(1, 2860);
+        step(1, 2900);
+        step(0, 3000);
+        assert_eq!(
+            out.0,
+            [
+                (36, true),
+                (36, false),
+                (35, true),
+                (35, false),
+                (36, true),
+                (36, false)
+            ]
+        );
+        assert_eq!(out.1.len(), 1);
+    }
+
+    #[test]
     fn shortcut_waits_rearms_and_does_not_change_manual_state_in_games() {
         let profile = Profile::parse(
-            r#"<profile device="*" desktopOnStart="true">
-            <toggle><control id="button:0"/><control id="button:1"/></toggle></profile>"#,
+            r#"{"version":1,"name":"Test",
+            "desktop":{"enabled":true,"toggle":["button:0","button:1"],"bindings":{}},
+            "shift":{"enabled":false,"bindings":{}}}"#,
         )
         .unwrap();
         let mut engine = Engine::new(&profile);
@@ -282,11 +585,9 @@ mod tests {
     #[test]
     fn taps_combinations_clicks_once_and_releases_holds_on_reset() {
         let profile = Profile::parse(
-            r#"<profile device="*" desktopOnStart="true">
-            <toggle><control id="button:0"/><control id="button:1"/></toggle>
-            <desktop><bind control="button:2" keys="Alt+Tab" mode="tap"/>
-            <bind control="button:3" keys="Ctrl" mode="hold"/>
-            <rightClick control="button:4"/></desktop></profile>"#,
+            r#"{"version":1,"name":"Test",
+            "desktop":{"enabled":true,"toggle":["button:0","button:1"],"bindings":{"button:2":{"type":"keyboard","keys":["Alt","Tab"],"mode":"tap"},"button:3":{"type":"keyboard","keys":["Ctrl"],"mode":"hold"},"button:4":{"type":"mouse","button":"right"}}},
+            "shift":{"enabled":false,"bindings":{}}}"#,
         )
         .unwrap();
         let mut engine = Engine::new(&profile);
@@ -295,7 +596,7 @@ mod tests {
         engine.update(&[false; 5], false, now, &mut output);
         engine.update(&[false, false, true, true, true], false, now, &mut output);
         engine.update(&[false, false, true, true, true], false, now, &mut output);
-        assert_eq!(output.1, [true]);
+        assert_eq!(output.1, [MouseButton::Right]);
         engine.reset(&mut output);
         assert_eq!(
             output.0,

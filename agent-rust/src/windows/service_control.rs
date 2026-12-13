@@ -49,11 +49,13 @@ const AGENT_EXE: &str = "desktop-controller-agent.exe";
 const INSTALLED_FILES: &[&str] = &[
     SERVICE_EXE,
     AGENT_EXE,
-    "Profile.xml",
+    "Profile.json",
     "SDL3.dll",
     "ConfiguratorPath.txt",
     "ProtectedDesktops",
     "Instalar-Servicio.ps1",
+    "SDL3.previous",
+    "SDL3.pending",
 ];
 static MANAGING: AtomicBool = AtomicBool::new(false);
 
@@ -131,19 +133,40 @@ pub(super) fn manage(
     match change {
         ServiceChange::Register => {
             let answer = unsafe {
-                MessageBoxW(null_mut(),
-                    w!("Enable controller input on UAC prompts and the sign-in screen?\n\nYes: include protected desktops.\nNo: normal and elevated windows only."),
-                    w!("Register Desktop Controller service"), MB_YESNOCANCEL | MB_ICONQUESTION)
+                MessageBoxW(
+                    null_mut(),
+                    if english() {
+                        w!("Enable controller input on UAC prompts and the sign-in screen?\n\nYes: include protected desktops.\nNo: normal and elevated windows only.")
+                    } else {
+                        w!("¿Permitir el mando en UAC y en la pantalla de inicio de sesión?\n\nSí: incluir escritorios protegidos.\nNo: solo ventanas normales y elevadas.")
+                    },
+                    if english() {
+                        w!("Register Desktop Controller service")
+                    } else {
+                        w!("Registrar el servicio de Desktop Controller")
+                    },
+                    MB_YESNOCANCEL | MB_ICONQUESTION,
+                )
             };
             if matches!(answer, IDYES | IDNO) {
                 let profile = profile.to_owned();
                 let dll = dll.to_owned();
                 let configurator = configurator.map(Path::to_owned);
                 thread::spawn(move || {
-                    if let Err(error) =
-                        register(&profile, &dll, configurator.as_deref(), answer == IDYES)
-                    {
-                        show_error(&format!("Could not register the service: {error}"));
+                    if let Err(error) = register(
+                        Some(&profile),
+                        &dll,
+                        configurator.as_deref(),
+                        answer == IDYES,
+                        None,
+                    ) {
+                        show_error(&format!(
+                            "{}: {error}",
+                            localized(
+                                "No se pudo registrar el servicio",
+                                "Could not register the service"
+                            )
+                        ));
                     }
                     MANAGING.store(false, Relaxed);
                 });
@@ -171,55 +194,107 @@ fn spawn_removal() -> io::Result<()> {
 pub(super) fn unregister_command() -> Result<(), String> {
     integrity::require_elevation()?;
     unregister().map_err(|error| {
-        let message = format!("Could not unregister the service: {error}");
+        let message = format!(
+            "{}: {error}",
+            localized(
+                "No se pudo quitar el servicio",
+                "Could not unregister the service"
+            )
+        );
         show_error(&message);
         message
     })
 }
 
+use super::{english, localized};
+mod administration;
+pub(crate) use administration::configure;
+
 fn register(
-    profile: &Path,
+    profile: Option<&Path>,
     dll: &Path,
     configurator: Option<&Path>,
     protected: bool,
+    checked_dll: Option<&[u8]>,
 ) -> io::Result<()> {
     let agent = std::env::current_exe()?;
     let service_binary = agent.with_file_name(SERVICE_EXE);
-    let configurator =
-        configurator.ok_or_else(|| io::Error::other("The configurator path is missing."))?;
+    let configurator = configurator.ok_or_else(|| {
+        io::Error::other(localized(
+            "Falta la ruta del configurador.",
+            "The configurator path is missing.",
+        ))
+    })?;
     let owner = SessionUser::current_sid()?;
-    let profile_bytes = fs::read(profile)?;
-    if profile_bytes.len() > 262_144 {
-        return Err(io::Error::other("The profile exceeds 256 KiB."));
-    }
-    crate::profile::Profile::load(profile).map_err(io::Error::other)?;
+    let profile_bytes = match profile {
+        Some(path) => crate::profile::read_profile(fs::File::open(path)?).map_err(|error| {
+            if error.kind() == io::ErrorKind::FileTooLarge {
+                io::Error::other(localized(
+                    "El perfil supera los 256 KiB.",
+                    "The profile exceeds 256 KiB.",
+                ))
+            } else {
+                error
+            }
+        })?,
+        None => include_bytes!("../../../agent/Base.json").to_vec(),
+    };
+    let source = std::str::from_utf8(&profile_bytes).map_err(io::Error::other)?;
+    crate::profile::Profile::parse(source).map_err(io::Error::other)?;
     let configurator = std::path::absolute(configurator)?;
     for path in [&service_binary, &configurator, dll] {
         if !path.is_file() {
             return Err(io::Error::new(
                 io::ErrorKind::NotFound,
-                format!("File not found: {}", path.display()),
+                format!(
+                    "{}: {}",
+                    localized("Archivo no encontrado", "File not found"),
+                    path.display()
+                ),
             ));
         }
     }
-    let configurator = configurator
-        .to_str()
-        .ok_or_else(|| io::Error::other("Invalid configurator path."))?;
+    let configurator = configurator.to_str().ok_or_else(|| {
+        io::Error::other(localized(
+            "Ruta del configurador no válida.",
+            "Invalid configurator path.",
+        ))
+    })?;
     let manager = manager(SC_MANAGER_CREATE_SERVICE | SC_MANAGER_CONNECT)?;
     match open_service(&manager, SERVICE_QUERY_STATUS) {
-        Ok(_) => return Err(io::Error::other("DesktopController is already registered.")),
+        Ok(_) => {
+            return Err(io::Error::other(localized(
+                "DesktopController ya está registrado.",
+                "DesktopController is already registered.",
+            )))
+        }
         Err(error) if error.raw_os_error() == Some(ERROR_SERVICE_DOES_NOT_EXIST as i32) => {}
         Err(error) => return Err(error),
     }
     let nonce = nonce()?;
     // Uninstall can schedule deleting an in-use executable at reboot. Never reuse that path.
     let directory = known_folder(&FOLDERID_ProgramFiles)?.join(format!("{INSTALL_PREFIX}-{nonce}"));
-    create_protected_directory(&directory)?;
+    create_protected_directory(&directory, None)?;
     let result = (|| {
         fs::copy(agent, directory.join(AGENT_EXE))?;
+        if Path::new(configurator)
+            .file_name()
+            .is_some_and(|f| f.eq_ignore_ascii_case("Abrir.ps1"))
+        {
+            install_editor(
+                &directory,
+                Path::new(configurator).parent().unwrap(),
+                &owner,
+            )?;
+        }
         fs::copy(service_binary, directory.join(SERVICE_EXE))?;
-        fs::copy(dll, directory.join("SDL3.dll"))?;
-        fs::write(directory.join("Profile.xml"), profile_bytes)?;
+        if let Some(bytes) = checked_dll {
+            fs::write(directory.join("SDL3.dll"), bytes)?;
+            administration::check_copy(&directory, &directory.join("SDL3.dll"))?;
+        } else {
+            fs::copy(dll, directory.join("SDL3.dll"))?;
+        }
+        fs::write(directory.join("Profile.json"), profile_bytes)?;
         fs::write(directory.join("ConfiguratorPath.txt"), configurator)?;
         if protected {
             fs::write(directory.join("ProtectedDesktops"), [])?;
@@ -263,7 +338,12 @@ fn unregister() -> io::Result<()> {
     )?;
     let command = installed_command(&service)?;
     let directory = owned_installation(&command, &known_folder(&FOLDERID_ProgramFiles)?)
-        .ok_or_else(|| io::Error::other("DesktopController points to an unexpected executable."))?;
+        .ok_or_else(|| {
+            io::Error::other(localized(
+                "DesktopController apunta a un ejecutable inesperado.",
+                "DesktopController points to an unexpected executable.",
+            ))
+        })?;
     if status(&service)?.dwCurrentState != SERVICE_STOPPED {
         let mut state = SERVICE_STATUS::default();
         if unsafe { ControlService(service.0, SERVICE_CONTROL_STOP, &mut state) } == 0 {
@@ -277,9 +357,10 @@ fn unregister() -> io::Result<()> {
         let until = Instant::now() + Duration::from_secs(12);
         while status(&service)?.dwCurrentState != SERVICE_STOPPED {
             if Instant::now() >= until {
-                return Err(io::Error::other(
+                return Err(io::Error::other(localized(
+                    "El servicio no se detuvo a tiempo.",
                     "Timed out waiting for the service to stop.",
-                ));
+                )));
             }
             thread::sleep(Duration::from_millis(100));
         }
@@ -343,13 +424,43 @@ fn clean_installation(directory: &Path) -> io::Result<()> {
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
         _ => {
-            return Err(io::Error::other(
+            return Err(io::Error::other(localized(
+                "Carpeta de instalación del servicio inesperada.",
                 "Unexpected service installation directory.",
-            ))
+            )))
         }
     }
     let running = std::env::current_exe()?;
     let mut deferred = false;
+    let editor = directory.join("Editor");
+    if let Ok(meta) = fs::symlink_metadata(&editor) {
+        if !meta.is_dir() || meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return Err(io::Error::other(localized(
+                "Carpeta del editor inesperada",
+                "Unexpected editor directory",
+            )));
+        }
+        for file in EDITOR_FILES {
+            let path = editor.join(file);
+            match fs::remove_file(&path) {
+                Ok(()) => {}
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(_) => {
+                    check(unsafe {
+                        MoveFileExW(wide(&path).as_ptr(), null(), MOVEFILE_DELAY_UNTIL_REBOOT)
+                    })?;
+                    deferred = true;
+                }
+            }
+        }
+        if deferred {
+            check(unsafe {
+                MoveFileExW(wide(&editor).as_ptr(), null(), MOVEFILE_DELAY_UNTIL_REBOOT)
+            })?;
+        } else {
+            fs::remove_dir(editor)?;
+        }
+    }
     for name in INSTALLED_FILES {
         let file = directory.join(name);
         match fs::remove_file(&file) {
@@ -388,11 +499,39 @@ fn known_folder(id: &GUID) -> io::Result<PathBuf> {
     Ok(directory)
 }
 
-fn create_protected_directory(path: &Path) -> io::Result<()> {
+const EDITOR_FILES: &[&str] = &[
+    AGENT_EXE,
+    "DesktopController.exe",
+    "DesktopController.dll",
+    "DesktopController.deps.json",
+    "DesktopController.runtimeconfig.json",
+];
+fn install_editor(directory: &Path, source: &Path, owner: &str) -> io::Result<()> {
+    let path = directory.join("Editor");
+    create_protected_directory(&path, Some(owner))?;
+    for name in EDITOR_FILES {
+        fs::copy(source.join(name), path.join(name))?;
+    }
+    Ok(())
+}
+
+fn directory_acl(editor_user: Option<&str>) -> String {
+    let mut acl = String::from("O:BAD:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)");
+    if let Some(sid) = editor_user {
+        acl.push_str(&format!("(A;OICI;FRFX;;;{sid})"));
+    }
+    acl
+}
+
+fn create_protected_directory(path: &Path, editor_user: Option<&str>) -> io::Result<()> {
+    let acl = wide(directory_acl(editor_user));
+    let path = wide(path);
     let mut descriptor = null_mut();
+    // Both strings are NUL-terminated. The descriptor must outlive CreateDirectoryW
+    // and be freed on both outcomes after capturing the Windows error.
     check(unsafe {
         ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            w!("O:BAD:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)"),
+            acl.as_ptr(),
             1,
             &mut descriptor,
             null_mut(),
@@ -403,12 +542,12 @@ fn create_protected_directory(path: &Path) -> io::Result<()> {
         lpSecurityDescriptor: descriptor,
         bInheritHandle: 0,
     };
-    let result = check(unsafe { CreateDirectoryW(wide(path).as_ptr(), &attributes) });
+    let result = check(unsafe { CreateDirectoryW(path.as_ptr(), &attributes) });
     unsafe { LocalFree(descriptor) };
     result
 }
 
-fn nonce() -> io::Result<String> {
+pub(super) fn nonce() -> io::Result<String> {
     let mut guid = GUID::from_u128(0);
     let result = unsafe { CoCreateGuid(&mut guid) };
     if result < 0 {
@@ -456,7 +595,11 @@ fn show_error(message: &str) {
         MessageBoxW(
             null_mut(),
             wide(message).as_ptr(),
-            w!("Desktop Controller service"),
+            if english() {
+                w!("Desktop Controller service")
+            } else {
+                w!("Servicio de Desktop Controller")
+            },
             MB_ICONERROR,
         )
     };
@@ -465,6 +608,16 @@ fn show_error(message: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_editor_grants_user_read_and_execute() {
+        let service = "O:BAD:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)";
+        assert_eq!(directory_acl(None), service);
+        assert_eq!(
+            directory_acl(Some("S-1-5-21-1-200")),
+            format!("{service}(A;OICI;FRFX;;;S-1-5-21-1-200)")
+        );
+    }
 
     #[test]
     fn uninstall_accepts_only_the_expected_service_path_and_arguments() {

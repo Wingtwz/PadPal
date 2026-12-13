@@ -28,6 +28,34 @@ fn run() -> Result<(), String> {
             .as_deref()
             .and_then(std::ffi::OsStr::to_str),
     ) {
+        #[cfg(feature = "ipc-probe")]
+        (1, Some("--read-probe")) => return windows::ipc_probe::read_probe(None),
+        #[cfg(feature = "ipc-probe")]
+        (3, Some("--local-apply-probe")) => {
+            return windows::ipc_probe::apply_probe(
+                &env::args().nth(2).ok_or(USAGE)?,
+                env::args()
+                    .nth(3)
+                    .and_then(|v| v.parse().ok())
+                    .ok_or(USAGE)?,
+            )
+        }
+        #[cfg(feature = "ipc-probe")]
+        (2, Some("--local-read-probe")) => {
+            return windows::ipc_probe::read_probe(Some(&env::args().nth(2).ok_or(USAGE)?))
+        }
+        #[cfg(feature = "ipc-probe")]
+        (3, Some("--ipc-probe")) => {
+            let mut args = env::args().skip(2);
+            let pid = args.next().and_then(|s| s.parse().ok()).ok_or(USAGE)?;
+            return windows::ipc_probe::run(pid, &args.next().ok_or(USAGE)?);
+        }
+        (2, Some("--check-sdl")) => {
+            return windows::check_sdl(&PathBuf::from(env::args_os().nth(2).ok_or(USAGE)?))
+        }
+        (2 | 4, Some("--manage-editor")) => {
+            return windows::service_control::configure(env::args_os().skip(2).collect())
+        }
         (0, _) => return windows::run_saved(),
         (1, Some("--unregister-service")) => return windows::unregister_service(),
         (4, Some("--winlogon-emitter")) => {
@@ -56,11 +84,12 @@ fn run() -> Result<(), String> {
                 _ => Err("Invalid Winlogon probe mode.".into()),
             };
         }
-        (2, Some("--session-agent")) => {
+        (3, Some("--session-agent")) => {
             let nonce = env::args()
                 .nth(2)
                 .ok_or("Missing service launch identifier.")?;
-            return windows::run_from_service(&nonce);
+            let owner = env::args().nth(3).ok_or("Missing service owner.")?;
+            return windows::run_from_service(&nonce, owner);
         }
         _ => {}
     }
@@ -139,11 +168,7 @@ fn run() -> Result<(), String> {
 }
 
 fn describe_profile(path: &std::path::Path, profile: &Profile) {
-    println!(
-        "Profile: {} | Controller: {}",
-        path.display(),
-        profile.device
-    );
+    println!("Profile: {} | JSON v1", path.display());
     println!(
         "Bindings: {} Desktop, {} Shift | suspension list: {} executable(s)",
         profile.desktop.len(),

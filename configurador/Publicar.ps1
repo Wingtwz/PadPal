@@ -1,0 +1,13 @@
+# Reúne WPF y los dos binarios Rust. Empaquetar.ps1 incorpora SDL al instalador.
+param([string]$Destino = (Join-Path $PSScriptRoot 'bin\Release\WPF'))
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot
+$target = Join-Path $root 'agent-rust\target\apply'
+cargo build --locked --release --manifest-path (Join-Path $root 'agent-rust\Cargo.toml') --target-dir $target
+if ($LASTEXITCODE) { throw 'No se pudieron compilar el agente y el servicio.' }
+dotnet build (Join-Path $PSScriptRoot 'DesktopController.csproj') -c Release -o $Destino
+if ($LASTEXITCODE) { throw 'No se pudo compilar el configurador.' }
+foreach ($name in 'desktop-controller-agent.exe','desktop-controller-service.exe') {
+    Copy-Item -LiteralPath (Join-Path "$target\release" $name) -Destination $Destino
+}
+Write-Output (Join-Path $Destino 'DesktopController.exe')

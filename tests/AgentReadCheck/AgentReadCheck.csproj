@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../configurador/AgentClient.cs" Link="AgentClient.cs"/>
+    <Compile Include="../../configurador/AppliedProfile.cs" Link="AppliedProfile.cs"/>
+    <Compile Include="../../configurador/ProfileDraft.cs" Link="ProfileDraft.cs"/>
+    <Compile Include="../../configurador/LocalSettings.cs" Link="LocalSettings.cs"/>
+    <Compile Include="../../configurador/Localization.cs" Link="Localization.cs"/>
+    <EmbeddedResource Include="../../configurador/SDL3.json" LogicalName="DesktopController.SDL3.json" />
+    <EmbeddedResource Include="../../agent/Base.json" LogicalName="DesktopController.Base.json" />
+  </ItemGroup>
+</Project>

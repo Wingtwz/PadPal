@@ -67,9 +67,9 @@ impl Output for GuardedOutput {
         // Key-up may complete a previously accepted press after the focus leaves.
         (!pressed || self.current()) && self.output.key(key, pressed)
     }
-    fn click(&mut self, right: bool) {
+    fn click(&mut self, button: crate::profile::MouseButton) {
         if self.current() && self.cursor_over_target() {
-            self.output.click(right);
+            self.output.click(button);
         }
     }
 }
@@ -81,9 +81,8 @@ pub(crate) fn run_admin_windows(
     service: Option<HANDLE>,
     ready: impl FnOnce(),
 ) -> Result<(), String> {
-    let profile = Profile::load(&directory.join("Profile.xml"))?;
+    let profile = Profile::load(&directory.join("Profile.json"))?;
     let sdl = Sdl::load(&directory.join("SDL3.dll"))?;
-    let filter = profile.device.to_lowercase();
     let mut device = None;
     let mut rejected = HashSet::new();
     let mut down = vec![false; profile.controls.len()];
@@ -136,7 +135,7 @@ pub(crate) fn run_admin_windows(
             next_discovery = now;
         }
         if device.is_none() && now >= next_discovery {
-            match sdl.find_gamepad(&profile, &filter, &mut rejected) {
+            match sdl.find_gamepad(&profile, "*", &mut rejected) {
                 Ok(found) => device = found,
                 Err(error) => break Err(error),
             }
@@ -167,13 +166,16 @@ pub(crate) fn run_admin_windows(
         output.output.release_mouse();
         if let Some(pad) = device.as_ref().filter(|_| !target.is_null()) {
             pad.read(&mut down);
-            let (desktop, changed) = engine.update(
+            foreground.refresh(pid, &profile, now);
+            let (desktop, changed) = engine.update_with_fullscreen(
                 &down,
-                foreground.suspended(pid, &profile.suspend),
+                foreground.legacy,
+                foreground.paused(engine.desktop_on),
                 now,
                 &mut output,
             );
             if changed {
+                foreground.manual_change(engine.desktop_on);
                 pad.rumble();
             }
             if desktop {

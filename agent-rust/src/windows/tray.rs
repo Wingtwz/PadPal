@@ -1,4 +1,5 @@
 use super::service_control::{self, ServiceChange};
+mod icon;
 use std::{
     mem::size_of,
     ptr::{null, null_mut},
@@ -24,18 +25,18 @@ use windows_sys::{
         },
         UI::{
             Shell::{
-                Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE,
+                Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY,
                 NOTIFYICONDATAW,
             },
             WindowsAndMessaging::{
                 AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
-                DestroyWindow, DispatchMessageW, GetCursorPos, LoadIconW,
-                MsgWaitForMultipleObjectsEx, PeekMessageW, PostMessageW, RegisterClassW,
-                RegisterWindowMessageW, SetForegroundWindow, TrackPopupMenu, TranslateMessage,
-                IDI_APPLICATION, MF_SEPARATOR, MF_STRING, MSG, MWMO_INPUTAVAILABLE, PM_REMOVE,
-                QS_ALLINPUT, TPM_RIGHTBUTTON, WM_APP, WM_CLOSE, WM_COMMAND, WM_DESTROY,
-                WM_LBUTTONDBLCLK, WM_NULL, WM_QUIT, WM_RBUTTONUP, WM_WTSSESSION_CHANGE, WNDCLASSW,
-                WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
+                DestroyWindow, DispatchMessageW, GetCursorPos, MsgWaitForMultipleObjectsEx,
+                PeekMessageW, PostMessageW, RegisterClassW, RegisterWindowMessageW,
+                SetForegroundWindow, TrackPopupMenu, TranslateMessage, MF_SEPARATOR, MF_STRING,
+                MSG, MWMO_INPUTAVAILABLE, PM_REMOVE, QS_ALLINPUT, TPM_RIGHTBUTTON, WM_APP,
+                WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_DPICHANGED, WM_LBUTTONDBLCLK, WM_NULL,
+                WM_QUIT, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_THEMECHANGED, WM_WTSSESSION_CHANGE,
+                WNDCLASSW, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
             },
         },
     },
@@ -54,9 +55,11 @@ static OPEN_REQUESTED: AtomicBool = AtomicBool::new(false);
 static SERVICE_REQUESTED: AtomicU32 = AtomicU32::new(0);
 static HAS_CONFIGURATOR: AtomicBool = AtomicBool::new(false);
 static ICON_REGISTERED: AtomicBool = AtomicBool::new(false);
+static ICON_DIRTY: AtomicBool = AtomicBool::new(false);
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 
 pub struct Tray {
+    artwork: icon::Artwork,
     icon: NOTIFYICONDATAW,
     session_notifications: bool,
     next_icon_attempt: Instant,
@@ -102,13 +105,14 @@ impl Tray {
             return Err(last_error("CreateWindowExW"));
         }
 
+        let artwork = icon::Artwork::load();
         let mut icon = NOTIFYICONDATAW {
             cbSize: size_of::<NOTIFYICONDATAW>() as u32,
             hWnd: window,
             uID: 1,
             uFlags: NIF_MESSAGE | NIF_ICON | NIF_TIP,
             uCallbackMessage: TRAY_MESSAGE,
-            hIcon: unsafe { LoadIconW(null_mut(), IDI_APPLICATION) },
+            hIcon: artwork.handle,
             ..Default::default()
         };
         let title: Vec<_> = "Desktop Controller".encode_utf16().collect();
@@ -117,6 +121,7 @@ impl Tray {
             unsafe { WTSRegisterSessionNotification(window, NOTIFY_FOR_THIS_SESSION) != 0 };
         SESSION_UNLOCKED.store(session_is_unlocked(), Relaxed);
         Ok(Self {
+            artwork,
             icon,
             session_notifications,
             next_icon_attempt: Instant::now(),
@@ -126,6 +131,16 @@ impl Tray {
     }
 
     pub fn refresh_icon(&mut self, now: Instant) {
+        if ICON_DIRTY.swap(false, Relaxed) {
+            let next = icon::Artwork::load();
+            self.icon.hIcon = next.handle;
+            self.artwork = next;
+            if ICON_REGISTERED.load(Relaxed)
+                && unsafe { Shell_NotifyIconW(NIM_MODIFY, &self.icon) } == 0
+            {
+                ICON_REGISTERED.store(false, Relaxed);
+            }
+        }
         if ICON_REGISTERED.load(Relaxed) || now < self.next_icon_attempt {
             return;
         }
@@ -229,6 +244,7 @@ unsafe extern "system" fn window_proc(
             0
         }
         WM_WTSSESSION_CHANGE => {
+            ICON_DIRTY.store(true, Relaxed);
             match wparam as u32 {
                 WTS_SESSION_LOCK => SESSION_UNLOCKED.store(false, Relaxed),
                 WTS_SESSION_UNLOCK => SESSION_UNLOCKED.store(true, Relaxed),
@@ -263,7 +279,12 @@ unsafe extern "system" fn window_proc(
             }
             0
         }
+        WM_SETTINGCHANGE | WM_THEMECHANGED | WM_DPICHANGED => {
+            ICON_DIRTY.store(true, Relaxed);
+            0
+        }
         message if message != 0 && message == TASKBAR_CREATED.load(Relaxed) => {
+            ICON_DIRTY.store(true, Relaxed);
             ICON_REGISTERED.store(false, Relaxed);
             0
         }
@@ -277,10 +298,19 @@ fn show_menu(window: HWND) {
         return;
     }
     let mut point = POINT::default();
+    let english = super::english();
     let cursor = if DESKTOP_ON.load(Relaxed) {
-        w!("Pause Desktop")
+        if english {
+            w!("Pause Desktop")
+        } else {
+            w!("Pausar Escritorio")
+        }
     } else {
-        w!("Resume Desktop")
+        if english {
+            w!("Resume Desktop")
+        } else {
+            w!("Reanudar Escritorio")
+        }
     };
     unsafe {
         if HAS_CONFIGURATOR.load(Relaxed) {
@@ -288,7 +318,11 @@ fn show_menu(window: HWND) {
                 menu,
                 MF_STRING,
                 OPEN_CONFIGURATOR as usize,
-                w!("Open configurator"),
+                if english {
+                    w!("Open configurator")
+                } else {
+                    w!("Abrir configurador")
+                },
             );
         }
         AppendMenuW(menu, MF_STRING, TOGGLE_DESKTOP as usize, cursor);
@@ -298,18 +332,35 @@ fn show_menu(window: HWND) {
                 menu,
                 MF_STRING,
                 REMOVE_SERVICE as usize,
-                w!("Unregister service"),
+                if english {
+                    w!("Unregister service")
+                } else {
+                    w!("Quitar servicio")
+                },
             );
         } else {
             AppendMenuW(
                 menu,
                 MF_STRING,
                 REGISTER_SERVICE as usize,
-                w!("Register service"),
+                if english {
+                    w!("Register service")
+                } else {
+                    w!("Registrar servicio")
+                },
             );
         }
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
-        AppendMenuW(menu, MF_STRING, EXIT as usize, w!("Stop agent"));
+        AppendMenuW(
+            menu,
+            MF_STRING,
+            EXIT as usize,
+            if english {
+                w!("Stop agent")
+            } else {
+                w!("Detener agente")
+            },
+        );
         GetCursorPos(&mut point);
         SetForegroundWindow(window);
         TrackPopupMenu(menu, TPM_RIGHTBUTTON, point.x, point.y, 0, window, null());

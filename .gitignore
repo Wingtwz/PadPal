@@ -1,0 +1,5 @@
+/.tools/
+/configurador/**/bin/
+/configurador/**/obj/
+/tests/AgentReadCheck/bin/
+/tests/AgentReadCheck/obj/

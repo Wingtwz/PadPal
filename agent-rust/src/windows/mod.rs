@@ -1,13 +1,40 @@
 #[allow(dead_code)]
+fn appearance_flags() -> u32 {
+    session_user::console_dword(r"Software\DesktopController", "KeyboardV1")
+        .filter(|v| *v < 16)
+        .unwrap_or_default()
+}
+
+fn english() -> bool {
+    appearance_flags() & 8 != 0
+}
+
+fn localized(es: &'static str, en: &'static str) -> &'static str {
+    if english() {
+        en
+    } else {
+        es
+    }
+}
+
 mod admin_windows;
+mod editor;
+mod games;
+use games::Foreground;
 #[path = "handoff_probe.rs"]
 #[allow(dead_code)]
 mod handoff_probe;
 mod integrity;
+pub(crate) mod ipc;
+#[cfg(feature = "ipc-probe")]
+pub(crate) mod ipc_probe;
 mod keyboard;
 mod sdl;
 mod secure_desktop;
-mod service_control;
+pub(crate) mod service_control;
+pub(crate) fn check_sdl(path: &Path) -> Result<(), String> {
+    Sdl::load(path).map(|_| ())
+}
 pub(crate) mod session_user;
 mod tray;
 mod winlogon_emitter;
@@ -28,7 +55,7 @@ pub fn probe_winlogon_output(
 ) -> Result<(), String> {
     integrity::require_elevation()?;
     let exe = std::env::current_exe().map_err(|error| error.to_string())?;
-    let profile = Profile::load(&exe.with_file_name("Profile.xml"))?;
+    let profile = Profile::load(&exe.with_file_name("Profile.json"))?;
     let sdl = Sdl::load(&exe.with_file_name("SDL3.dll"))?;
     let emitter = if variant == "broker" {
         None
@@ -43,7 +70,6 @@ pub fn probe_winlogon_output(
         .as_ref()
         .map(|cursor| cursor.horizontal_axis)
         .ok_or("The probe requires a cursor stick.")?;
-    let filter = profile.device.to_lowercase();
 
     secure_desktop::event(121, false, &format!("Winlogon {variant} probe ready."));
     let mut device = None;
@@ -64,7 +90,7 @@ pub fn probe_winlogon_output(
         if device.is_none() && now >= discovery {
             discovery = now + Duration::from_secs(1);
             rejected.clear();
-            device = sdl.find_gamepad(&profile, &filter, &mut rejected)?;
+            device = sdl.find_gamepad(&profile, "*", &mut rejected)?;
         }
         if tray::input_desktop_is("Winlogon")
             && (target != "logonui.exe"
@@ -148,8 +174,8 @@ use windows_sys::{
         UI::Input::KeyboardAndMouse::{
             SendInput, INPUT, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
             KEYEVENTF_KEYUP, MOUSEEVENTF_HWHEEL, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
-            MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_WHEEL,
-            MOUSEINPUT,
+            MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN,
+            MOUSEEVENTF_RIGHTUP, MOUSEEVENTF_WHEEL, MOUSEINPUT,
         },
     },
 };
@@ -172,8 +198,9 @@ fn run_agent(
     limit: Option<Duration>,
     configurator: Option<(PathBuf, PathBuf)>,
     log: Option<&Path>,
-    service_stop: Option<KernelHandle>,
+    service: Option<(KernelHandle, String)>,
 ) -> Result<(), String> {
+    let (service_stop, service_owner) = service.unzip();
     integrity::require_elevation()?;
     let _resident = ResidentGuard::acquire()?;
     let sdl = Sdl::load(dll)?;
@@ -202,7 +229,6 @@ fn run_agent(
     let mut previous = start;
     let mut next_discovery = start;
     let mut retry_rejected = start;
-    let filter = profile.device.to_lowercase();
     let mut device: Option<Gamepad<'_>> = None;
     let mut rejected = HashSet::new();
     let mut down = vec![false; profile.controls.len()];
@@ -226,16 +252,23 @@ fn run_agent(
     let mut scroll = Motion::default();
     let mut foreground = Foreground::default();
     let mut test_rumble = false;
+    let mut monitor = sdl::Monitor::default();
+    let mut editor_capture: Option<(u32, Instant)> = None;
+    let queries = ipc::listen(
+        Some(profile_path),
+        service_owner,
+        &profile.source,
+        &sdl.description,
+    );
     if output.diagnostics {
         secure_desktop::event(
             113,
             false,
             &format!(
-                "Agent PID {} loaded {}. Profile: {}. Controller filter: {}. Desktop enabled: {}.",
+                "Agent PID {} loaded {}. Profile: {}. Desktop enabled: {}.",
                 unsafe { GetCurrentProcessId() },
                 sdl.description,
                 profile_path.display(),
-                profile.device,
                 profile.desktop_on_start,
             ),
         );
@@ -282,6 +315,7 @@ fn run_agent(
         let elapsed = now.duration_since(previous).as_secs_f64().min(0.016);
         previous = now;
         let normal = tray.can_move(now);
+        monitor.expire(now, normal && !(started_in_winlogon && !seen_default));
         let secure = protected && !normal && tray::input_desktop_is("Winlogon");
         started_in_winlogon |= secure;
         if normal && started_in_winlogon && !seen_default {
@@ -326,7 +360,7 @@ fn run_agent(
                 rejected.clear();
                 retry_rejected = now + Duration::from_secs(8);
             }
-            match sdl.find_gamepad_with(profile, &filter, &mut rejected, |message| {
+            match sdl.find_gamepad_with(&engine.profile, "*", &mut rejected, |message| {
                 if output.diagnostics && discovery_reports.insert(message.to_owned()) {
                     secure_desktop::event(114, false, message);
                 }
@@ -345,7 +379,11 @@ fn run_agent(
             }
         }
 
+        let manual_change = engine.desktop_on != tray.desktop_enabled();
         engine.desktop_on = tray.desktop_enabled();
+        if manual_change {
+            foreground.manual_change(engine.desktop_on);
+        }
         if secure != secure_requested {
             engine.reset(&mut output);
             output.release_mouse();
@@ -396,7 +434,15 @@ fn run_agent(
             && !normal
             && tray::input_desktop_is_default()
             && exe_name(foreground_pid).as_deref() == Some("lockapp.exe");
-        let output_ready = (output.winlogon.is_some() || normal) && capture.is_available();
+        // Only the foreground pipe client can briefly suspend Default output.
+        if !normal
+            || editor_capture.is_some_and(|(pid, until)| pid != foreground_pid || now >= until)
+        {
+            editor_capture = None;
+        }
+        let output_ready = (output.winlogon.is_some() || normal)
+            && editor_capture.is_none()
+            && capture.is_available();
         if !normal || !output_ready {
             keyboard.close();
         }
@@ -419,6 +465,7 @@ fn run_agent(
                 &format!("Input desktop: {route}. Profile output enabled: {output_ready}."),
             );
         }
+        let profile = &engine.profile;
         if let Some(pad) = device.as_ref() {
             pad.read(&mut down);
             if output.diagnostics
@@ -457,15 +504,23 @@ fn run_agent(
         } else {
             lock_button = None;
         }
+        let mut effective = false;
+        let mut paused = false;
+        let mut fullscreen_paused = false;
+        let mut shift = false;
         if let Some(pad) = device.as_ref().filter(|_| output_ready) {
-            let suspended = !secure && foreground.suspended(foreground_pid, &profile.suspend);
+            if normal {
+                foreground.refresh(foreground_pid, &engine.profile, now);
+            }
+            let suspended = normal && foreground.legacy;
+            fullscreen_paused = normal && foreground.paused(engine.desktop_on);
             let trigger = if normal {
-                engine.keyboard_trigger(&down, suspended)
+                engine.keyboard_trigger(&down, suspended || fullscreen_paused)
             } else {
                 None
             };
             let was_open = keyboard.is_open();
-            let intercepted = keyboard.consume(pad, profile, &down, trigger);
+            let intercepted = keyboard.consume(pad, &engine.profile, &down, trigger);
             let (desktop, changed) = if let Some(opening_control) = keyboard.opening_control() {
                 if !was_open {
                     keyboard_reserved = pad.keyboard_reserved();
@@ -473,20 +528,39 @@ fn run_agent(
                 for (i, state) in desktop_down.iter_mut().enumerate() {
                     *state = down[i] && !keyboard_reserved[i] && i != opening_control;
                 }
-                engine.update(&desktop_down, suspended, now, &mut output)
+                engine.update_with_fullscreen(
+                    &desktop_down,
+                    suspended,
+                    fullscreen_paused,
+                    now,
+                    &mut output,
+                )
             } else if intercepted {
                 engine.reset(&mut output);
                 (false, false)
             } else {
-                engine.update(&down, suspended, now, &mut output)
+                engine.update_with_fullscreen(&down, suspended, fullscreen_paused, now, &mut output)
             };
+            effective = desktop;
+            paused = suspended;
+            shift = engine.profile.shift.is_some_and(|i| {
+                if keyboard.opening_control().is_some() {
+                    desktop_down[i]
+                } else {
+                    !intercepted && down[i]
+                }
+            });
             if changed {
+                foreground.manual_change(engine.desktop_on);
+                fullscreen_paused = false;
                 tray.set_desktop_enabled(engine.desktop_on);
                 println!("Desktop: {}", if engine.desktop_on { "on" } else { "off" });
-                pad.rumble();
+                if engine.profile.vibrate_on_toggle {
+                    pad.rumble();
+                }
             }
             if desktop || keyboard.is_open() {
-                if let Some(mapping) = &profile.cursor {
+                if let Some(mapping) = &engine.profile.cursor {
                     let ([x, y], active) = cursor.read(pad, mapping, elapsed);
                     moving |= active;
                     if x != 0 || y != 0 {
@@ -497,7 +571,7 @@ fn run_agent(
                 cursor.reset();
             }
             if desktop && !keyboard.is_open() {
-                if let Some(mapping) = &profile.scroll {
+                if let Some(mapping) = &engine.profile.scroll {
                     let ([x, y], active) = scroll.read(pad, mapping, elapsed);
                     moving |= active;
                     if x != 0 {
@@ -516,9 +590,102 @@ fn run_agent(
             engine.reset(&mut output);
         }
 
+        if let Some(queries) = &queries {
+            queries.poll(|query| {
+                if let ipc::Query::Apply(candidate, staged) = query {
+                    let result = (|| {
+                        if !normal
+                            || !tray::session_is_unlocked()
+                            || !tray::input_desktop_is_default()
+                        {
+                            return Err("ERR_SESSION");
+                        }
+                        let readers = device
+                            .as_ref()
+                            .map(|pad| pad.prepare(&candidate, |_| {}))
+                            .transpose()
+                            .map_err(|_| "ERR_DEVICE")?;
+                        let next = Engine::new(&candidate);
+                        let buttons = vec![false; candidate.controls.len()];
+                        let desktop_buttons = buttons.clone();
+                        editor_capture = None;
+                        keyboard.close();
+                        cursor.reset();
+                        scroll.reset();
+                        engine.replace(next, &mut output, || staged.commit())?;
+                        if let (Some(pad), Some(readers)) = (&mut device, readers) {
+                            pad.readers = readers;
+                        }
+                        down = buttons;
+                        desktop_down = desktop_buttons;
+                        foreground.profile_changed(engine.profile.pause_on_fullscreen);
+                        rejected.clear();
+                        next_discovery = now;
+                        Ok("OK")
+                    })();
+                    return (
+                        ipc::Status {
+                            manual: engine.desktop_on,
+                            effective: false,
+                            shift: false,
+                            device: device.as_ref().map(|p| p.name.clone()),
+                            reason: None,
+                        },
+                        serde_json::json!(result.unwrap_or_else(|e| e)),
+                    );
+                }
+                if let ipc::Query::Capture(id, pid) = &query {
+                    if normal
+                        && *pid == foreground_pid
+                        && device.as_ref().is_some_and(|pad| pad.id == *id)
+                    {
+                        editor_capture = Some((*pid, now + Duration::from_millis(500)));
+                    }
+                } else if matches!(query, ipc::Query::Status | ipc::Query::Monitor(_)) {
+                    editor_capture = None;
+                }
+                (
+                    ipc::Status {
+                        manual: engine.desktop_on,
+                        effective,
+                        shift,
+                        device: device.as_ref().map(|pad| pad.name.clone()),
+                        reason: if !normal {
+                            Some("desktop")
+                        } else if !output_ready {
+                            Some("capture")
+                        } else if paused {
+                            Some("foreground")
+                        } else if fullscreen_paused {
+                            Some("fullscreen")
+                        } else {
+                            None
+                        },
+                    },
+                    if let ipc::Query::Validate(candidate) = query {
+                        device
+                            .as_ref()
+                            .filter(|_| normal)
+                            .map_or(serde_json::Value::Null, |pad| {
+                                serde_json::json!(pad.missing(&candidate))
+                            })
+                    } else if normal {
+                        monitor.query(
+                            query,
+                            &sdl,
+                            &engine.profile,
+                            device.as_ref().map(|p| p.id),
+                            now,
+                        )
+                    } else {
+                        serde_json::Value::Null
+                    },
+                )
+            });
+        }
         let wait = if moving {
             8
-        } else if device.is_some() {
+        } else if device.is_some() || monitor.active() {
             16
         } else {
             250
@@ -538,13 +705,14 @@ fn run_agent(
             Err(error) => break Err(error),
         }
     };
-    engine.reset(&mut output);
-    output.release_mouse();
+    if !engine.shutdown(&mut output) {
+        return result.and(Err("Unable to release all inputs at shutdown.".into()));
+    }
     result
 }
 
 #[allow(dead_code)]
-pub fn run_from_service(nonce: &str) -> Result<(), String> {
+pub fn run_from_service(nonce: &str, owner: String) -> Result<(), String> {
     if nonce.len() != 32 || !nonce.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err("Invalid service launch identifier.".into());
     }
@@ -563,7 +731,7 @@ pub fn run_from_service(nonce: &str) -> Result<(), String> {
         .map_err(|error| error.to_string())?;
     let windows = std::env::var_os("SystemRoot").ok_or("SystemRoot is missing.")?;
     let shell = PathBuf::from(windows).join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
-    let profile = folder.join("Profile.xml");
+    let profile = folder.join("Profile.json");
     let settings = Profile::load(&profile)?;
     run_agent(
         &folder.join("SDL3.dll"),
@@ -572,30 +740,33 @@ pub fn run_from_service(nonce: &str) -> Result<(), String> {
         None,
         Some((PathBuf::from(script.trim()), shell)),
         None,
-        Some(stop),
+        Some((stop, owner)),
     )
 }
 
 #[allow(dead_code)]
 pub fn run_saved() -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+    let editor = exe.with_file_name("DesktopController.exe");
+    if editor.is_file() {
+        return Command::new(editor)
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| error.to_string());
+    }
     if integrity::require_elevation().is_err() {
         return service_control::open_elevated(&exe).map_err(|error| error.to_string());
     }
     let folder = exe.parent().ok_or("Missing application directory.")?;
-    let script = std::iter::once(folder.join("Configurador.ps1"))
-        .chain(
-            folder
-                .ancestors()
-                .map(|root| root.join("agent/Configurador.ps1")),
-        )
-        .find(|path| path.is_file())
-        .ok_or("Configurador.ps1 was not found beside the agent or in the repository.")?;
+    let script = folder.join("Configurador.ps1");
+    if !script.is_file() {
+        return Err("Missing DesktopController.exe or legacy Configurador.ps1.".into());
+    }
     let windows = std::env::var_os("SystemRoot").ok_or("SystemRoot is missing.")?;
     let shell = PathBuf::from(windows).join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
     let data = std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA is missing.")?;
     let data = PathBuf::from(data).join("DesktopController");
-    let profile = data.join("Profile.xml");
+    let profile = data.join("Profile.json");
     let dll = match std::fs::read_to_string(data.join("SDL3-path.txt")) {
         Ok(path) => Some(PathBuf::from(path.trim())),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
@@ -776,9 +947,13 @@ impl WindowsOutput {
 }
 
 impl Output for WindowsOutput {
+    fn release_pointer(&mut self) -> bool {
+        self.release_mouse();
+        self.mouse_release.is_none()
+    }
     fn key(&mut self, key: u16, pressed: bool) -> bool {
         let mut flags = if pressed { 0 } else { KEYEVENTF_KEYUP };
-        if matches!(key, 0x5b | 0x2e | 0x25..=0x28) {
+        if matches!(key, 0x5b | 0x2d..=0x2e | 0x21..=0x28 | 0xa6 | 0xa7 | 0xad..=0xb3) {
             flags |= KEYEVENTF_EXTENDEDKEY;
         }
         let mut input = INPUT {
@@ -792,15 +967,16 @@ impl Output for WindowsOutput {
         };
         self.send(&[input]) == 1
     }
-    fn click(&mut self, right: bool) {
+    fn click(&mut self, button: crate::profile::MouseButton) {
         self.release_mouse();
         if self.mouse_release.is_some() {
             return;
         }
-        let (down, up) = if right {
-            (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP)
-        } else {
-            (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP)
+        use crate::profile::MouseButton;
+        let (down, up) = match button {
+            MouseButton::Right => (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP),
+            MouseButton::Middle => (MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP),
+            MouseButton::Left => (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP),
         };
         if self.send(&[mouse(down, 0, 0, 0), mouse(up, 0, 0, 0)]) == 1 {
             self.mouse_release = Some(up);
@@ -821,37 +997,6 @@ fn mouse(flags: u32, dx: i32, dy: i32, data: i32) -> INPUT {
         ..Default::default()
     };
     input
-}
-
-#[derive(Default)]
-struct Foreground {
-    pid: u32,
-    suspended: bool,
-}
-
-impl Foreground {
-    fn suspended(&mut self, pid: u32, executables: &HashSet<String>) -> bool {
-        if executables.is_empty() {
-            return false;
-        }
-        if self.pid != pid {
-            self.pid = pid;
-            let exe = exe_name(pid);
-            let suspended = exe.as_ref().is_some_and(|name| executables.contains(name));
-            if suspended != self.suspended {
-                if suspended {
-                    println!(
-                        "Desktop suspended: foreground executable is {}.",
-                        exe.unwrap()
-                    );
-                } else {
-                    println!("Desktop foreground suspension ended; restoring the manual state.");
-                }
-            }
-            self.suspended = suspended;
-        }
-        self.suspended
-    }
 }
 
 fn exe_name(pid: u32) -> Option<String> {

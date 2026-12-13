@@ -14,16 +14,17 @@ use windows_sys::{
     core::w,
     Win32::{
         Foundation::{
-            CloseHandle, GetLastError, SetLastError, ERROR_ALREADY_EXISTS, ERROR_NO_TOKEN, HANDLE,
-            LUID, NO_ERROR, WAIT_OBJECT_0, WAIT_TIMEOUT,
+            CloseHandle, GetLastError, LocalFree, SetLastError, ERROR_ALREADY_EXISTS,
+            ERROR_NO_TOKEN, HANDLE, LUID, NO_ERROR, WAIT_OBJECT_0, WAIT_TIMEOUT,
         },
         Security::{
-            AdjustTokenPrivileges, DuplicateTokenEx, GetTokenInformation, IsWellKnownSid,
-            LookupPrivilegeValueW, SecurityImpersonation, SetTokenInformation, TokenPrimary,
-            TokenSessionId, TokenUser, WinLocalSystemSid, LUID_AND_ATTRIBUTES,
-            SE_PRIVILEGE_ENABLED, TOKEN_ADJUST_DEFAULT, TOKEN_ADJUST_PRIVILEGES,
-            TOKEN_ADJUST_SESSIONID, TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE, TOKEN_PRIVILEGES,
-            TOKEN_QUERY, TOKEN_USER,
+            AdjustTokenPrivileges,
+            Authorization::ConvertStringSecurityDescriptorToSecurityDescriptorW, DuplicateTokenEx,
+            GetTokenInformation, IsWellKnownSid, LookupPrivilegeValueW, SecurityImpersonation,
+            SetTokenInformation, TokenPrimary, TokenSessionId, TokenUser, WinLocalSystemSid,
+            LUID_AND_ATTRIBUTES, SECURITY_ATTRIBUTES, SE_PRIVILEGE_ENABLED, TOKEN_ADJUST_DEFAULT,
+            TOKEN_ADJUST_PRIVILEGES, TOKEN_ADJUST_SESSIONID, TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE,
+            TOKEN_PRIVILEGES, TOKEN_QUERY, TOKEN_USER,
         },
         System::{
             EventLog::{
@@ -466,7 +467,7 @@ fn launch_probe(
                 return Err(io::Error::other("The stop event already exists."));
             }
             let (arguments, timeout) = match mode {
-                Mode::Agent { .. } => (format!(" --session-agent {nonce}"), None),
+                Mode::Agent { owner, .. } => (format!(" --session-agent {nonce} {owner}"), None),
                 Mode::WinlogonProbe { variant, .. } => (
                     format!(" --probe-winlogon-output {variant}"),
                     Some(if *variant == "boot" { 130 } else { 70 }),
@@ -508,12 +509,41 @@ fn launch_probe(
         ..Default::default()
     };
     let mut process = PROCESS_INFORMATION::default();
-    check_call("CreateProcessAsUserW", unsafe {
+    // Let the registered user verify the image behind the pipe with
+    // PROCESS_QUERY_LIMITED_INFORMATION. Leave the thread and token ACLs alone.
+    let mut attributes = SECURITY_ATTRIBUTES {
+        nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+        lpSecurityDescriptor: null_mut(),
+        bInheritHandle: 0,
+    };
+    let security = if let Mode::Agent { owner, .. } = mode {
+        if !owner.starts_with("S-1-")
+            || !owner[4..].bytes().all(|b| b.is_ascii_digit() || b == b'-')
+        {
+            return Err(io::Error::other("Invalid service owner SID"));
+        }
+        let acl: Vec<u16> = format!("D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x1000;;;{owner})")
+            .encode_utf16()
+            .chain([0])
+            .collect();
+        check_call("Agent process ACL", unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                acl.as_ptr(),
+                1,
+                &mut attributes.lpSecurityDescriptor,
+                null_mut(),
+            )
+        })?;
+        &attributes as *const SECURITY_ATTRIBUTES
+    } else {
+        null()
+    };
+    let created = check_call("CreateProcessAsUserW", unsafe {
         CreateProcessAsUserW(
             token.0,
             application.as_ptr(),
             args.as_mut_ptr(),
-            null(),
+            security,
             null(),
             0,
             CREATE_NO_WINDOW,
@@ -522,7 +552,11 @@ fn launch_probe(
             &start,
             &mut process,
         )
-    })?;
+    });
+    if !attributes.lpSecurityDescriptor.is_null() {
+        unsafe { LocalFree(attributes.lpSecurityDescriptor) };
+    }
+    created?;
     let _thread = Handle(process.hThread);
     if matches!(mode, Mode::Agent { .. }) {
         if let Some(logon) = logon {

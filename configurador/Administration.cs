@@ -1,0 +1,202 @@
+using Microsoft.Win32;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+
+namespace DesktopController;
+
+public partial class MainWindow
+{
+    private LocalSettings preferences = new();
+    private string? notice;
+    private SdlCheck? candidate;
+    private bool managing;
+    private const string ServiceKey = @"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\DesktopController";
+    private static int? StartupMode
+    {
+        get
+        {
+            try { return Registry.GetValue(ServiceKey, "Start", null) as int?; }
+            catch (Exception e) when (e is UnauthorizedAccessException or IOException or System.Security.SecurityException) { return -1; }
+        }
+    }
+
+    private void SavePreferences(LocalSettings next)
+    {
+        preferences = next;
+        try { preferences.Save(LocalSettings.FileName); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Prompt(T("Preferencias temporales"), T("No se pudieron guardar los cambios de esta sesión.\n") + e.Message, ["Cerrar"]);
+            return;
+        }
+        PublishKeyboard();
+    }
+
+    private void PublishKeyboard()
+    {
+        try { preferences.PublishKeyboard(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            notice = "No se pudieron sincronizar las preferencias del teclado.";
+        }
+    }
+
+    private CheckBox Setting(string name, bool value, Action<bool>? change)
+    {
+        var control = new CheckBox { IsChecked = value, IsEnabled = change != null };
+        AutomationProperties.SetName(control, name);
+        control.Click += (_, _) => change?.Invoke(control.IsChecked == true);
+        return control;
+    }
+
+    private Border ServiceCard(int? mode)
+    {
+        if (mode == null)
+            return Card(T("Primera ejecución"), Label(File.Exists(SdlCheck.Bundled)
+                ? T("Instala el servicio con la SDL incluida o selecciona otra SDL3.dll x64 de confianza.")
+                : T("Selecciona una SDL3.dll x64 de confianza. Tras comprobarla podrás instalar el servicio con el perfil predeterminado."), 14),
+                Label(T("El servicio puede iniciarse con Windows aunque Escritorio empiece desactivado."), 13, false, true));
+        bool online = agent?.Mode == "service";
+        var auto = Setting(T("Iniciar con Windows"), mode == 2, mode is 2 or 3 ?
+            enabled => Manage(enabled ? "auto" : "manual", enabled ?
+                T("El servicio se iniciará con Windows.") : T("El servicio seguirá funcionando hasta que apagues el equipo. El próximo inicio será manual.")) : null);
+        var secure = Setting(T("Control en escritorios protegidos"), online && agent!.ProtectedDesktops, online ?
+            enabled => Manage(enabled ? "protected-on" : "protected-off", enabled ?
+                T("Se habilitará el mando en UAC, bloqueo e inicio de sesión. El servicio se reiniciará.") :
+                T("Se deshabilitará el mando en UAC, bloqueo e inicio de sesión. El servicio se reiniciará.")) : null);
+        var rows = new List<UIElement>
+        {
+            Row(T("Iniciar con Windows"), auto, mode switch { 2 => T("Inicio automático"), 3 => T("Inicio manual"), 4 => T("Servicio deshabilitado en Windows"), _ => T("No se pudo consultar el inicio") }),
+            Row(T("Control en escritorios protegidos"), secure, online ? T("UAC, bloqueo e inicio de sesión") : T("Estado desconocido hasta conectar"))
+        };
+        if (!online) rows.Add(Row(T("Servicio de Windows"), CommandButton(T("Iniciar"), () => Manage("restart", T("Se iniciará o reiniciará el servicio.")), mode is 2 or 3)));
+        return Card(T("Inicio y permisos"), rows.ToArray());
+    }
+
+    private Border LibraryCard(bool installed)
+    {
+        var rows = new List<UIElement>();
+        rows.Add(Row(agent?.Sdl ?? T("Sin versión activa"), CommandButton(T("Seleccionar…"), SelectLibrary),
+            T("Biblioteca externa para Windows x64. Usa una fuente de confianza.")));
+        if (!installed && File.Exists(SdlCheck.Bundled) && candidate?.FileName != SdlCheck.Bundled)
+            rows.Add(CommandButton(T("Usar SDL incluida"), () => InspectLibrary(SdlCheck.Bundled)));
+        if ((candidate?.FileName ?? preferences.SdlPath) is string path)
+        {
+            var name = Label(path, 13, false, true);
+            name.ToolTip = path;
+            rows.Add(name);
+            if (candidate == null)
+                rows.Add(CommandButton(T("Comprobar archivo"), () => InspectLibrary(path)));
+        }
+        if (candidate is { } selected)
+        {
+            rows.Add(Row(selected.Version + " · Compatible", CommandButton(installed ? T("Sustituir SDL") : T("Instalar servicio"),
+                () => Manage(installed ? "sdl" : "install", installed
+                    ? T("El servicio usará una copia protegida de la biblioteca seleccionada y se reiniciará.")
+                    : T("Se instalará el servicio con inicio automático y el perfil base. Elige si quieres controlar también UAC, bloqueo e inicio de sesión."), selected)),
+                T("Archivo comprobado · Aún sin aplicar")));
+        }
+        if (!string.IsNullOrEmpty(notice)) rows.Add(Label(T(notice), 14));
+        return Card("SDL3", rows.ToArray());
+    }
+
+    private void SelectLibrary()
+    {
+        var picker = new OpenFileDialog { Filter = T("Biblioteca SDL3|SDL3.dll"), Title = T("Seleccionar SDL3.dll de confianza"), CheckFileExists = true };
+        if (picker.ShowDialog(this) == true) InspectLibrary(picker.FileName);
+    }
+
+    private async void InspectLibrary(string path)
+    {
+        if (managing || saving) return;
+        managing = true;
+        candidate = null;
+        notice = "Comprobando versión, arquitectura y funciones…";
+        Navigate(0);
+        try
+        {
+            candidate = await SdlCheck.Inspect(path, lifetime.Token);
+            if (path != SdlCheck.Bundled) SavePreferences(preferences with { SdlPath = path });
+            notice = null;
+        }
+        catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException or Win32Exception or OperationCanceledException)
+        {
+            notice = e.Message;
+        }
+        finally { managing = false; if (!lifetime.IsCancellationRequested) Navigate(0); }
+    }
+
+    private async void Manage(string operation, string description, SdlCheck? sdl = null)
+    {
+        if (managing || saving) return;
+        Navigate(0);
+        if (draft?.Dirty == true)
+        {
+            Prompt(T("Cambios pendientes"), T("Guarda o descarta el borrador antes de modificar el servicio."), ["Cerrar"]);
+            return;
+        }
+        string action = Prompt(T("Administrar el servicio"), description + T("\n\nWindows solicitará permisos de administrador."),
+            operation == "install" ? ["Cancelar", "Solo escritorio", "Incluir protegidos"] : ["Cancelar", "Continuar"]);
+        if (action is "" or "Cancelar") return;
+        if (action == "Incluir protegidos") operation = "install-protected";
+        managing = true;
+        notice = "Actualizando el servicio…";
+        Navigate(0);
+        try
+        {
+            var info = new ProcessStartInfo(SdlCheck.Helper)
+            {
+                UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden,
+                WorkingDirectory = Environment.SystemDirectory
+            };
+            info.ArgumentList.Add("--manage-editor");
+            info.ArgumentList.Add(operation);
+            if (sdl != null) { info.ArgumentList.Add(sdl.FileName); info.ArgumentList.Add(sdl.Hash); }
+            using var child = Process.Start(info) ?? throw new IOException(T("No se pudo iniciar la administración."));
+            await child.WaitForExitAsync();
+            if (child.ExitCode != 0) notice = "Operación cancelada o incompleta. Comprueba el estado del servicio.";
+            else
+            {
+                if (sdl != null)
+                {
+                    if (sdl.FileName == SdlCheck.Bundled && preferences.SdlPath != null)
+                        SavePreferences(preferences with { SdlPath = null });
+                    candidate = null;
+                }
+                notice = operation is "auto" or "manual" ? "Inicio actualizado." : "Servicio actualizado. Esperando al agente…";
+            }
+        }
+        catch (Win32Exception e) when (e.NativeErrorCode == 1223) { notice = "Administración cancelada."; }
+        catch (Exception e) when (e is Win32Exception or IOException or UnauthorizedAccessException) { notice = e.Message; }
+        finally { managing = false; Navigate(0); }
+    }
+
+    private void Advanced()
+    {
+        string action = Prompt(T("Configuración local y diagnóstico"),
+            $"{T("Preferencias de esta cuenta")}\n{LocalSettings.FileName}\n\n" +
+            (agent == null ? T("Sin conexión al agente.") :
+            $"{agent.Sdl} · PID {agent.Pid} · {T("Revisión")} {agent.Revision}\n{agent.Status.Device ?? T("Sin mando")}\n{(agent.Apply ? T("Edición directa") : T("Solo consulta"))}") +
+            (candidate == null ? "" : $"\n\n{T("SHA-256 del archivo seleccionado")}\n{candidate.Hash}"),
+            ["Cerrar", "Restaurar apariencia", "Restaurar perfil base", "Reiniciar servicio"]);
+        if (action == "Restaurar apariencia")
+        {
+            SavePreferences(preferences with { Theme = Themes[0].Name, CustomFont = true });
+            ApplyTheme(Themes[0]);
+            SetFont(true);
+            Navigate(0);
+        }
+        if (action == "Restaurar perfil base")
+        {
+            if (!Editable || agent?.Apply != true) { Prompt(T("Perfil base"), T("Conecta el editor autorizado para restaurar el perfil."), ["Cerrar"]); return; }
+            if (Prompt(T("Restaurar perfil base"), T("El perfil base sustituirá al borrador. Puedes deshacerlo antes de guardar."), ["Cancelar", "Restaurar"]) == "Restaurar")
+                Change(d => d.RestoreBase());
+        }
+        if (action == "Reiniciar servicio" && StartupMode == null) { Prompt(T("Servicio sin instalar"), T("Selecciona SDL3.dll para instalar el servicio."), ["Cerrar"]); return; }
+        if (action == "Reiniciar servicio") Manage("restart", T("El mando dejará de responder durante el reinicio. Se recuperará el estado inicial de Escritorio."));
+    }
+}

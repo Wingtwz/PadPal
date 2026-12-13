@@ -1,0 +1,392 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+
+namespace DesktopController;
+
+public partial class MainWindow
+{
+    private PadControl? selection = PadPreview.Controls.Single(c => c.Id == "A");
+
+    private readonly Dictionary<uint, SortedSet<int>> unmappedButtons = new();
+
+    private Grid Mapping()
+    {
+        var grid = new Grid();
+        side = new ColumnDefinition { Width = side.Width };
+        if (narrow)
+        {
+            grid.RowDefinitions.Add(new RowDefinition());
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        }
+        else
+        {
+            grid.ColumnDefinitions.Add(new ColumnDefinition());
+            grid.ColumnDefinitions.Add(side);
+        }
+
+        var canvas = new DockPanel { Margin = new Thickness(compact ? 15 : 27, 20, compact ? 15 : 27, 20) };
+        grid.Children.Add(canvas);
+        var heading = new DockPanel();
+        heading.Children.Add(Label(Titles[section], 30, true));
+        if (section != 3)
+        {
+            string key = section == 1 ? "Escritorio al iniciar" : "Shift";
+            var toggle = Toggle(key);
+            toggle.Margin = new Thickness(13, 0, 0, 0);
+            toggle.ToolTip = key;
+            ToolTipService.SetShowOnDisabled(toggle, true);
+            heading.Children.Add(toggle);
+            var shortcut = ShortcutButton(section == 2);
+            shortcut.HorizontalAlignment = HorizontalAlignment.Left;
+            shortcut.Margin = new Thickness(14, 0, 0, 0);
+            heading.Children.Add(shortcut);
+        }
+        heading.Margin = new Thickness(0, 0, 0, 15);
+        DockPanel.SetDock(heading, Dock.Top);
+        canvas.Children.Add(heading);
+        var view = new Viewbox { MinHeight = narrow ? 0 : 285, MaxHeight = diagramLimit, VerticalAlignment = VerticalAlignment.Center };
+        diagram = view;
+        var shortcuts = new Dictionary<PadControl, Button>();
+        HashSet<string> held = [];
+        void HighlightExtras(HashSet<string> down)
+        {
+            held = down;
+            foreach (var (control, button) in shortcuts)
+            {
+                bool pressed = down.Contains(control.Id);
+                button.Background = pressed ? Paint("Accent") : Brushes.Transparent;
+                button.BorderBrush = Paint(control == selection || pressed ? "Accent" : "Rule");
+                button.Foreground = Paint(pressed ? "On" : control == selection ? "Accent" : "Ink");
+            }
+        }
+        var editor = new StackPanel { Margin = new Thickness(20, 22, 20, 22) };
+        var extra = new StackPanel { Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Center };
+        var row = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center };
+        ControllerInfo? inventory = null;
+        var controls = PadPreview.ForDevice(null);
+        var tabs = Horizontal();
+        var segment = Frame(tabs, "Rule", new Thickness(1), 8);
+        void SelectFace(bool back)
+        {
+            bool hasRear = controls.Any(c => c.Rear);
+            segment.Visibility = hasRear ? Visibility.Visible : Visibility.Collapsed;
+            rear = back && hasRear;
+            view.Child = new PadPreview(section, rear, SelectControl, Preview, controls);
+            foreach (Button button in tabs.Children)
+            {
+                bool active = (bool)button.Tag == rear;
+                button.Background = active ? Paint("Card") : Brushes.Transparent;
+                button.FontWeight = active ? FontWeights.Bold : FontWeights.Normal;
+            }
+        }
+        foreach (bool back in new[] { false, true })
+        {
+            var button = new Button
+            {
+                Content = back ? T("Trasera") : T("Frontal"),
+                Tag = back,
+                Width = 105,
+                BorderThickness = new Thickness(),
+                Padding = new Thickness(5)
+            };
+            button.Click += (_, _) => { selection = null; SelectFace(back); UpdatePanel(); };
+            tabs.Children.Add(button);
+        }
+
+        segment.HorizontalAlignment = HorizontalAlignment.Center;
+        DockPanel.SetDock(segment, Dock.Top);
+        canvas.Children.Add(segment);
+        Border Line() => new() { Height = 1, Width = 75, Background = Paint("Rule"), Margin = new Thickness(15, 0, 15, 0) };
+        extra.Children.Add(Horizontal(Line(), Label(T("Controles adicionales")), Line()));
+
+        void UpdateExtras(ControllerInfo? pad, ControllerSample? sample, HashSet<string> down)
+        {
+            bool changed = !ReferenceEquals(inventory, pad) && (inventory?.Id != pad?.Id || inventory?.Kind != pad?.Kind ||
+                inventory?.Buttons != pad?.Buttons || (inventory != null && pad != null &&
+                (!inventory.Mapped.AsSpan().SequenceEqual(pad.Mapped) ||
+                 !inventory.MappedAxes.AsSpan().SequenceEqual(pad.MappedAxes))));
+            if (changed)
+            {
+                if (pad != null && inventory?.Id == pad.Id) unmappedButtons.Remove(pad.Id);
+                var next = PadPreview.ForDevice(pad);
+                if (!controls.SequenceEqual(next))
+                {
+                    controls = next;
+                    if (selection is { Additional: false } && !controls.Contains(selection)) selection = null;
+                    if (view.Child != null)
+                    {
+                        SelectFace(rear);
+                        UpdatePanel();
+                    }
+                }
+            }
+            inventory = pad;
+            SortedSet<int>? raw = null;
+            if (pad != null)
+            {
+                if (!unmappedButtons.TryGetValue(pad.Id, out raw))
+                    unmappedButtons[pad.Id] = raw = [];
+                // The resident reports raw and mapped inputs separately. Learn a raw-only
+                // button on an isolated press, never by assuming SDL indices are contiguous.
+                if (pad.Kind >= 0 && sample is { Raw: [var index], Pressed: [] } &&
+                    sample.Standard.All(v => Math.Abs((int)v) < 4000) && sample.Directions.All(v => v == 0))
+                    changed |= raw.Add(index);
+                if (sample != null)
+                    foreach (var i in sample.Raw)
+                        if (pad.Kind < 0 || raw.Contains(i)) down.Add($"button:{i}");
+            }
+            if (changed)
+            {
+                var ids = (pad?.Mapped ?? []).Select(i => StandardButtons[i])
+                    .Where(id => !PadPreview.Controls.Any(c => c.Id == id)).ToList();
+                if (pad != null)
+                {
+                    IEnumerable<int> indices = pad.Kind < 0 ? Enumerable.Range(0, pad.Buttons) : raw!;
+                    ids.AddRange(indices.Select(i => $"button:{i}"));
+                }
+                if (!shortcuts.Keys.Select(c => c.Id).SequenceEqual(ids))
+                {
+                    row.Children.Clear();
+                    shortcuts.Clear();
+                    foreach (var id in ids)
+                    {
+                        string name = id.StartsWith("button:") ? "B" + id[7..] : id;
+                        var control = new PadControl(id, name, 0, 0, 0);
+                        var button = new Button { Content = T(name), ToolTip = T(name), Margin = new Thickness(4, 12, 4, 0) };
+                        button.Click += (_, _) => SelectControl(control);
+                        shortcuts.Add(control, button);
+                        row.Children.Add(button);
+                    }
+                    extra.Visibility = ids.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+                    if (selection is { Additional: true } && !shortcuts.ContainsKey(selection))
+                    {
+                        selection = null;
+                        if (view.Child != null) UpdatePanel();
+                    }
+                }
+            }
+            if (!held.SetEquals(down) || changed) HighlightExtras(down);
+        }
+        extra.Children.Add(row);
+        DockPanel.SetDock(extra, Dock.Bottom);
+        canvas.Children.Add(extra);
+        canvas.Children.Add(view);
+
+        var panel = new StackPanel { Background = Paint("Low") };
+
+        panel.Children.Add(editor);
+        Grid.SetColumn(panel, narrow ? 0 : 1);
+        Grid.SetRow(panel, narrow ? 1 : 0);
+        grid.Children.Add(panel);
+        void SelectControl(PadControl control)
+        {
+            if (!control.Additional && !controls.Contains(control)) return;
+            selection = control;
+            if (!control.Additional && rear != control.Rear) SelectFace(control.Rear);
+            UpdatePanel();
+        }
+        void ClearSelection()
+        {
+            if (selection == null) return;
+            var previous = selection;
+            selection = null;
+            UpdatePanel();
+            if (previous.Additional) shortcuts[previous].Focus();
+            else ((PadPreview)view.Child).FocusControl(previous);
+        }
+        void UpdatePanel()
+        {
+            if (view.Child is not PadPreview preview) return;
+            preview.Highlight(selection);
+            HighlightExtras(held);
+            if (section == 3)
+            {
+                if (displayFrame == null) BuildMonitor(editor, view, UpdateExtras, SelectControl);
+                return;
+            }
+            editor.Children.Clear();
+            if (selection == null)
+            {
+                editor.Children.Add(Label(T("Asignaciones"), 18.5, true));
+                editor.Children.Add(Label(T("\nPulsa un botón del mando o elige un control en el dibujo.\n")));
+                editor.Children.Add(Label(T("El centro de cada stick selecciona su clic. El anillo exterior selecciona el movimiento."), 13, false, true));
+            }
+            else ShowAssignment(editor, selection, ClearSelection);
+        }
+        grid.PreviewKeyDown += (_, args) =>
+        {
+            if (args.Key == System.Windows.Input.Key.Escape && selection != null)
+            {
+                ClearSelection();
+                args.Handled = true;
+            }
+        };
+        if (section != 3)
+        {
+            displayFrame = frame =>
+            {
+                var sample = frame.Sample;
+                var pad = frame.Devices.FirstOrDefault(d => d.Active) ?? frame.Devices.FirstOrDefault();
+                if (sample?.Id != pad?.Id) sample = null;
+                bool capture = sample != null && dialog == null && IsActive && monitorRequest?.Capture == true;
+                var down = capture ? ButtonsDown(sample!) : [];
+                UpdateExtras(pad, capture ? sample : null, down);
+                if (capture)
+                {
+                    if (sample!.Standard is [var x, var y, var u, var v, _, _])
+                    {
+                        if (Math.Max(Math.Abs((int)x), Math.Abs((int)y)) > 20000) down.Add("LeftStick");
+                        if (Math.Max(Math.Abs((int)u), Math.Abs((int)v)) > 20000) down.Add("RightStick");
+                    }
+                    var fresh = FreshPress(sample.Id, down);
+                    var control = controls.Concat(shortcuts.Keys).FirstOrDefault(c => c.Id == fresh);
+                    if (control != null && selection != control) SelectControl(control);
+                }
+                else previousButtons = null;
+                if (view.Child is PadPreview preview) preview.ShowPressed(down, capture ? sample!.Standard : []);
+            };
+        }
+        if (agent?.Frame is { } initial)
+        {
+            var pad = section == 3 ? initial.Devices.FirstOrDefault(d => d.Id == initial.Sample?.Id)
+                : initial.Devices.FirstOrDefault(d => d.Active) ?? initial.Devices.FirstOrDefault();
+            UpdateExtras(pad, null, []);
+        }
+        if (selection is { Additional: false } && !controls.Contains(selection)) selection = null;
+        if (selection is { Additional: true } && !shortcuts.ContainsKey(selection)) selection = null;
+        SelectFace(rear);
+        UpdatePanel();
+        return grid;
+    }
+
+    private void ShowAssignment(StackPanel editor, PadControl control, Action clear)
+    {
+        var close = new Button { Content = "✕", BorderThickness = new Thickness(), ToolTip = T("Cerrar selección (Esc)") };
+        System.Windows.Automation.AutomationProperties.SetName(close, T("Cerrar selección"));
+        close.Click += (_, _) => clear();
+        var header = new DockPanel();
+        DockPanel.SetDock(close, Dock.Right);
+        header.Children.Add(close);
+        header.Children.Add(Label(T(control.Name), 18.5, true));
+        editor.Children.Add(header);
+
+        int layer = section;
+        var action = Preview.Actions.GetValueOrDefault((layer, control.Id));
+        void Field(string name)
+        {
+            var label = Label(name);
+            label.Margin = new Thickness(0, 18, 0, 7);
+            editor.Children.Add(label);
+        }
+        void Choice(string name, string[] items, string selected, Action<string> change)
+        {
+            Field(name);
+            var input = new ComboBox { Style = (Style)FindResource("ControllerSelector"), IsEnabled = Editable };
+            System.Windows.Automation.AutomationProperties.SetName(input, name);
+            foreach (var item in items) input.Items.Add(new ComboBoxItem { Content = T(item) });
+            input.SelectedIndex = Array.IndexOf(items, selected);
+            input.SelectionChanged += (_, _) =>
+            {
+                if (input.SelectedIndex >= 0 && section == layer && selection == control) change(items[input.SelectedIndex]);
+            };
+            editor.Children.Add(input);
+        }
+        void Hint(string text)
+        {
+            var hint = Label(text, 13, false, true);
+            hint.Margin = new Thickness(0, 9, 0, 0);
+            editor.Children.Add(hint);
+        }
+        void Range(string title, string role, string key, double value, double min, double max, double step)
+        {
+            var label = Label("");
+            label.Margin = new Thickness(0, 15, 0, 0);
+            editor.Children.Add(label);
+            var slider = new Slider
+            {
+                Minimum = min, Maximum = max, Value = value, TickFrequency = step, SmallChange = step,
+                LargeChange = step * 5, IsSnapToTickEnabled = true, IsEnabled = Editable,
+                Margin = new Thickness(0, 6, 0, 0), Foreground = Paint("Accent")
+            };
+            System.Windows.Automation.AutomationProperties.SetName(slider, title);
+            void ShowValue() => label.Text = $"{title} · {slider.Value:0.##}";
+            ShowValue();
+            double committed = value;
+            void Commit()
+            {
+                if (committed == slider.Value) return;
+                committed = slider.Value;
+                var number = Math.Round(key == "deadZone" ? committed / 100 : committed, 4);
+                Change(d => d.Edit(root => root["desktop"]![role]![key] = number), false);
+            }
+            slider.ValueChanged += (_, _) => { ShowValue(); if (!slider.IsMouseCaptureWithin) Commit(); };
+            slider.LostMouseCapture += (_, _) => Commit();
+            editor.Children.Add(slider);
+        }
+        void Bind(PadAction? binding) => Change(d => d.Bind(layer, control.Id, binding));
+        if (control.IsMovement)
+        {
+            if (layer == 2)
+            {
+                Hint(T("El movimiento de los sticks se configura en Escritorio y se mantiene al pulsar Shift. El clic se asigna por separado."));
+                return;
+            }
+            Choice(T("Acción"), ["Sin asignar", "Cursor", "Desplazar"], action?.Value ?? "Sin asignar",
+                role => Change(d => d.Stick(control.Id, role)));
+            if (action != null)
+            {
+                bool cursor = action.Value == "Cursor";
+                var role = cursor ? "cursor" : "scroll";
+                Range(T("Zona muerta (%)"), role, "deadZone", action.DeadZone, 0, 95, 1);
+                Range(T("Velocidad"), role, "speed", action.Speed, cursor && action.Speed >= 1 ? 1 : .1, cursor ? 5000 : 60, cursor ? 1 : .1);
+                Range(T("Aceleración"), role, "acceleration", action.Acceleration, 1, 4, .1);
+            }
+        }
+        else
+        {
+            Choice(T("Acción"), ["Sin asignar", "Teclado", "Ratón", "Multimedia", "Teclado en pantalla"], action?.Kind ?? "Sin asignar",
+                kind => Bind(kind switch
+                {
+                    "Teclado" => new("Teclado", "Enter"),
+                    "Ratón" => new("Ratón", "Clic izq."),
+                    "Multimedia" => new("Multimedia", AppliedProfile.MediaKeys.Keys.First(), "Pulsación"),
+                    "Teclado en pantalla" => new("Teclado en pantalla", "Teclado"),
+                    _ => null
+                }));
+            if (action?.Kind == "Teclado")
+            {
+                Field(T("Tecla"));
+                var key = CommandButton(action.Value, () =>
+                {
+                    if (CaptureKeys() is string keys) Bind(action with { Value = keys });
+                }, Editable);
+                key.HorizontalContentAlignment = HorizontalAlignment.Left;
+                editor.Children.Add(key);
+                Choice(T("Modo"), ["Mantener", "Pulsación"], action.Mode, mode => Bind(action with { Mode = mode }));
+                Hint(action.Mode == "Mantener" ? T("La tecla se libera al soltar el botón.") : T("Se envía una sola pulsación por toque."));
+            }
+            else if (action?.Kind == "Multimedia")
+            {
+                Choice(T("Función"), [.. AppliedProfile.MediaKeys.Keys], action.Value, value => Bind(action with { Value = value }));
+                Hint(AppliedProfile.MediaKeys[action.Value] is "BrowserBack" or "BrowserForward"
+                    ? T("Recorre el historial de la aplicación activa si admite las teclas de navegación.")
+                    : T("Cada toque envía una pulsación multimedia a Windows."));
+            }
+            else if (action?.Kind == "Ratón")
+                Choice(T("Botón"), ["Clic izq.", "Clic derecho", "Clic central"], action.Value, button => Bind(action with { Value = button }));
+        }
+        if (action != null)
+        {
+            var remove = CommandButton(T("Eliminar asignación"), () =>
+            {
+                if (control.IsMovement) Change(d => d.Stick(control.Id, "Sin asignar"));
+                else Bind(null);
+            }, Editable);
+            remove.HorizontalAlignment = HorizontalAlignment.Left;
+            remove.Margin = new Thickness(0, 16, 0, 0);
+            editor.Children.Add(remove);
+        }
+        Hint(Editable ? T("Pulsa un botón físico para seleccionarlo o haz clic en el dibujo.") : T("La edición requiere conexión con el agente."));
+    }
+}

@@ -1,0 +1,280 @@
+using DesktopController;
+using System.Diagnostics;
+
+Localization.English = false;
+
+if (args is ["--verify-installed", var profileFile, var expectedSdl])
+{
+    var expected = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(profileFile));
+    using var client = new AgentClient();
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+    bool verified = false;
+    try
+    {
+        await client.Watch(info =>
+        {
+            Console.WriteLine($"PID {info.Pid}, {info.Mode}, {info.Sdl}, protected={info.ProtectedDesktops}, device={info.Status.Device}");
+            if (info.Mode != "service" || info.Sdl != expectedSdl ||
+                !System.Text.Json.Nodes.JsonNode.DeepEquals(expected, System.Text.Json.Nodes.JsonNode.Parse(info.Profile.Json)))
+                throw new InvalidDataException("Unexpected service profile or SDL version");
+            verified = true;
+            timeout.Cancel();
+        }, timeout.Token);
+    }
+    catch (OperationCanceledException) when (verified) { }
+    if (!verified) throw new InvalidDataException("No service reply");
+    Console.WriteLine("PASS");
+    return;
+}
+
+if (args is ["--settings", var dll])
+{
+    var temp = Directory.CreateTempSubdirectory("ControllerSettings-");
+    var preferences = Path.Combine(temp.FullName, "Preferences.json");
+    var library = Path.Combine(temp.FullName, "SDL3.dll");
+    try
+    {
+        if (LocalSettings.Load(preferences, out var warning) != new LocalSettings() || warning != null)
+            throw new InvalidDataException("First run");
+        File.WriteAllText(preferences, "{");
+        if (LocalSettings.Load(preferences, out warning) != new LocalSettings() || warning == null)
+            throw new InvalidDataException("Damaged preferences");
+        var selection = new LocalSettings("Lavanda", false, dll);
+        selection.Save(preferences);
+        if (LocalSettings.Load(preferences, out warning) != selection || warning != null)
+            throw new InvalidDataException("Preferences");
+        using var stream = typeof(ProfileDraft).Assembly.GetManifestResourceStream("DesktopController.Base.json")!;
+        using var document = System.Text.Json.JsonDocument.Parse(stream);
+        var draft = new ProfileDraft(AppliedProfile.Parse(document.RootElement));
+        draft.Edit(root => root["desktop"]!["vibrateOnToggle"] = false);
+        if (draft.Current.VibrateOnToggle) throw new InvalidDataException("Vibration");
+        draft.RestoreBase();
+        if (!draft.Current.VibrateOnToggle || draft.Dirty) throw new InvalidDataException("Reset");
+        draft.Step(-1);
+        if (draft.Current.VibrateOnToggle || !draft.Dirty) throw new InvalidDataException("Undo reset");
+        async Task Reject()
+        {
+            try { await SdlCheck.Inspect(library, CancellationToken.None); }
+            catch (Exception e) when (e is FileNotFoundException or InvalidDataException)
+            { Console.WriteLine(e.Message); return; }
+            throw new Exception("Invalid SDL accepted");
+        }
+        await Reject();
+        File.WriteAllText(library, "invalid");
+        await Reject();
+        File.Copy(Path.Combine(Environment.SystemDirectory,"version.dll"), library, true);
+        await Reject();
+        var result = await SdlCheck.Inspect(dll, CancellationToken.None);
+        Console.WriteLine($"PASS {result.Version} {result.Hash}");
+    }
+    finally { File.Delete(library); File.Delete(preferences); temp.Delete(); }
+    return;
+}
+
+if (args is ["--devices"] or ["--devices", "--pulse"])
+{
+    using var resident = new AgentClient();
+    using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+    MonitorRequest command = new();
+    int samples = 0;
+    bool complete = false;
+    try
+    {
+        await resident.Watch(info =>
+        {
+            var frame = info.Frame!;
+            if (frame.Error != null) { Console.Error.WriteLine(frame.Error); Environment.ExitCode = 1; complete = true; limit.Cancel(); return; }
+            if (samples++ == 0) Console.WriteLine($"{info.Instance} PID {info.Pid} {info.Sdl} Desktop {info.Status.Manual} " +
+                System.Text.Json.JsonSerializer.Serialize(frame.Devices));
+            if (frame.Sample == null || samples == 4) Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(frame.Sample));
+            if (args.Length == 2 && samples == 2 && frame.Sample != null) command = new(frame.Sample.Id, true);
+            if (frame.Pulse != null) Console.WriteLine($"RumbleTest {frame.Pulse}");
+            if (frame.Sample == null || samples >= 6) {complete=true;limit.Cancel();}
+        }, limit.Token, () => command);
+    }
+    catch (OperationCanceledException) when (complete) { }
+    return;
+}
+
+if (args is ["--status"])
+{
+    using var client = new AgentClient();
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+    bool received = false;
+    try
+    {
+        await client.Watch(info =>
+        {
+            Console.WriteLine($"{info.Instance} PID {info.Pid} {info.Mode} {info.Sdl} rev {info.Revision} Apply {info.Apply} Desktop {info.Status.Manual} {info.Status.Device}");
+            received = true;
+            timeout.Cancel();
+        }, timeout.Token);
+    }
+    catch (OperationCanceledException) when (received) { }
+    return;
+}
+
+if (args is ["--validate"])
+{
+    using var client = new AgentClient();
+    await CheckDraft(client);
+    return;
+}
+
+var nonce = Guid.NewGuid().ToString("N");
+if (args is ["--apply-temp"])
+{
+    using var probe = Process.Start(new ProcessStartInfo(
+        Path.Combine(AppContext.BaseDirectory, "desktop-controller-agent.exe"), $"--local-apply-probe {nonce} {Environment.ProcessId}")
+        { UseShellExecute = false, CreateNoWindow = true })!;
+    using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+    string? instance = null;
+    for (int pass = 0; pass < 2; pass++)
+    {
+        using var client = new AgentClient(probe, nonce);
+        ValidationRequest? request = null;
+        using var finished = CancellationTokenSource.CreateLinkedTokenSource(limit.Token);
+        bool stale = false;
+        try
+        {
+            await client.Watch(info =>
+            {
+                instance ??= info.Instance;
+                if (instance != info.Instance || info.Status.Manual || !info.Apply) throw new InvalidDataException();
+                Console.WriteLine($"PID {info.Pid} rev {info.Revision} Desktop {info.Status.Manual} A {info.Profile.Actions[(1,"A")].Value}");
+                if (info.Revision == 0 && pass == 0)
+                    request = new(info.Profile.Json.Replace("Enter","Esc"), (error, _) =>
+                    {
+                        if (error != null) throw new InvalidDataException(error);
+                    }, info.Instance, 0);
+                else if (info.Revision != 1 || info.Profile.Actions[(1,"A")].Value != "Esc")
+                    throw new InvalidDataException();
+                else if (pass == 0 && !stale)
+                    request = new(info.Profile.Json, (error, _) =>
+                    {
+                        if (error?.Contains("cambiado") != true) throw new InvalidDataException("Stale revision accepted");
+                        stale = true;
+                    }, info.Instance, 0);
+                else finished.Cancel();
+            }, finished.Token, validate: () => Interlocked.Exchange(ref request, null));
+        }
+        catch (OperationCanceledException) when (!limit.IsCancellationRequested && finished.IsCancellationRequested) { }
+        await Task.Delay(250);
+    }
+    await probe.WaitForExitAsync(limit.Token);
+    if (probe.ExitCode != 0) throw new InvalidDataException("Temporary profile mismatch");
+    Console.WriteLine("PASS");
+    return;
+}
+
+using var child = args is ["--local"] ? Process.Start(new ProcessStartInfo(
+    Path.Combine(AppContext.BaseDirectory, "desktop-controller-agent.exe"), $"--local-read-probe {nonce}")
+    { UseShellExecute = false, CreateNoWindow = true }) : null;
+
+AgentInfo? first = null;
+for (int i = 0; i < 2; i++)
+{
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+    int replies = 0;
+    try
+    {
+        using var client = child == null ? new AgentClient() : new AgentClient(child, nonce);
+        await client.Watch(info =>
+        {
+            first ??= info;
+            if (info.Instance != first.Instance || info.Pid != first.Pid || info.Revision != 0 ||
+                info.Status.Manual || !System.Text.Json.Nodes.JsonNode.DeepEquals(
+                    System.Text.Json.Nodes.JsonNode.Parse(info.Profile.Json),
+                    System.Text.Json.Nodes.JsonNode.Parse(AppliedProfile.Base.Json)) ||
+                info.Status.Device != "Simulación · G7")
+                throw new InvalidDataException("Unexpected probe state");
+            Console.WriteLine($"{info.Instance} {info.Pid} {info.Sdl} {info.Status.Device}");
+            if (++replies == 2) timeout.Cancel();
+        }, timeout.Token);
+    }
+    catch (OperationCanceledException) when (replies == 2) { }
+    if (replies != 2) throw new InvalidDataException("Incomplete status exchange");
+    await Task.Delay(350);
+}
+if (child != null)
+{
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+    using var client = new AgentClient(child, nonce);
+    MonitorRequest request = new(1, true);
+    int count = 0;
+    try
+    {
+        await client.Watch(info =>
+        {
+            var frame = info.Frame!;
+            if (frame.Devices.Length != 2 || frame.Sample == null || frame.Sample.Id != request.Selected ||
+                frame.Sample.Pressed.Single() != count || frame.Sample.Standard[0] != 18000 ||
+                frame.Devices[count].Missing.Single() != "pad:misc1" ||
+                frame.Pulse != (count == 0 ? "accepted" : "unsupported") ||
+                info.Profile.Json != first!.Profile.Json)
+                throw new InvalidDataException("Unexpected controller data");
+            if (++count == 2) timeout.Cancel();
+            else request = new(2, true);
+        }, timeout.Token, () => request);
+    }
+    catch (OperationCanceledException) when (count == 2) { }
+    if (count != 2) throw new InvalidDataException("Incomplete controller exchange");
+}
+if (child != null)
+{
+    await Task.Delay(200);
+    using var client = new AgentClient(child, nonce);
+    await CheckDraft(client);
+}
+Console.WriteLine("PASS");
+
+static async Task CheckDraft(AgentClient client)
+{
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+    var requests = new Queue<ValidationRequest>();
+    int completed = 0;
+    AgentInfo? first = null;
+    try
+    {
+        await client.Watch(info =>
+        {
+            if (first != null)
+            {
+                if (info.Instance != first.Instance || info.Revision != first.Revision || info.Profile.Json != first.Profile.Json)
+                    throw new InvalidDataException("Profile changed during validation");
+                if (completed == 2) timeout.Cancel();
+                return;
+            }
+            first = info;
+            if (!info.Editor) throw new InvalidDataException("Agent does not support capture and validation");
+            var d = new ProfileDraft(info.Profile);
+            d.Bind(1, "A", new("Teclado", "Ctrl+Shift+Z", "Pulsación"));
+            d.Bind(2, "R4", new("Ratón", "Clic central"));
+            d.Bind(2, "L5", new("Teclado en pantalla", "Teclado"));
+            d.Edit(root => { root["shift"]!["modifier"] = "pad:misc1"; root["shift"]!["enabled"] = true; });
+            d.Stick("LeftStick", "Desplazar");
+            var candidate = d.Current.Json;
+            if (!d.Dirty || d.Current.Actions[(1,"RightStick")].Value != "Cursor" ||
+                d.Current.Actions[(2,"R4")].Value != "Clic central") throw new InvalidDataException("Unexpected draft");
+            while (d.CanUndo) d.Step(-1);
+            if (d.Dirty) throw new InvalidDataException("Undo failed");
+            while (d.CanRedo) d.Step(1);
+            if (d.Current.Json != candidate) throw new InvalidDataException("Redo failed");
+            requests.Enqueue(new(candidate, (error, missing) =>
+            {
+                if (error != null) throw new InvalidDataException(error);
+                Console.WriteLine($"Valid draft. Missing: {string.Join(", ", missing ?? ["no active device"])}");
+                completed++;
+            }));
+            d.Bind(1, "Captura", new("Teclado", "Tab"));
+            requests.Enqueue(new(d.Current.Json, (error, missing) =>
+            {
+                if (error == null || !error.Contains("shortcut")) throw new InvalidDataException("Conflict not rejected");
+                Console.WriteLine("Conflict rejected. Active profile unchanged.");
+                completed++;
+            }));
+        }, timeout.Token, validate: () => requests.TryDequeue(out var request) ? request : null);
+    }
+    catch (OperationCanceledException) when (completed == 2) { }
+    if (completed != 2) throw new InvalidDataException("Incomplete validation");
+}

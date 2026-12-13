@@ -14,6 +14,8 @@ use windows_sys::Win32::{
     },
 };
 
+mod monitor;
+pub use monitor::Monitor;
 struct Library(HMODULE);
 
 impl Drop for Library {
@@ -54,6 +56,9 @@ pub struct Sdl {
     raw_button: unsafe extern "C" fn(Pad, i32) -> bool,
     raw_axis: unsafe extern "C" fn(Pad, i32) -> i16,
     raw_hat: unsafe extern "C" fn(Pad, i32) -> u8,
+    properties: unsafe extern "C" fn(Pad) -> u32,
+    boolean: unsafe extern "C" fn(u32, *const c_char, bool) -> bool,
+    kind: unsafe extern "C" fn(Pad) -> i32,
     rumble: unsafe extern "C" fn(Pad, u16, u16, u32) -> bool,
     _library: Library,
 }
@@ -92,6 +97,9 @@ impl Sdl {
 
         let version = function!("SDL_GetVersion", unsafe extern "C" fn() -> i32);
         let version = unsafe { version() };
+        if version / 1_000_000 != 3 {
+            return Err("Expected SDL version 3.".into());
+        }
         let sdl = Self {
             description: format!(
                 "SDL {}.{}.{} | {}",
@@ -157,6 +165,15 @@ impl Sdl {
             ),
             raw_axis: function!("SDL_GetJoystickAxis", unsafe extern "C" fn(Pad, i32) -> i16),
             raw_hat: function!("SDL_GetJoystickHat", unsafe extern "C" fn(Pad, i32) -> u8),
+            properties: function!(
+                "SDL_GetJoystickProperties",
+                unsafe extern "C" fn(Pad) -> u32
+            ),
+            boolean: function!(
+                "SDL_GetBooleanProperty",
+                unsafe extern "C" fn(u32, *const c_char, bool) -> bool
+            ),
+            kind: function!("SDL_GetGamepadType", unsafe extern "C" fn(Pad) -> i32),
             rumble: function!(
                 "SDL_RumbleJoystick",
                 unsafe extern "C" fn(Pad, u16, u16, u32) -> bool
@@ -254,44 +271,20 @@ impl Sdl {
                 return None;
             };
             let mut device = Gamepad {
+                id,
+                name: name.clone(),
                 sdl: self,
                 joystick,
                 pad: unsafe { (self.open_pad)(id) },
-                readers: Vec::with_capacity(profile.controls.len()),
+                readers: Vec::new(),
             };
-            for stick in [profile.cursor.as_ref(), profile.scroll.as_ref()]
-                .into_iter()
-                .flatten()
-            {
-                if device.pad.is_null()
-                    || !unsafe {
-                        (self.has_axis)(device.pad, stick.horizontal_axis)
-                            && (self.has_axis)(device.pad, stick.horizontal_axis + 1)
-                    }
-                {
-                    let message =
-                        format!("[{id}] {name}: the profile requires an unavailable SDL stick.");
-                    eprintln!("{message}");
-                    report(&message);
+            device.readers = match device.prepare(profile, &mut report) {
+                Ok(readers) => readers,
+                Err(()) => {
                     rejected.insert(id);
                     return None;
                 }
-            }
-            for (index, control) in profile.controls.iter().enumerate() {
-                let reader = if profile.control_is_needed(index) {
-                    let Some(reader) = device.resolve(control) else {
-                        let message = format!("[{id}] {name}: control unavailable: {control:?}");
-                        eprintln!("{message}");
-                        report(&message);
-                        rejected.insert(id);
-                        return None;
-                    };
-                    reader
-                } else {
-                    Reader::Unused
-                };
-                device.readers.push(reader);
-            }
+            };
             let message = format!("[{id}] Active controller: {name}");
             println!("{message}");
             report(&message);
@@ -335,7 +328,7 @@ fn raw_mapping(input: &str) -> Vec<Reader> {
 }
 
 #[derive(PartialEq, Eq)]
-enum Reader {
+pub(super) enum Reader {
     Button(i32),
     PadButton(i32),
     Axis(i32, i32),
@@ -345,13 +338,85 @@ enum Reader {
 }
 
 pub struct Gamepad<'a> {
+    pub id: u32,
+    pub name: String,
     sdl: &'a Sdl,
     joystick: NonNull<c_void>,
     pad: Pad,
-    readers: Vec<Reader>,
+    pub(super) readers: Vec<Reader>,
 }
 
 impl Gamepad<'_> {
+    pub(super) fn prepare(
+        &self,
+        profile: &Profile,
+        mut report: impl FnMut(&str),
+    ) -> Result<Vec<Reader>, ()> {
+        let (id, name) = (self.id, &self.name);
+        let mut readers = Vec::with_capacity(profile.controls.len());
+        let shift_available = profile
+            .shift
+            .filter(|&index| self.resolve(&profile.controls[index]).is_some());
+        let mut unavailable = Vec::new();
+        if let Some(index) = profile.shift.filter(|_| shift_available.is_none()) {
+            let control = &profile.controls[index];
+            unavailable.push(format!("Shift disabled: {control:?}"));
+        }
+        for stick in [profile.cursor.as_ref(), profile.scroll.as_ref()]
+            .into_iter()
+            .flatten()
+        {
+            if self.pad.is_null()
+                || !unsafe {
+                    (self.sdl.has_axis)(self.pad, stick.horizontal_axis)
+                        && (self.sdl.has_axis)(self.pad, stick.horizontal_axis + 1)
+                }
+            {
+                let reason = if self.pad.is_null() {
+                    "SDL could not open this device as a mapped gamepad"
+                } else {
+                    "the profile requires an unavailable SDL stick"
+                };
+                let message = format!("[{id}] {name}: {reason}.");
+                eprintln!("{message}");
+                report(&message);
+
+                return Err(());
+            }
+        }
+        for (index, control) in profile.controls.iter().enumerate() {
+            let reader = if profile.control_is_needed(index, shift_available) {
+                let Some(reader) = self.resolve(control) else {
+                    if profile.toggle.contains(&index) {
+                        let message =
+                            format!("[{id}] {name}: Desktop shortcut requires {control:?}.");
+                        eprintln!("{message}");
+                        report(&message);
+
+                        return Err(());
+                    }
+                    unavailable.push(format!("{control:?}"));
+                    readers.push(Reader::Unused);
+                    continue;
+                };
+                reader
+            } else {
+                Reader::Unused
+            };
+            readers.push(reader);
+        }
+        if !unavailable.is_empty() {
+            let message = format!(
+                "[{id}] {name}: unavailable profile controls skipped: {}.",
+                unavailable.join(", ")
+            );
+            eprintln!("{message}");
+            report(&message);
+        }
+
+        Ok(readers)
+    }
+
     pub fn keyboard_reserved(&self) -> Vec<bool> {
         let mut reserved: Vec<_> = KEYBOARD_BUTTONS
             .into_iter()

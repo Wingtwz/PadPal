@@ -23,12 +23,14 @@ use windows_sys::Win32::{
     },
 };
 
-const PROFILE: &str = r#"<profile device="GameSir" desktopOnStart="true">
-    <toggle><control id="pad:back"/><control id="pad:dpdown"/></toggle>
-    <desktop><cursor stick="left" deadZone="0.2" speed="900"/>
-    <leftClick control="padaxis:righttrigger:+"/>
-    <bind control="pad:a" keys="Space" mode="tap"/></desktop>
-</profile>"#;
+const PROFILE: &str = r#"{
+    "version":1,"name":"Handoff",
+    "desktop":{"enabled":true,"toggle":["pad:back","pad:dpdown"],
+        "cursor":{"stick":"left","deadZone":0.2,"speed":900,"acceleration":1},
+        "bindings":{"padaxis:righttrigger:+":{"type":"mouse","button":"left"},
+                    "pad:a":{"type":"keyboard","keys":["Space"],"mode":"tap"}}},
+    "shift":{"enabled":false,"bindings":{}}
+}"#;
 
 pub(crate) fn run_handoff_probe(
     dll: &Path,
@@ -113,7 +115,7 @@ pub(crate) fn run_handoff_probe(
                     output.motion(MOUSEEVENTF_MOVE, x, y, 0);
                 }
                 if down[click] && !was_click && focused(target, target_pid) && cursor_over(target) {
-                    output.click(false);
+                    output.click(crate::profile::MouseButton::Left);
                 }
                 if down[space] && !was_space && focused(target, target_pid) {
                     tap_space();

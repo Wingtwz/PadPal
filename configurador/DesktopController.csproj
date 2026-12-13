@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <UseWPF>true</UseWPF>
+    <ApplicationIcon>Assets/DesktopController.ico</ApplicationIcon>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Include="Abrir.ps1" CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="../agent/Base.json" LogicalName="DesktopController.Base.json" />
+    <EmbeddedResource Include="SDL3.json" LogicalName="DesktopController.SDL3.json" />
+    <Resource Include="Assets/DesktopController.ico" />
+    <Resource Include="Assets/DesktopController.Dark.ico" />
+    <Resource Include="Fonts/Geom.ttf" />
+    <EmbeddedResource Include="Fonts/OFL.txt" LogicalName="DesktopController.OFL.txt" />
+    <Content Include="Fonts/OFL.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

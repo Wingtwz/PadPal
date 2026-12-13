@@ -1,7 +1,8 @@
-use roxmltree::{Document, Node, ParsingOptions};
+use serde::Deserialize;
 use std::{
     collections::{HashMap, HashSet},
     fs,
+    io::{self, Read},
     path::Path,
 };
 
@@ -14,16 +15,18 @@ pub enum Control {
     Hat(i32, u8),
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
     Keyboard,
     Keys { keys: Vec<u16>, hold: bool },
-    Click { right: bool },
+    Click { button: MouseButton },
 }
 
+#[derive(Debug, Clone, PartialEq)]
 pub struct Profile {
-    pub device: String,
+    pub source: String,
     pub desktop_on_start: bool,
+    pub vibrate_on_toggle: bool,
     pub cursor: Option<Cursor>,
     pub scroll: Option<Cursor>,
     pub controls: Vec<Control>,
@@ -32,8 +35,11 @@ pub struct Profile {
     pub desktop: HashMap<usize, Action>,
     pub shift_map: HashMap<usize, Action>,
     pub suspend: HashSet<String>,
+    pub pause_on_fullscreen: bool,
+    pub exclude_browsers: bool,
 }
 
+#[derive(Debug, Clone, PartialEq)]
 pub struct Cursor {
     pub horizontal_axis: i32,
     pub dead_zone: f64,
@@ -50,187 +56,276 @@ impl Cursor {
     }
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Document {
+    version: u32,
+    name: String,
+    #[serde(default)]
+    dedicated_sticks: bool,
+    desktop: Desktop,
+    shift: Shift,
+    #[serde(default)]
+    foreground_suspension: Suspension,
+    #[serde(default)]
+    pause_on_fullscreen: bool,
+    #[serde(default = "default_true")]
+    exclude_browsers: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Desktop {
+    enabled: bool,
+    #[serde(rename = "vibrateOnToggle", default = "default_true")]
+    vibrate_on_toggle: bool,
+    toggle: Vec<String>,
+    cursor: Option<Stick>,
+    scroll: Option<Stick>,
+    bindings: Bindings,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Shift {
+    enabled: bool,
+    modifier: Option<String>,
+    bindings: Bindings,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Suspension {
+    enabled: bool,
+    executables: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Stick {
+    stick: Side,
+    dead_zone: f64,
+    speed: f64,
+    acceleration: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Side {
+    Left,
+    Right,
+}
+
+#[derive(Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum MouseButton {
+    Left,
+    Right,
+    Middle,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Mode {
+    Hold,
+    Tap,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+enum Binding {
+    Keyboard { keys: Vec<String>, mode: Mode },
+    Mouse { button: MouseButton },
+    OnScreenKeyboard {},
+}
+
+// Keep every key in source order. A HashMap would silently discard duplicate bindings.
+struct Bindings(Vec<(String, Binding)>);
+impl<'de> Deserialize<'de> for Bindings {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Entries;
+        impl<'de> serde::de::Visitor<'de> for Entries {
+            type Value = Bindings;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a control-to-action object")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Bindings, A::Error> {
+                let mut entries = Vec::new();
+                while let Some(entry) = map.next_entry()? {
+                    entries.push(entry);
+                }
+                Ok(Bindings(entries))
+            }
+        }
+        deserializer.deserialize_map(Entries)
+    }
+}
+
+impl Stick {
+    fn validate(self, max_speed: f64) -> Result<Cursor, String> {
+        if !(0.0..=0.95).contains(&self.dead_zone)
+            || !(0.1..=max_speed).contains(&self.speed)
+            || !(1.0..=4.0).contains(&self.acceleration)
+        {
+            return Err(format!("Invalid stick settings (deadZone 0–0.95, speed 0.1–{max_speed}, acceleration 1–4)."));
+        }
+        Ok(Cursor {
+            horizontal_axis: match self.stick {
+                Side::Left => 0,
+                Side::Right => 2,
+            },
+            dead_zone: self.dead_zone,
+            speed: self.speed,
+            acceleration: self.acceleration,
+        })
+    }
+}
+
+fn default_true() -> bool {
+    true
+}
+
+pub const MAX_PROFILE: usize = 256 * 1024;
+
+// Read one extra byte to distinguish an exact fit from a truncated profile.
+pub(crate) fn read_profile(reader: impl Read) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    reader
+        .take(MAX_PROFILE as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > MAX_PROFILE {
+        return Err(io::ErrorKind::FileTooLarge.into());
+    }
+    Ok(bytes)
+}
+
 impl Profile {
     pub fn load(path: &Path) -> Result<Self, String> {
-        let xml =
-            fs::read_to_string(path).map_err(|error| format!("{}: {error}", path.display()))?;
-        Self::parse(xml.trim_start_matches('\u{feff}'))
-            .map_err(|error| format!("{}: {error}", path.display()))
+        let bytes = fs::File::open(path)
+            .and_then(read_profile)
+            .map_err(|error| match error.kind() {
+                io::ErrorKind::FileTooLarge => {
+                    format!("{}: The profile exceeds 256 KiB.", path.display())
+                }
+                _ => format!("{}: {error}", path.display()),
+            })?;
+        let source =
+            std::str::from_utf8(&bytes).map_err(|error| format!("{}: {error}", path.display()))?;
+        Self::parse(source).map_err(|error| format!("{}: {error}", path.display()))
     }
 
-    pub(crate) fn parse(xml: &str) -> Result<Self, String> {
-        let options = ParsingOptions {
-            nodes_limit: 8192,
-            ..Default::default()
-        };
-        let document =
-            Document::parse_with_options(xml, options).map_err(|error| error.to_string())?;
-        let root = document.root_element();
-        element(
-            root,
-            "profile",
-            &["device", "desktopOnStart"],
-            &["dedicatedSticks"],
-        )?;
-        let dedicated =
-            root.attribute("dedicatedSticks").is_some() && boolean(root, "dedicatedSticks")?;
+    pub(crate) fn parse(source: &str) -> Result<Self, String> {
+        if source.len() > MAX_PROFILE {
+            return Err("The profile exceeds 256 KiB.".into());
+        }
+        let source = source.strip_prefix('\u{feff}').unwrap_or(source);
+        // Serde also accepts positional arrays for structs. The WPF schema uses
+        // named objects only. Check the shape without losing duplicate keys in
+        // the typed pass below.
+        let root: serde_json::Value =
+            serde_json::from_str(source).map_err(|e| format!("Invalid JSON profile: {e}"))?;
+        if !root["desktop"].is_object()
+            || !root["shift"].is_object()
+            || root
+                .get("foregroundSuspension")
+                .is_some_and(|v| !v.is_object())
+            || ["cursor", "scroll"].iter().any(|key| {
+                root["desktop"]
+                    .get(key)
+                    .is_some_and(|v| !v.is_null() && !v.is_object())
+            })
+        {
+            return Err("Expected named JSON profile sections.".into());
+        }
+        let doc: Document =
+            serde_json::from_str(source).map_err(|e| format!("Invalid JSON profile: {e}"))?;
+        if doc.version != 1 {
+            return Err(format!("Unsupported profile version: {}", doc.version));
+        }
+        if doc.name.trim().is_empty() {
+            return Err("Supply a profile name.".into());
+        }
+        let dedicated = doc.dedicated_sticks;
         let mut profile = Self {
-            device: attribute(root, "device")?.to_owned(),
-            desktop_on_start: boolean(root, "desktopOnStart")?,
-            cursor: None,
-            scroll: None,
-            controls: Vec::new(),
-            toggle: Vec::new(),
+            source: source.to_owned(),
+            desktop_on_start: doc.desktop.enabled,
+            vibrate_on_toggle: doc.desktop.vibrate_on_toggle,
+            cursor: doc.desktop.cursor.map(|s| s.validate(5000.0)).transpose()?,
+            scroll: doc.desktop.scroll.map(|s| s.validate(60.0)).transpose()?,
+            controls: vec![],
+            toggle: vec![],
             shift: None,
             desktop: HashMap::new(),
             shift_map: HashMap::new(),
             suspend: HashSet::new(),
+            pause_on_fullscreen: doc.pause_on_fullscreen,
+            exclude_browsers: doc.exclude_browsers,
         };
-        let mut seen = HashSet::new();
-        let mut named_shift = None;
-        for section in children(root)? {
-            let name = section.tag_name().name();
-            if !seen.insert(name) {
-                return Err(format!("Duplicate profile section: {name}."));
+        for id in doc.desktop.toggle {
+            let index = intern(&mut profile.controls, parse_control(&id, dedicated)?);
+            if profile.toggle.contains(&index) {
+                return Err("Duplicate Desktop shortcut control.".into());
             }
-            match name {
-                "toggle" => {
-                    element(section, "toggle", &[], &[])?;
-                    for node in children(section)? {
-                        element(node, "control", &["id"], &[])?;
-                        empty(node)?;
-                        let index = intern(
-                            &mut profile.controls,
-                            parse_control(attribute(node, "id")?, dedicated)?,
-                        );
-                        if profile.toggle.contains(&index) {
-                            return Err("Duplicate Desktop shortcut control.".into());
-                        }
-                        profile.toggle.push(index);
-                    }
-                }
-                "shift" => {
-                    element(section, "shift", &[], &["enabled", "control"])?;
-                    empty(section)?;
-                    let enabled =
-                        section.attribute("enabled").is_none() || boolean(section, "enabled")?;
-                    if section.attribute("control").is_some() {
-                        let control = parse_control(attribute(section, "control")?, dedicated)?;
-                        if !matches!(control, Control::Pad(_) | Control::Button(_)) {
-                            return Err("Choose a button to hold for Shift.".into());
-                        }
-                        named_shift = Some(intern(&mut profile.controls, control));
-                    }
-                    if enabled {
-                        profile.shift =
-                            Some(named_shift.ok_or("Choose a button to hold for Shift.")?);
-                    }
-                }
-                "foregroundSuspension" => {
-                    element(section, name, &["enabled"], &[])?;
-                    let enabled = boolean(section, "enabled")?;
-                    let mut names = HashSet::new();
-                    for node in children(section)? {
-                        element(node, "executable", &["name"], &[])?;
-                        empty(node)?;
-                        let name = attribute(node, "name")?.trim().to_lowercase();
-                        if name.len() <= 4
-                            || !name.ends_with(".exe")
-                            || name.chars().any(|c| c < ' ' || "<>:\"/\\|?*".contains(c))
+            profile.toggle.push(index);
+        }
+        let mut named_shift = None;
+        if let Some(id) = doc.shift.modifier {
+            let control = parse_control(&id, dedicated)?;
+            if !matches!(control, Control::Pad(_) | Control::Button(_)) {
+                return Err("Choose a button to hold for Shift.".into());
+            }
+            named_shift = Some(intern(&mut profile.controls, control));
+        }
+        if doc.shift.enabled {
+            profile.shift = Some(named_shift.ok_or("Choose a button to hold for Shift.")?);
+        }
+        let suspension = doc.foreground_suspension;
+        for exe in suspension.executables {
+            let name = exe.trim().to_lowercase();
+            if name.len() <= 4
+                || !name.ends_with(".exe")
+                || name.chars().any(|c| c < ' ' || r#"<>:"/\|?*"#.contains(c))
+            {
+                return Err(format!("Invalid executable name: {name}"));
+            }
+            if suspension.enabled {
+                profile.suspend.insert(name);
+            }
+        }
+        if suspension.enabled && profile.suspend.is_empty() {
+            return Err("Add at least one executable to enable suspension.".into());
+        }
+        for (bindings, map) in [
+            (doc.desktop.bindings, &mut profile.desktop),
+            (doc.shift.bindings, &mut profile.shift_map),
+        ] {
+            for (id, binding) in bindings.0 {
+                let index = intern(&mut profile.controls, parse_control(&id, dedicated)?);
+                let action = match binding {
+                    Binding::OnScreenKeyboard {} => Action::Keyboard,
+                    Binding::Mouse { button } => Action::Click { button },
+                    Binding::Keyboard { keys, mode } => {
+                        let keys = keys
+                            .iter()
+                            .map(|k| parse_key(k))
+                            .collect::<Result<Vec<_>, _>>()?;
+                        if keys.is_empty()
+                            || keys.iter().collect::<HashSet<_>>().len() != keys.len()
                         {
-                            return Err(format!(
-                                "Enter an executable file name such as game.exe: {name}"
-                            ));
+                            return Err("A binding needs distinct keys.".into());
                         }
-                        names.insert(name);
-                    }
-                    if enabled {
-                        if names.is_empty() {
-                            return Err("Add at least one executable to enable suspension.".into());
+                        Action::Keys {
+                            keys,
+                            hold: matches!(mode, Mode::Hold),
                         }
-                        profile.suspend = names;
                     }
+                };
+                if map.insert(index, action).is_some() {
+                    return Err(format!("Duplicate binding: {id}"));
                 }
-                "desktop" | "shiftMap" => {
-                    element(section, name, &[], &[])?;
-                    let desktop = name == "desktop";
-                    let map = if desktop {
-                        &mut profile.desktop
-                    } else {
-                        &mut profile.shift_map
-                    };
-                    for node in children(section)? {
-                        let name = node.tag_name().name();
-                        empty(node)?;
-                        match name {
-                            "leftStickMouse" | "cursor" | "scroll" if desktop => {
-                                let (slot, speed) = if name == "scroll" {
-                                    (&mut profile.scroll, 60.0)
-                                } else {
-                                    (&mut profile.cursor, 5000.0)
-                                };
-                                if slot.is_some() {
-                                    return Err(format!("Duplicate pointer mapping: {name}."));
-                                }
-                                *slot = Some(if name == "leftStickMouse" {
-                                    element(node, name, &[], &[])?;
-                                    Cursor {
-                                        horizontal_axis: 0,
-                                        dead_zone: 0.2,
-                                        speed: 900.0,
-                                        acceleration: 1.0,
-                                    }
-                                } else {
-                                    element(
-                                        node,
-                                        name,
-                                        &["stick", "deadZone", "speed"],
-                                        &["acceleration"],
-                                    )?;
-                                    parse_cursor(node, speed)?
-                                });
-                            }
-                            "bind" | "leftClick" | "rightClick" | "keyboard" => {
-                                let action = if name == "bind" {
-                                    element(node, "bind", &["control", "keys", "mode"], &[])?;
-                                    let hold = match attribute(node, "mode")? {
-                                        "tap" => false,
-                                        "hold" => true,
-                                        mode => {
-                                            return Err(format!("Invalid binding mode: {mode}."))
-                                        }
-                                    };
-                                    let keys = attribute(node, "keys")?
-                                        .split('+')
-                                        .map(parse_key)
-                                        .collect::<Result<Vec<_>, _>>()?;
-                                    if keys.iter().collect::<HashSet<_>>().len() != keys.len() {
-                                        return Err("Duplicate keys in a binding.".into());
-                                    }
-                                    Action::Keys { keys, hold }
-                                } else if name == "keyboard" {
-                                    element(node, name, &["control"], &[])?;
-                                    Action::Keyboard
-                                } else {
-                                    element(node, name, &["control"], &[])?;
-                                    Action::Click {
-                                        right: name == "rightClick",
-                                    }
-                                };
-                                let control = attribute(node, "control")?;
-                                let index = intern(
-                                    &mut profile.controls,
-                                    parse_control(control, dedicated)?,
-                                );
-                                if map.insert(index, action).is_some() {
-                                    return Err(format!("Duplicate binding: {control}."));
-                                }
-                            }
-                            _ => return Err(format!("Unknown {name} mapping.")),
-                        }
-                    }
-                }
-                _ => return Err(format!("Unknown profile section: {name}.")),
             }
         }
         if profile.toggle.len() < 2
@@ -240,15 +335,12 @@ impl Profile {
                 "The Desktop shortcut needs at least two controls distinct from Shift.".into(),
             );
         }
-        if !seen.contains("shift") && !profile.shift_map.is_empty() {
-            return Err("The Shift map requires Shift settings.".into());
-        }
         if dedicated
             && !matches!((&profile.cursor, &profile.scroll), (Some(a), Some(b)) if a.horizontal_axis != b.horizontal_axis)
         {
             return Err("Use one stick for the cursor and the other for scrolling.".into());
         }
-        for index in profile.toggle.iter().copied().chain(named_shift) {
+        if let Some(index) = named_shift {
             if profile.desktop.contains_key(&index) || profile.shift_map.contains_key(&index) {
                 return Err("A layer shortcut control is also assigned to an action.".into());
             }
@@ -256,11 +348,10 @@ impl Profile {
         Ok(profile)
     }
 
-    pub fn control_is_needed(&self, index: usize) -> bool {
+    pub fn control_is_needed(&self, index: usize, available_shift: Option<usize>) -> bool {
         self.desktop.contains_key(&index)
             || self.toggle.contains(&index)
-            || self
-                .shift
+            || available_shift
                 .is_some_and(|shift| shift == index || self.shift_map.contains_key(&index))
     }
 }
@@ -271,49 +362,6 @@ fn intern(controls: &mut Vec<Control>, control: Control) -> usize {
     }
     controls.push(control);
     controls.len() - 1
-}
-
-fn element(
-    node: Node<'_, '_>,
-    name: &str,
-    required: &[&str],
-    optional: &[&str],
-) -> Result<(), String> {
-    if !node.has_tag_name(name)
-        || node.attributes().any(|a| {
-            a.namespace().is_some()
-                || (!required.contains(&a.name()) && !optional.contains(&a.name()))
-        })
-    {
-        return Err(format!("Invalid <{name}> element."));
-    }
-    for key in required {
-        attribute(node, key)?;
-    }
-    Ok(())
-}
-
-fn children<'a, 'input>(
-    node: Node<'a, 'input>,
-) -> Result<impl Iterator<Item = Node<'a, 'input>>, String> {
-    if node.children().any(|child| {
-        !child.is_element()
-            && !child.is_comment()
-            && !child.text().is_some_and(|text| text.trim().is_empty())
-    }) {
-        return Err(format!(
-            "Unexpected content inside <{}>.",
-            node.tag_name().name()
-        ));
-    }
-    Ok(node.children().filter(Node::is_element))
-}
-
-fn empty(node: Node<'_, '_>) -> Result<(), String> {
-    if children(node)?.next().is_some() {
-        return Err(format!("<{}> must be empty.", node.tag_name().name()));
-    }
-    Ok(())
 }
 
 fn parse_control(value: &str, dedicated: bool) -> Result<Control, String> {
@@ -388,77 +436,177 @@ fn parse_key(value: &str) -> Result<u16, String> {
         "ENTER" => 13,
         "ESC" => 27,
         "BACKSPACE" => 8,
+        "PAGEUP" => 0x21,
+        "PAGEDOWN" => 0x22,
+        "END" => 0x23,
+        "HOME" => 0x24,
         "LEFT" => 0x25,
         "UP" => 0x26,
         "RIGHT" => 0x27,
         "DOWN" => 0x28,
+        "INSERT" => 0x2d,
         "DELETE" => 0x2e,
+        "BROWSERBACK" => 0xa6,
+        "BROWSERFORWARD" => 0xa7,
+        "VOLUMEMUTE" => 0xad,
+        "VOLUMEDOWN" => 0xae,
+        "VOLUMEUP" => 0xaf,
+        "MEDIANEXTTRACK" => 0xb0,
+        "MEDIAPREVIOUSTRACK" => 0xb1,
+        "MEDIASTOP" => 0xb2,
+        "MEDIAPLAYPAUSE" => 0xb3,
         _ => return Err(format!("Invalid key: {value}.")),
-    })
-}
-
-fn attribute<'a>(node: Node<'a, '_>, key: &str) -> Result<&'a str, String> {
-    node.attribute(key)
-        .filter(|value| !value.trim().is_empty())
-        .ok_or_else(|| format!("Missing {key} on <{}>.", node.tag_name().name()))
-}
-
-fn boolean(node: Node<'_, '_>, key: &str) -> Result<bool, String> {
-    match attribute(node, key)?.trim().to_ascii_lowercase().as_str() {
-        "true" => Ok(true),
-        "false" => Ok(false),
-        _ => Err(format!("{key} must be true or false.")),
-    }
-}
-
-fn number(node: Node<'_, '_>, key: &str, min: f64, max: f64) -> Result<f64, String> {
-    attribute(node, key)?
-        .parse::<f64>()
-        .ok()
-        .filter(|value| (min..=max).contains(value))
-        .ok_or_else(|| format!("{key} must be between {min} and {max}."))
-}
-
-fn parse_cursor(node: Node<'_, '_>, max_speed: f64) -> Result<Cursor, String> {
-    let horizontal_axis = match attribute(node, "stick")? {
-        "left" => 0,
-        "right" => 2,
-        _ => return Err("Cursor stick must be left or right.".into()),
-    };
-    Ok(Cursor {
-        horizontal_axis,
-        dead_zone: number(node, "deadZone", 0.0, 0.95)?,
-        speed: number(node, "speed", 0.1, max_speed)?,
-        acceleration: if node.attribute("acceleration").is_some() {
-            number(node, "acceleration", 1.0, 4.0)?
-        } else {
-            1.0
-        },
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    const BASE: &str = include_str!("../../agent/Base.json");
+
     #[test]
-    fn loads_existing_profiles_and_curve() {
-        let base =
-            Profile::parse(include_str!("../../agent/Base.xml").trim_start_matches('\u{feff}'))
-                .unwrap();
-        assert_eq!(base.desktop.len(), 5);
-        assert!(base.shift.is_none());
-        assert_eq!(base.scroll.unwrap().horizontal_axis, 2);
-        let cursor = base.cursor.unwrap();
-        assert_eq!(cursor.rate(1000), 0.0);
-        assert_eq!(cursor.rate(-32768), -900.0);
-        let legacy = Profile::parse(include_str!("../../agent/Prueba-Captura.xml")).unwrap();
-        assert_eq!(legacy.cursor.unwrap().speed, 900.0);
-        assert_eq!(legacy.shift_map.len(), 2);
+    fn profile_read_stops_after_the_first_excess_byte() {
+        let mut exact = BASE.as_bytes().to_vec();
+        exact.resize(MAX_PROFILE, b' ');
+        let bytes = read_profile(exact.as_slice()).unwrap();
+        assert_eq!(bytes, exact);
+        assert!(Profile::parse(std::str::from_utf8(&bytes).unwrap()).is_ok());
+        let mut oversized = io::repeat(b' ').take((MAX_PROFILE + 10) as u64);
+        assert_eq!(
+            read_profile(&mut oversized).unwrap_err().kind(),
+            io::ErrorKind::FileTooLarge
+        );
+        assert_eq!(oversized.limit(), 9);
+    }
+
+    #[test]
+    fn fullscreen_enabled_in_base_and_opt_in_for_legacy_profiles() {
+        let mut v: serde_json::Value = serde_json::from_str(BASE).unwrap();
+        assert!(Profile::parse(BASE).unwrap().pause_on_fullscreen);
+        v.as_object_mut().unwrap().remove("pauseOnFullscreen");
+        assert!(!Profile::parse(&v.to_string()).unwrap().pause_on_fullscreen);
+        v["pauseOnFullscreen"] = true.into();
+        v.as_object_mut().unwrap().remove("excludeBrowsers");
+        assert!(Profile::parse(&v.to_string()).unwrap().exclude_browsers);
+        v["excludeBrowsers"] = false.into();
+        assert!(!Profile::parse(&v.to_string()).unwrap().exclude_browsers);
+        let enabled = Profile::parse(&v.to_string()).unwrap();
+        assert!(enabled.pause_on_fullscreen && enabled.suspend.is_empty());
+        v["pauseOnFullscreen"] = "true".into();
+        assert!(Profile::parse(&v.to_string()).is_err());
+    }
+
+    #[test]
+    fn navigation_keys_work_alone_and_in_chords() {
+        for (name, code) in [
+            ("PageUp", 0x21),
+            ("PageDown", 0x22),
+            ("End", 0x23),
+            ("Home", 0x24),
+            ("Insert", 0x2d),
+        ] {
+            assert_eq!(parse_key(name), Ok(code));
+            let profile =
+                Profile::parse(&BASE.replace("Enter", &format!("Ctrl\", \"{name}"))).unwrap();
+            assert!(profile.desktop.values().any(|action| {
+                matches!(action, Action::Keys { keys, hold: false } if keys == &[0xa2, code])
+            }));
+        }
+    }
+
+    #[test]
+    fn multimedia_bindings_are_single_key_taps() {
+        for (name, code) in [
+            ("BrowserBack", 0xa6),
+            ("BrowserForward", 0xa7),
+            ("VolumeMute", 0xad),
+            ("VolumeDown", 0xae),
+            ("VolumeUp", 0xaf),
+            ("MediaNextTrack", 0xb0),
+            ("MediaPreviousTrack", 0xb1),
+            ("MediaStop", 0xb2),
+            ("MediaPlayPause", 0xb3),
+        ] {
+            let profile = Profile::parse(&BASE.replace("Enter", name)).unwrap();
+            assert!(profile.desktop.values().any(|action| {
+                matches!(action, Action::Keys { keys, hold: false } if keys == &[code])
+            }));
+        }
+    }
+
+    #[test]
+    fn vibration_defaults_on_and_can_be_disabled() {
+        assert!(Profile::parse(BASE).unwrap().vibrate_on_toggle);
+        let mut value: serde_json::Value = serde_json::from_str(BASE).unwrap();
+        value["desktop"]["vibrateOnToggle"] = serde_json::json!(false);
+        assert!(
+            !Profile::parse(&value.to_string())
+                .unwrap()
+                .vibrate_on_toggle
+        );
     }
     #[test]
-    fn rejects_bad_shortcuts_and_reserved_axes() {
-        assert!(Profile::parse(r#"<profile device="*" desktopOnStart="true"><toggle><control id="button:0"/></toggle></profile>"#).is_err());
-        assert!(parse_control("padaxis:leftx:+", true).is_err());
+    fn loads_default_and_curve() {
+        let base = Profile::parse(BASE).unwrap();
+        assert_eq!(base.desktop.len(), 14);
+        assert_eq!(base.shift_map.len(), 5);
+        assert_eq!(
+            base.controls[base.shift.unwrap()],
+            Control::Pad("guide".into())
+        );
+        assert_eq!(
+            base.toggle
+                .iter()
+                .map(|&i| &base.controls[i])
+                .collect::<Vec<_>>(),
+            [&Control::Pad("back".into()), &Control::Pad("start".into())]
+        );
+        let scroll = base.scroll.unwrap();
+        assert_eq!(scroll.horizontal_axis, 2);
+        assert_eq!(scroll.speed, 20.0);
+        assert_eq!(scroll.dead_zone, 0.1);
+        let cursor = base.cursor.unwrap();
+        assert_eq!(cursor.dead_zone, 0.1);
+        assert_eq!(cursor.rate(1000), 0.0);
+        assert_eq!(cursor.rate(-32768), -1600.0);
+        let curved =
+            Profile::parse(&BASE.replace("\"acceleration\": 1", "\"acceleration\": 2")).unwrap();
+        let curved_rate = curved.cursor.unwrap().rate(16384);
+        assert!(curved_rate > 0.0 && curved_rate < cursor.rate(16384));
+    }
+
+    #[test]
+    fn rejects_invalid_profiles() {
+        for (old, new) in [
+            ("\"version\": 1,", ""),
+            ("\"version\": 1", "\"version\": 2"),
+            ("\"name\":", "\"version\":1,\"name\":"),
+            ("\"name\":", "\"device\":\"*\",\"name\":"),
+            (
+                "\"pad:a\":",
+                "\"pad:a\":{\"type\":\"onScreenKeyboard\"},\"pad:a\":",
+            ),
+            ("\"pad:back\",\"pad:start\"", "\"pad:back\",\"pad:back\""),
+            ("padaxis:righttrigger:+", "padaxis:leftx:+"),
+            ("\"Enter\"", "\"Invalid\""),
+            ("[\"Enter\"]", "[]"),
+            ("[\"Enter\"]", "[\"Alt\",\"alt\"]"),
+            ("\"tap\"", "\"repeat\""),
+            ("0.1", "1.1"),
+            ("\"acceleration\": 1", "\"acceleration\": 5"),
+            ("\"speed\": 20", "\"speed\": 61"),
+            ("\"stick\": \"right\"", "\"stick\": \"left\""),
+        ] {
+            assert!(
+                BASE.contains(old) && Profile::parse(&BASE.replace(old, new)).is_err(),
+                "{old} -> {new}"
+            );
+        }
+        let mut v: serde_json::Value = serde_json::from_str(BASE).unwrap();
+        v["shift"] = serde_json::json!([false, null, {}]);
+        assert!(Profile::parse(&v.to_string()).is_err());
+        assert!(Profile::parse("<profile/>").is_err());
+        assert!(Profile::parse(&format!("{BASE}{}", " ".repeat(MAX_PROFILE))).is_err());
         assert_eq!(
             parse_control("button:000", false).unwrap(),
             Control::Button(0)
@@ -466,13 +614,13 @@ mod tests {
     }
 
     #[test]
-    fn validates_cursor_acceleration_and_rejects_dtds() {
-        let xml = r#"<profile device="*" desktopOnStart="true"><toggle><control id="button:0"/><control id="button:1"/></toggle><desktop><cursor stick="right" deadZone="0.2" speed="900" acceleration="2"/></desktop></profile>"#;
-        let cursor = Profile::parse(xml).unwrap().cursor.unwrap();
-        assert_eq!(cursor.horizontal_axis, 2);
-        assert_eq!(cursor.rate(32767), 900.0);
-        assert!(cursor.rate(16384) < 150.0);
-        assert!(Profile::parse(&xml.replace("0.2", "NaN")).is_err());
-        assert!(Profile::parse(&format!("<!DOCTYPE profile [<!ENTITY x \"x\">]>{xml}")).is_err());
+    fn keeps_disabled_shift_and_validates_suspension() {
+        let mut v: serde_json::Value = serde_json::from_str(BASE).unwrap();
+        v["shift"] = serde_json::json!({"enabled":false,"modifier":"pad:misc1","bindings":{"pad:x":{"type":"onScreenKeyboard"}}});
+        v["foregroundSuspension"] = serde_json::json!({"enabled":true,"executables":["GAME.EXE"]});
+        let p = Profile::parse(&v.to_string()).unwrap();
+        assert!(p.shift.is_none() && p.shift_map.len() == 1 && p.suspend.contains("game.exe"));
+        v["foregroundSuspension"]["executables"][0] = serde_json::json!("folder/game.exe");
+        assert!(Profile::parse(&v.to_string()).is_err());
     }
 }
