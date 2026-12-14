@@ -260,7 +260,7 @@ public partial class MainWindow
     {
         var codes = new List<string>();
         var answer = Prompt(shift ? T("Modificador de Shift") : T("Combinación de Escritorio"),
-            shift ? T("Pulsa un botón o elígelo aquí.") : T("Elige dos botones distintos. Puedes usarlos por separado para otras acciones. Mantenlos juntos un segundo para alternar Escritorio."),
+            shift ? T("Pulsa un botón o elígelo aquí.") : T("Elige dos botones distintos. Puedes usarlos por separado para otras acciones. Mantenlos juntos durante 700 ms para alternar Escritorio."),
             shift ? ["Cancelar", "Quitar modificador"] : ["Cancelar"], (popup, box, body) =>
             {
                 var options = new WrapPanel { Margin = new Thickness(0, 0, 0, 12) };

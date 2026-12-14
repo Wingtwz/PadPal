@@ -142,6 +142,9 @@ pub(crate) fn run_admin_windows(
             next_discovery = now + Duration::from_secs(1);
         }
 
+        if let Some(pad) = &device {
+            pad.poll_rumble();
+        }
         let window = unsafe { GetForegroundWindow() };
         let pid = window_pid(window);
         if previous_pid != pid {
@@ -176,7 +179,9 @@ pub(crate) fn run_admin_windows(
             );
             if changed {
                 foreground.manual_change(engine.desktop_on);
-                pad.rumble();
+                if profile.vibrate_on_toggle {
+                    pad.toggle_rumble(engine.desktop_on);
+                }
             }
             if desktop {
                 if let Some(mapping) = &profile.cursor {

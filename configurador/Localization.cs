@@ -154,7 +154,7 @@ internal static class Localization
         "Modificador de Shift" => "Shift modifier",
         "Combinación de Escritorio" => "Desktop shortcut",
         "Pulsa un botón o elígelo aquí." => "Press a button or choose one here.",
-        "Elige dos botones distintos. Puedes usarlos por separado para otras acciones. Mantenlos juntos un segundo para alternar Escritorio." => "Choose two different buttons. You can use them separately for other actions. Hold both for one second to toggle Desktop.",
+        "Elige dos botones distintos. Puedes usarlos por separado para otras acciones. Mantenlos juntos durante 700 ms para alternar Escritorio." => "Choose two different buttons. You can use them separately for other actions. Hold both for 700 ms to toggle Desktop.",
         "Quitar modificador" => "Remove modifier",
         "Selecciona los modificadores que quieras y pulsa una tecla. También puedes pulsar la combinación en el teclado." => "Select modifiers and press a key. You can also press the combination on your keyboard.",
         "Capturar combinación" => "Capture shortcut",

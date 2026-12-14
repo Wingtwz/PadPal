@@ -1,10 +1,12 @@
 use crate::profile::{Control, Profile};
 use std::{
+    cell::Cell,
     collections::HashSet,
     ffi::{c_char, c_void, CStr, CString},
     os::windows::ffi::OsStrExt,
     path::Path,
     ptr::NonNull,
+    time::{Duration, Instant},
 };
 use windows_sys::Win32::{
     Foundation::{FreeLibrary, HMODULE},
@@ -277,6 +279,7 @@ impl Sdl {
                 joystick,
                 pad: unsafe { (self.open_pad)(id) },
                 readers: Vec::new(),
+                second_pulse: Cell::new(None),
             };
             device.readers = match device.prepare(profile, &mut report) {
                 Ok(readers) => readers,
@@ -344,7 +347,13 @@ pub struct Gamepad<'a> {
     joystick: NonNull<c_void>,
     pad: Pad,
     pub(super) readers: Vec<Reader>,
+    second_pulse: Cell<Option<Instant>>,
 }
+
+const TOGGLE_STRENGTH: u16 = u16::MAX;
+const ON_MS: u32 = 180;
+const OFF_MS: u32 = 100;
+const GAP_MS: u32 = 100;
 
 impl Gamepad<'_> {
     pub(super) fn prepare(
@@ -464,7 +473,41 @@ impl Gamepad<'_> {
     }
 
     pub fn rumble(&self) {
-        if unsafe { (self.sdl.rumble)(self.joystick.as_ptr(), 0xa000, 0xa000, 200) } {
+        self.second_pulse.set(None);
+        self.pulse(0xa000, 200);
+    }
+
+    pub fn toggle_rumble(&self, enabled: bool) {
+        let accepted = self.pulse(TOGGLE_STRENGTH, if enabled { ON_MS } else { OFF_MS });
+        self.second_pulse.set(
+            (accepted && !enabled)
+                .then(|| Instant::now() + Duration::from_millis(u64::from(OFF_MS + GAP_MS))),
+        );
+    }
+
+    // Keep the pending pulse on this controller so it cannot survive a disconnect.
+    pub fn poll_rumble(&self) {
+        if let Some(due) = self.second_pulse.get() {
+            let now = Instant::now();
+            if now >= due {
+                self.second_pulse.set(None);
+                if now.duration_since(due) < Duration::from_millis(OFF_MS.into()) {
+                    self.pulse(TOGGLE_STRENGTH, OFF_MS);
+                }
+            }
+        }
+    }
+
+    pub fn rumble_wait(&self, wait: u32) -> u32 {
+        self.second_pulse.get().map_or(wait, |due| {
+            let remaining = due.saturating_duration_since(Instant::now());
+            wait.min(remaining.as_micros().div_ceil(1000) as u32)
+        })
+    }
+
+    fn pulse(&self, strength: u16, ms: u32) -> bool {
+        let accepted = unsafe { (self.sdl.rumble)(self.joystick.as_ptr(), strength, strength, ms) };
+        if accepted {
             println!("Rumble | SDL accepted the pulse");
         } else {
             eprintln!(
@@ -472,6 +515,7 @@ impl Gamepad<'_> {
                 self.sdl.last_error()
             );
         }
+        accepted
     }
 
     pub fn read(&self, down: &mut [bool]) {

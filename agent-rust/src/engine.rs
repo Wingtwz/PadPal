@@ -142,7 +142,7 @@ impl Engine {
         if self.shortcut_latched || !chord {
             self.shortcut_started = None;
         } else if now.duration_since(*self.shortcut_started.get_or_insert(now))
-            >= Duration::from_secs(1)
+            >= Duration::from_millis(700)
         {
             self.desktop_on = fullscreen_paused || !self.desktop_on;
             self.shortcut_latched = true;
@@ -471,7 +471,17 @@ mod tests {
                 &toggle,
                 false,
                 true,
-                start + Duration::from_secs(1),
+                start + Duration::from_millis(699),
+                &mut out
+            ),
+            (false, false)
+        );
+        assert_eq!(
+            engine.update_with_fullscreen(
+                &toggle,
+                false,
+                true,
+                start + Duration::from_millis(700),
                 &mut out
             ),
             (true, true)
@@ -570,8 +580,8 @@ mod tests {
         };
         update(&[false, false], false, 0);
         update(&[true, true], false, 10);
-        assert_eq!(update(&[true, true], false, 1009), (true, false));
-        assert_eq!(update(&[true, true], false, 1010), (false, true));
+        assert_eq!(update(&[true, true], false, 709), (true, false));
+        assert_eq!(update(&[true, true], false, 710), (false, true));
         update(&[false, true], false, 1200);
         assert_eq!(update(&[true, true], false, 3000), (false, false));
         update(&[false, false], true, 3100);
@@ -579,7 +589,7 @@ mod tests {
         assert_eq!(update(&[true, true], false, 4300), (false, false));
         update(&[false, false], false, 4500);
         update(&[true, true], false, 4600);
-        assert_eq!(update(&[true, true], false, 5600), (true, true));
+        assert_eq!(update(&[true, true], false, 5300), (true, true));
     }
 
     #[test]

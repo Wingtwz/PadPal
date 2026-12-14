@@ -365,6 +365,9 @@ fn run_agent(
             }
             next_discovery = now + Duration::from_secs(1);
         }
+        if let Some(pad) = &device {
+            pad.poll_rumble();
+        }
         if test_rumble {
             test_rumble = false;
             if let Some(pad) = device.as_ref() {
@@ -551,7 +554,7 @@ fn run_agent(
                 tray.set_desktop_enabled(engine.desktop_on);
                 println!("Desktop: {}", if engine.desktop_on { "on" } else { "off" });
                 if engine.profile.vibrate_on_toggle {
-                    pad.rumble();
+                    pad.toggle_rumble(engine.desktop_on);
                 }
             }
             if desktop || keyboard.is_open() {
@@ -689,6 +692,7 @@ fn run_agent(
         } else {
             250
         };
+        let wait = device.as_ref().map_or(wait, |pad| pad.rumble_wait(wait));
         let handles = [
             stop.0,
             vibration.0,

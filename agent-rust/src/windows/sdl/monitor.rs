@@ -74,6 +74,7 @@ impl<'a> Monitor<'a> {
                                 joystick,
                                 pad: (sdl.open_pad)(id),
                                 readers: vec![],
+                                second_pulse: Default::default(),
                             });
                         }
                     }
