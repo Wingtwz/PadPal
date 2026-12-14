@@ -19,6 +19,7 @@ fn localized(es: &'static str, en: &'static str) -> &'static str {
 
 mod admin_windows;
 mod editor;
+mod gamepad_filter;
 mod games;
 use games::Foreground;
 #[path = "handoff_probe.rs"]
@@ -236,6 +237,7 @@ fn run_agent(
     let mut keyboard_reserved = Vec::new();
     let mut engine = Engine::new(profile);
     let mut keyboard = keyboard::Keyboard::default();
+    let mut gamepad_filter = gamepad_filter::Filter::default();
     let mut output = WindowsOutput::default();
     output.diagnostics = service_stop.is_some();
     let protected = service_stop.is_some() && service_control::automatic();
@@ -676,6 +678,10 @@ fn run_agent(
                 )
             });
         }
+        gamepad_filter.update(
+            normal && output_ready && device.is_some() && editor_capture.is_none(),
+            effective || shift || keyboard.is_open(),
+        );
         let wait = if moving {
             8
         } else if device.is_some() || monitor.active() {

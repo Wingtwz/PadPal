@@ -17,7 +17,6 @@ use windows_sys::{
     },
 };
 
-mod gamepad_filter;
 mod visual;
 
 const ACTIONS: &str = "\0\t \r\u{8}";
@@ -173,7 +172,6 @@ impl Keyboard {
 }
 
 pub(super) struct Overlay {
-    _filter: Option<gamepad_filter::Filter>,
     window: HWND,
     target: HWND,
     trigger: usize,
@@ -186,8 +184,92 @@ pub(super) struct Overlay {
     col: usize,
     work: RECT,
     size: [i32; 2],
-    position_latched: bool,
+    position_sector: Option<i32>,
     appearance: visual::Appearance,
+}
+
+// Clockwise from right. Keep the current sector an extra 5° past either edge.
+fn stick_sector([x, y]: [i16; 2], current: Option<i32>) -> Option<i32> {
+    let (x, y) = (f32::from(x), f32::from(y));
+    let radius = x * x + y * y;
+    if radius < 9000.0 * 9000.0 {
+        return None;
+    }
+    if radius < 16000.0 * 16000.0 {
+        return current;
+    }
+    let angle = y.atan2(x).to_degrees();
+    if let Some(sector) = current {
+        let delta = (angle - sector as f32 * 45.0 + 180.0).rem_euclid(360.0) - 180.0;
+        if delta.abs() <= 27.5 {
+            return current;
+        }
+    }
+    Some(((angle / 45.0).round() as i32).rem_euclid(8))
+}
+
+fn placement(work: RECT, [width, height]: [i32; 2], sector: i32) -> (i32, i32) {
+    let (x, y) = [
+        (1, 0),
+        (1, 1),
+        (0, 1),
+        (-1, 1),
+        (-1, 0),
+        (-1, -1),
+        (0, -1),
+        (1, -1),
+    ][sector as usize];
+    let axis = |start: i32, end: i32, value: i32| {
+        if value == 0 {
+            start + (end - start) / 2
+        } else if value < 0 {
+            (start + 12).min(end)
+        } else {
+            (end - 12).max(start)
+        }
+    };
+    (
+        axis(work.left, work.right - width, x),
+        axis(work.top, work.bottom - height, y),
+    )
+}
+
+#[test]
+fn keyboard_placement_eight_directions() {
+    let work = RECT {
+        left: -1920,
+        top: 40,
+        right: 0,
+        bottom: 1080,
+    };
+    let position = |x, y| placement(work, [920, 342], stick_sector([x, y], None).unwrap());
+    assert_eq!(position(0, i16::MIN), (-1420, 52));
+    assert_eq!(position(30000, -8000), (-932, 389));
+    assert_eq!(position(0, 30000), (-1420, 726));
+    assert_eq!(position(-30000, 8000), (-1908, 389));
+    assert_eq!(position(-22000, -22000), (-1908, 52));
+    assert_eq!(position(18000, -24000), (-932, 52));
+    assert_eq!(position(-24000, 18000), (-1908, 726));
+    assert_eq!(position(22000, 22000), (-932, 726));
+}
+
+#[test]
+fn rotate_without_recentering() {
+    let mut current = None;
+    for step in (0..=8).chain((0..8).rev()) {
+        let angle = (step as f32 * 45.0).to_radians();
+        current = stick_sector(
+            [(angle.cos() * 20000.) as i16, (angle.sin() * 20000.) as i16],
+            current,
+        );
+        assert_eq!(current, Some(step % 8));
+    }
+    assert_eq!(stick_sector([24000, 11000], Some(0)), Some(0));
+    assert_eq!(stick_sector([24000, 14000], Some(0)), Some(1));
+    assert_eq!(stick_sector([24000, 9500], Some(1)), Some(1));
+    assert_eq!(stick_sector([24000, 6000], Some(1)), Some(0));
+    assert_eq!(stick_sector([0, 11000], Some(0)), Some(0));
+    assert_eq!(stick_sector([0, 0], Some(0)), None);
 }
 
 impl Overlay {
@@ -252,7 +334,6 @@ impl Overlay {
             #[cfg(not(test))]
             ShowWindow(window, SW_SHOWNOACTIVATE);
             Ok(Self {
-                _filter: gamepad_filter::Filter::install(target, window),
                 window,
                 target,
                 trigger,
@@ -265,40 +346,20 @@ impl Overlay {
                 col: 0,
                 work,
                 size: [width, height],
-                position_latched: false,
+                position_sector: None,
                 appearance,
             })
         }
     }
 
-    fn reposition(&mut self, [x, y]: [i16; 2]) {
-        let travel = x.unsigned_abs().max(y.unsigned_abs());
-        if travel < 9000 {
-            self.position_latched = false;
-        }
-        if travel < 16000 || self.position_latched {
+    fn reposition(&mut self, stick: [i16; 2]) {
+        let next = stick_sector(stick, self.position_sector);
+        if next == self.position_sector {
             return;
         }
-        self.position_latched = true;
-        let [width, height] = self.size;
-        let work = self.work;
-        let center_x = work.left + (work.right - work.left - width) / 2;
-        let center_y = work.top + (work.bottom - work.top - height) / 2;
-        let (left, top) = if x.unsigned_abs() > y.unsigned_abs() {
-            let left = if x < 0 {
-                (work.left + 12).min(work.right - width)
-            } else {
-                (work.right - width - 12).max(work.left)
-            };
-            (left, center_y)
-        } else {
-            let top = if y < 0 {
-                (work.top + 12).min(work.bottom - height)
-            } else {
-                (work.bottom - height - 12).max(work.top)
-            };
-            (center_x, top)
-        };
+        self.position_sector = next;
+        let Some(sector) = next else { return };
+        let (left, top) = placement(self.work, self.size, sector);
         unsafe {
             SetWindowPos(
                 self.window,
