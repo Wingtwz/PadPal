@@ -4,14 +4,17 @@ use windows_sys::Win32::Foundation::HANDLE;
 const GEOM: &[u8] = include_bytes!("../../../../configurador/Fonts/Geom.ttf");
 
 // LocalSettings.KeyboardFlags: low two bits select palette, then system font and English.
+// The stick comes from the active profile and is only part of the window state.
+const LEFT_STICK: u32 = 16;
 
 pub(super) struct Appearance {
     flags: u32,
     font: HANDLE,
 }
 impl Appearance {
-    pub fn load() -> Self {
-        Self::new(super::super::appearance_flags())
+    pub fn load(position_axis: i32) -> Self {
+        let flags = super::super::appearance_flags() & 15;
+        Self::new(flags | if position_axis == 0 { LEFT_STICK } else { 0 })
     }
     fn new(mut flags: u32) -> Self {
         let mut count = 0;
@@ -220,9 +223,9 @@ pub(super) unsafe fn paint(dc: HDC, area: RECT, state: usize) {
         (false, true, true) => "Símbolos",
     };
     let hints = if english {
-        ["Navigate", "Type", "Backspace", "Space", shift]
+        ["Navigate", "Type", "Backspace", "Space", shift, "Move"]
     } else {
-        ["Navegar", "Escribir", "Borrar", "Espacio", shift]
+        ["Navegar", "Escribir", "Borrar", "Espacio", shift, "Mover"]
     };
     SetDCPenColor(dc, accent);
     SetDCBrushColor(dc, bg);
@@ -234,12 +237,22 @@ pub(super) unsafe fn paint(dc: HDC, area: RECT, state: usize) {
     info.bmiHeader.biHeight = -diameter;
     info.bmiHeader.biPlanes = 1;
     info.bmiHeader.biBitCount = 32;
-    for (i, hint) in hints.iter().enumerate() {
+    let stick = if flags & LEFT_STICK as usize != 0 {
+        "LS"
+    } else {
+        "RS"
+    };
+    let widths = hints.map(|hint| {
         let mut extent = Default::default();
         let text: Vec<_> = hint.encode_utf16().collect();
         GetTextExtentPoint32W(dc, text.as_ptr(), text.len() as i32, &mut extent);
-        let width = extent.cx + scale(4);
-        let x = scale(18 + 221 * i as i32) - (width + scale(32)) * i as i32 / 4;
+        extent.cx + scale(4)
+    });
+    let span = scale(884) - widths.iter().sum::<i32>() - scale(32) * hints.len() as i32;
+    let mut offset = scale(18);
+    for (i, (hint, width)) in hints.iter().zip(widths).enumerate() {
+        let x = offset + span * i as i32 / (hints.len() as i32 - 1);
+        offset += width + scale(32);
         let y = scale(299);
         if i == 0 {
             let coords = [
@@ -286,7 +299,7 @@ pub(super) unsafe fn paint(dc: HDC, area: RECT, state: usize) {
             {
                 Ellipse(dc, circle.left, circle.top, circle.right, circle.bottom);
             }
-            label(dc, circle, accent, ["", "A", "B", "X", "Y"][i]);
+            label(dc, circle, accent, ["", "A", "X", "B", "Y", stick][i]);
         }
         let left = x + scale(32);
         label(

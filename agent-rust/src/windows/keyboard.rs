@@ -138,7 +138,7 @@ impl Keyboard {
                 let Some(buttons) = pad.keyboard_buttons() else {
                     return false;
                 };
-                match Overlay::open(index, buttons) {
+                match Overlay::open(index, buttons, position_axis) {
                     Ok(overlay) => *self = Self::Open(overlay),
                     Err(error) => eprintln!("Could not open keyboard: {error}"),
                 }
@@ -191,7 +191,11 @@ pub(super) struct Overlay {
 }
 
 impl Overlay {
-    fn open(trigger: usize, previous: [bool; 8]) -> Result<Self, std::io::Error> {
+    fn open(
+        trigger: usize,
+        previous: [bool; 8],
+        position_axis: i32,
+    ) -> Result<Self, std::io::Error> {
         unsafe {
             let target = GetForegroundWindow();
             if target.is_null() || !tray::session_is_unlocked() || !tray::input_desktop_is_default()
@@ -238,7 +242,7 @@ impl Overlay {
             if window.is_null() {
                 return Err(std::io::Error::last_os_error());
             }
-            let appearance = visual::Appearance::load();
+            let appearance = visual::Appearance::load(position_axis);
             SetWindowLongPtrW(window, GWLP_USERDATA, appearance.state() | 16);
             let radius = (width / 25).max(1);
             let region = CreateRoundRectRgn(0, 0, width + 1, height + 1, radius, radius);
@@ -432,7 +436,7 @@ fn keyboard_window_cycles() {
     let mut warm = (0, 0);
     for cycle in 0..68 {
         // Test builds keep the real window hidden. Never send input to the foreground app.
-        let overlay = Overlay::open(0, [false; 8]).unwrap();
+        let overlay = Overlay::open(0, [false; 8], 2).unwrap();
         let hwnd = overlay.window;
         let mut keyboard = Keyboard::Open(overlay);
         unsafe {

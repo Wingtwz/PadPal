@@ -301,7 +301,7 @@ impl Drop for Sdl {
     }
 }
 
-const KEYBOARD_BUTTONS: [i32; 8] = [0, 11, 12, 13, 14, 1, 2, 3];
+const KEYBOARD_BUTTONS: [i32; 8] = [0, 11, 12, 13, 14, 2, 1, 3];
 
 fn raw_mapping(input: &str) -> Vec<Reader> {
     let number = |value: &str| value.trim_end_matches('~').parse::<i32>().ok();
@@ -450,7 +450,7 @@ impl Gamepad<'_> {
         if self.pad.is_null() {
             return None;
         }
-        // SDL_GamepadButton: SOUTH, DPAD_UP, DOWN, LEFT, RIGHT, EAST, WEST, NORTH.
+        // SDL_GamepadButton: SOUTH, DPAD_UP, DOWN, LEFT, RIGHT, WEST (X, erase), EAST (B, space), NORTH.
         Some(KEYBOARD_BUTTONS.map(|button| unsafe { (self.sdl.get_button)(self.pad, button) }))
     }
 
