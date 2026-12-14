@@ -17,6 +17,7 @@ use windows_sys::{
     },
 };
 
+mod gamepad_filter;
 mod visual;
 
 const ACTIONS: &str = "\0\t \r\u{8}";
@@ -172,6 +173,7 @@ impl Keyboard {
 }
 
 pub(super) struct Overlay {
+    _filter: Option<gamepad_filter::Filter>,
     window: HWND,
     target: HWND,
     trigger: usize,
@@ -246,6 +248,7 @@ impl Overlay {
             #[cfg(not(test))]
             ShowWindow(window, SW_SHOWNOACTIVATE);
             Ok(Self {
+                _filter: gamepad_filter::Filter::install(target, window),
                 window,
                 target,
                 trigger,
