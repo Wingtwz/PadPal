@@ -15,8 +15,8 @@ use windows_sys::Win32::{
         Environment::{CreateEnvironmentBlock, DestroyEnvironmentBlock},
         RemoteDesktop::WTSQueryUserToken,
         Threading::{
-            CreateProcessAsUserW, GetCurrentProcess, OpenProcessToken, CREATE_NO_WINDOW,
-            CREATE_UNICODE_ENVIRONMENT, PROCESS_INFORMATION, STARTUPINFOW,
+            CreateProcessAsUserW, GetCurrentProcess, OpenProcessToken, CREATE_UNICODE_ENVIRONMENT,
+            PROCESS_INFORMATION, STARTUPINFOW,
         },
     },
 };
@@ -179,48 +179,6 @@ impl SessionUser {
                 process.hProcess,
             ))
         }
-    }
-
-    pub(super) fn open_configurator(&self, script: &Path, shell: &Path) -> io::Result<()> {
-        let mut environment = null_mut();
-        check(unsafe { CreateEnvironmentBlock(&mut environment, self.0, 0) })?;
-        let application: Vec<_> = shell.as_os_str().encode_wide().chain([0]).collect();
-        let mut command: Vec<_> = "\""
-            .encode_utf16()
-            .chain(shell.as_os_str().encode_wide())
-            .chain("\" -NoProfile -STA -File \"".encode_utf16())
-            .chain(script.as_os_str().encode_wide())
-            .chain(['"' as u16, 0])
-            .collect();
-        let mut desktop: Vec<_> = r"winsta0\Default".encode_utf16().chain([0]).collect();
-        let start = STARTUPINFOW {
-            cb: size_of::<STARTUPINFOW>() as u32,
-            lpDesktop: desktop.as_mut_ptr(),
-            ..Default::default()
-        };
-        let mut process = PROCESS_INFORMATION::default();
-        let result = check(unsafe {
-            CreateProcessAsUserW(
-                self.0,
-                application.as_ptr(),
-                command.as_mut_ptr(),
-                null(),
-                null(),
-                0,
-                CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT,
-                environment,
-                null(),
-                &start,
-                &mut process,
-            )
-        });
-        unsafe { DestroyEnvironmentBlock(environment) };
-        result?;
-        unsafe {
-            CloseHandle(process.hThread);
-            CloseHandle(process.hProcess);
-        }
-        Ok(())
     }
 }
 

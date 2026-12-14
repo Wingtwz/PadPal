@@ -11,7 +11,6 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
     ptr::{null, null_mut},
-    sync::atomic::{AtomicBool, Ordering::Relaxed},
     thread,
     time::{Duration, Instant},
 };
@@ -33,11 +32,8 @@ use windows_sys::{
             Threading::CREATE_NO_WINDOW,
         },
         UI::{
-            Shell::{FOLDERID_ProgramFiles, FOLDERID_System, SHGetKnownFolderPath, ShellExecuteW},
-            WindowsAndMessaging::{
-                MessageBoxW, IDNO, IDYES, MB_ICONERROR, MB_ICONQUESTION, MB_YESNOCANCEL,
-                SW_SHOWNORMAL,
-            },
+            Shell::{FOLDERID_ProgramFiles, SHGetKnownFolderPath},
+            WindowsAndMessaging::{MessageBoxW, IDYES, MB_ICONERROR},
         },
     },
 };
@@ -57,13 +53,7 @@ const INSTALLED_FILES: &[&str] = &[
     "SDL3.previous",
     "SDL3.pending",
 ];
-static MANAGING: AtomicBool = AtomicBool::new(false);
-
-#[derive(Clone, Copy)]
-pub(super) enum ServiceChange {
-    Register,
-    Remove,
-}
+const APP_DIR: &str = "Desktop Controller";
 
 struct ScHandle(SC_HANDLE);
 
@@ -97,98 +87,11 @@ fn status(service: &ScHandle) -> io::Result<SERVICE_STATUS> {
     Ok(status)
 }
 
-pub(super) fn state() -> Option<u32> {
-    let service = open_service(&manager(SC_MANAGER_CONNECT).ok()?, SERVICE_QUERY_STATUS).ok()?;
-    Some(status(&service).ok()?.dwCurrentState)
-}
-
-pub(super) fn open_elevated(exe: &Path) -> io::Result<()> {
-    let exe = wide(exe);
-    let result = unsafe {
-        ShellExecuteW(
-            null_mut(),
-            w!("runas"),
-            exe.as_ptr(),
-            null(),
-            null(),
-            SW_SHOWNORMAL,
-        )
-    };
-    if result as isize <= 32 {
-        Err(io::Error::last_os_error())
-    } else {
-        Ok(())
-    }
-}
-
-pub(super) fn manage(
-    change: ServiceChange,
-    profile: &Path,
-    dll: &Path,
-    configurator: Option<&Path>,
-) {
-    if MANAGING.swap(true, Relaxed) {
-        return;
-    }
-    match change {
-        ServiceChange::Register => {
-            let answer = unsafe {
-                MessageBoxW(
-                    null_mut(),
-                    if english() {
-                        w!("Enable controller input on UAC prompts and the sign-in screen?\n\nYes: include protected desktops.\nNo: normal and elevated windows only.")
-                    } else {
-                        w!("¿Permitir el mando en UAC y en la pantalla de inicio de sesión?\n\nSí: incluir escritorios protegidos.\nNo: solo ventanas normales y elevadas.")
-                    },
-                    if english() {
-                        w!("Register Desktop Controller service")
-                    } else {
-                        w!("Registrar el servicio de Desktop Controller")
-                    },
-                    MB_YESNOCANCEL | MB_ICONQUESTION,
-                )
-            };
-            if matches!(answer, IDYES | IDNO) {
-                let profile = profile.to_owned();
-                let dll = dll.to_owned();
-                let configurator = configurator.map(Path::to_owned);
-                thread::spawn(move || {
-                    if let Err(error) = register(
-                        Some(&profile),
-                        &dll,
-                        configurator.as_deref(),
-                        answer == IDYES,
-                        None,
-                    ) {
-                        show_error(&format!(
-                            "{}: {error}",
-                            localized(
-                                "No se pudo registrar el servicio",
-                                "Could not register the service"
-                            )
-                        ));
-                    }
-                    MANAGING.store(false, Relaxed);
-                });
-                return;
-            }
-        }
-        ServiceChange::Remove => {
-            if let Err(error) = spawn_removal() {
-                show_error(&error.to_string());
-            }
-        }
-    }
-    MANAGING.store(false, Relaxed);
-}
-
-fn spawn_removal() -> io::Result<()> {
-    Command::new(std::env::current_exe()?)
-        .arg("--unregister-service")
-        .current_dir(known_folder(&FOLDERID_System)?)
-        .creation_flags(CREATE_NO_WINDOW)
-        .spawn()?;
-    Ok(())
+pub(crate) fn automatic() -> bool {
+    manager(SC_MANAGER_CONNECT)
+        .and_then(|m| open_service(&m, SERVICE_QUERY_CONFIG))
+        .and_then(|s| installed_config(&s))
+        .is_ok_and(|(_, mode)| mode == SERVICE_AUTO_START)
 }
 
 pub(super) fn unregister_command() -> Result<(), String> {
@@ -208,38 +111,16 @@ pub(super) fn unregister_command() -> Result<(), String> {
 
 use super::{english, localized};
 mod administration;
+mod upgrade;
 pub(crate) use administration::configure;
 
-fn register(
-    profile: Option<&Path>,
-    dll: &Path,
-    configurator: Option<&Path>,
-    protected: bool,
-    checked_dll: Option<&[u8]>,
-) -> io::Result<()> {
+fn register(dll: &Path, checked_dll: &[u8]) -> io::Result<()> {
     let agent = std::env::current_exe()?;
     let service_binary = agent.with_file_name(SERVICE_EXE);
-    let configurator = configurator.ok_or_else(|| {
-        io::Error::other(localized(
-            "Falta la ruta del configurador.",
-            "The configurator path is missing.",
-        ))
-    })?;
+    let configurator = agent.with_file_name("DesktopController.exe");
     let owner = SessionUser::current_sid()?;
-    let profile_bytes = match profile {
-        Some(path) => crate::profile::read_profile(fs::File::open(path)?).map_err(|error| {
-            if error.kind() == io::ErrorKind::FileTooLarge {
-                io::Error::other(localized(
-                    "El perfil supera los 256 KiB.",
-                    "The profile exceeds 256 KiB.",
-                ))
-            } else {
-                error
-            }
-        })?,
-        None => include_bytes!("../../../agent/Base.json").to_vec(),
-    };
-    let source = std::str::from_utf8(&profile_bytes).map_err(io::Error::other)?;
+    let profile_bytes = include_bytes!("../../../agent/Base.json");
+    let source = std::str::from_utf8(profile_bytes).map_err(io::Error::other)?;
     crate::profile::Profile::parse(source).map_err(io::Error::other)?;
     let configurator = std::path::absolute(configurator)?;
     for path in [&service_binary, &configurator, dll] {
@@ -272,43 +153,41 @@ fn register(
         Err(error) => return Err(error),
     }
     let nonce = nonce()?;
-    // Uninstall can schedule deleting an in-use executable at reboot. Never reuse that path.
-    let directory = known_folder(&FOLDERID_ProgramFiles)?.join(format!("{INSTALL_PREFIX}-{nonce}"));
+    let installed = installed_editor()?;
+    let shared = agent == installed.with_file_name(AGENT_EXE);
+    let root = if shared {
+        installed.parent().unwrap().to_owned()
+    } else {
+        known_folder(&FOLDERID_ProgramFiles)?.join(format!("{INSTALL_PREFIX}-{nonce}"))
+    };
+    if shared && fs::symlink_metadata(&root)?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    let directory = data_dir(&root);
     create_protected_directory(&directory, None)?;
     let result = (|| {
-        fs::copy(agent, directory.join(AGENT_EXE))?;
-        if Path::new(configurator)
-            .file_name()
-            .is_some_and(|f| f.eq_ignore_ascii_case("Abrir.ps1"))
-        {
-            install_editor(
-                &directory,
-                Path::new(configurator).parent().unwrap(),
-                &owner,
-            )?;
+        if !shared {
+            fs::copy(&agent, root.join(AGENT_EXE))?;
+            fs::copy(service_binary, root.join(SERVICE_EXE))?;
+            install_editor(&directory, agent.parent().unwrap(), &owner)?;
         }
-        fs::copy(service_binary, directory.join(SERVICE_EXE))?;
-        if let Some(bytes) = checked_dll {
-            fs::write(directory.join("SDL3.dll"), bytes)?;
-            administration::check_copy(&directory, &directory.join("SDL3.dll"))?;
-        } else {
-            fs::copy(dll, directory.join("SDL3.dll"))?;
+        if !shared || dll != bundled(&root) {
+            fs::write(directory.join("SDL3.dll"), checked_dll)?;
         }
+        administration::check_copy(&root, &sdl_path(&root))?;
         fs::write(directory.join("Profile.json"), profile_bytes)?;
         fs::write(directory.join("ConfiguratorPath.txt"), configurator)?;
-        if protected {
-            fs::write(directory.join("ProtectedDesktops"), [])?;
-        }
-        let binary = directory.join(SERVICE_EXE);
+        let binary = root.join(SERVICE_EXE);
         let command = service_command(&binary, &nonce, &owner);
         let service = unsafe {
             CreateServiceW(
                 manager.0,
                 NAME,
                 NAME,
-                SERVICE_QUERY_STATUS,
+                SERVICE_QUERY_STATUS | DELETE | 0x40000, // WRITE_DAC
                 SERVICE_WIN32_OWN_PROCESS,
-                SERVICE_AUTO_START,
+                SERVICE_DEMAND_START,
                 SERVICE_ERROR_NORMAL,
                 command.as_ptr(),
                 null(),
@@ -321,7 +200,13 @@ fn register(
         if service.is_null() {
             return Err(io::Error::last_os_error());
         }
-        drop(ScHandle(service));
+        let service = ScHandle(service);
+        if let Err(error) = allow_owner_start(&service, &owner) {
+            unsafe {
+                DeleteService(service.0);
+            }
+            return Err(error);
+        }
         Ok(())
     })();
     if result.is_err() {
@@ -330,13 +215,62 @@ fn register(
     result
 }
 
+// The registered account can query and start the service without elevating WPF.
+fn allow_owner_start(service: &ScHandle, owner: &str) -> io::Result<()> {
+    let acl = wide(format!(
+        "D:(A;;0xF01FF;;;SY)(A;;0xF01FF;;;BA)(A;;CCLCRP;;;{owner})"
+    ));
+    let mut descriptor = null_mut();
+    check(unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            acl.as_ptr(),
+            1,
+            &mut descriptor,
+            null_mut(),
+        )
+    })?;
+    let result = check(unsafe {
+        SetServiceObjectSecurity(
+            service.0,
+            windows_sys::Win32::Security::DACL_SECURITY_INFORMATION,
+            descriptor,
+        )
+    });
+    unsafe {
+        LocalFree(descriptor);
+    }
+    result
+}
+
+pub(crate) fn start_installed() -> Result<(), String> {
+    let run = || -> io::Result<()> {
+        let service = open_service(
+            &manager(SC_MANAGER_CONNECT)?,
+            SERVICE_QUERY_CONFIG | SERVICE_QUERY_STATUS | SERVICE_START,
+        )?;
+        let (command, mode) = installed_config(&service)?;
+        let root = owned_installation(&command, &known_folder(&FOLDERID_ProgramFiles)?)
+            .ok_or(io::ErrorKind::PermissionDenied)?;
+        let owner = SessionUser::current_sid()?;
+        if command.split_ascii_whitespace().last() != Some(owner.as_str())
+            || !command.contains("\" --launch-agent ")
+            || !matches!(mode, SERVICE_AUTO_START | SERVICE_DEMAND_START)
+            || !root.join(SERVICE_EXE).is_file()
+        {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        administration::start(&service)
+    };
+    run().map_err(|error| error.to_string())
+}
+
 fn unregister() -> io::Result<()> {
     let manager = manager(SC_MANAGER_CONNECT)?;
     let service = open_service(
         &manager,
         DELETE | SERVICE_STOP | SERVICE_QUERY_STATUS | SERVICE_QUERY_CONFIG,
     )?;
-    let command = installed_command(&service)?;
+    let (command, _) = installed_config(&service)?;
     let directory = owned_installation(&command, &known_folder(&FOLDERID_ProgramFiles)?)
         .ok_or_else(|| {
             io::Error::other(localized(
@@ -367,10 +301,10 @@ fn unregister() -> io::Result<()> {
     }
     check(unsafe { DeleteService(service.0) })?;
     drop(service);
-    clean_installation(&directory)
+    clean_installation(&data_dir(&directory))
 }
 
-fn installed_command(service: &ScHandle) -> io::Result<String> {
+fn installed_config(service: &ScHandle) -> io::Result<(String, u32)> {
     let mut needed = 0;
     unsafe { QueryServiceConfigW(service.0, null_mut(), 0, &mut needed) };
     if (needed as usize) < size_of::<QUERY_SERVICE_CONFIGW>() {
@@ -380,7 +314,10 @@ fn installed_command(service: &ScHandle) -> io::Result<String> {
     let config = buffer.as_mut_ptr().cast::<QUERY_SERVICE_CONFIGW>();
     check(unsafe { QueryServiceConfigW(service.0, config, needed, &mut needed) })?;
     let command = unsafe { (*config).lpBinaryPathName };
-    Ok(unsafe { from_wide(command) }.to_string_lossy().into_owned())
+    Ok((
+        unsafe { from_wide(command) }.to_string_lossy().into_owned(),
+        unsafe { (*config).dwStartType },
+    ))
 }
 
 fn owned_installation(command: &str, program_files: &Path) -> Option<PathBuf> {
@@ -413,7 +350,8 @@ fn owned_installation(command: &str, program_files: &Path) -> Option<PathBuf> {
         }
         _ => return None,
     };
-    (name.eq_ignore_ascii_case(INSTALL_PREFIX)
+    ((name == APP_DIR && matches!(fields.as_slice(), ["--launch-agent", _, _]))
+        || name.eq_ignore_ascii_case(INSTALL_PREFIX)
         || name.eq_ignore_ascii_case(&format!("{INSTALL_PREFIX}-{launch_nonce}")))
     .then(|| directory.to_owned())
 }
@@ -497,6 +435,33 @@ fn known_folder(id: &GUID) -> io::Result<PathBuf> {
     let directory = PathBuf::from(unsafe { from_wide(path) });
     unsafe { CoTaskMemFree(path.cast()) };
     Ok(directory)
+}
+
+pub(super) fn installed_editor() -> io::Result<PathBuf> {
+    Ok(known_folder(&FOLDERID_ProgramFiles)?
+        .join(APP_DIR)
+        .join("DesktopController.exe"))
+}
+
+pub(super) fn data_dir(root: &Path) -> PathBuf {
+    if root.file_name() == Some(OsStr::new(APP_DIR)) {
+        root.join("Data")
+    } else {
+        root.to_owned()
+    }
+}
+
+fn bundled(root: &Path) -> PathBuf {
+    root.join("SDL").join("SDL3.dll")
+}
+
+pub(super) fn sdl_path(root: &Path) -> PathBuf {
+    let custom = data_dir(root).join("SDL3.dll");
+    if custom.is_file() {
+        custom
+    } else {
+        bundled(root)
+    }
 }
 
 const EDITOR_FILES: &[&str] = &[
@@ -617,6 +582,33 @@ mod tests {
             directory_acl(Some("S-1-5-21-1-200")),
             format!("{service}(A;OICI;FRFX;;;S-1-5-21-1-200)")
         );
+    }
+
+    #[test]
+    fn shared_install_keeps_data_and_sdl_separate_from_binaries() {
+        let parent = Path::new(r"C:\Program Files");
+        let root = parent.join(APP_DIR);
+        let nonce = "0703ed32e71b4e1086ee8cfa5e326781";
+        let command = format!(
+            "\"{}\" --launch-agent {nonce} S-1-5-21-1",
+            root.join(SERVICE_EXE).display()
+        );
+        assert_eq!(owned_installation(&command, parent), Some(root.clone()));
+        assert_eq!(data_dir(&root), root.join("Data"));
+        assert!(owned_installation(&command.replace(APP_DIR, "Other"), parent).is_none());
+        let temp = std::env::temp_dir().join(super::nonce().unwrap());
+        let app = temp.join(APP_DIR);
+        let data = data_dir(&app);
+        fs::create_dir_all(&data).unwrap();
+        let agent = app.join(AGENT_EXE);
+        fs::write(&agent, []).unwrap();
+        assert_eq!(sdl_path(&app), app.join("SDL").join("SDL3.dll"));
+        fs::write(data.join("SDL3.dll"), []).unwrap();
+        assert_eq!(sdl_path(&app), data.join("SDL3.dll"));
+        clean_installation(&data).unwrap();
+        assert!(agent.is_file());
+        assert_eq!(sdl_path(&app), bundled(&app));
+        fs::remove_dir_all(temp).unwrap();
     }
 
     #[test]

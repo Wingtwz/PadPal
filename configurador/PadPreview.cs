@@ -93,14 +93,15 @@ internal sealed class PadPreview : Canvas
         var rows = new Dictionary<PadControl, int>();
         foreach (var side in visible.Where(c => ActionFor(c) != null).GroupBy(c => c.X <= 400))
         {
-            var ordered = side.OrderBy(c => c.Y).ToArray();
+            var ordered = side.OrderBy(c => Route(c)[^1].Y).ToArray();
+            int spacing = ordered.Length > 11 ? 36 : 39;
             int previous = -15;
             for (int i = 0; i < ordered.Length; i++)
             {
                 var c = ordered[i];
-                int preferred = c.Y + (c.Id is "L3" or "R3" ? 67 : 0);
-                int last = 426 - (ordered.Length - i - 1) * 39;
-                previous = Math.Min(last, Math.Max(preferred, previous + 39));
+                int preferred = (int)Route(c)[^1].Y;
+                int last = 426 - (ordered.Length - i - 1) * spacing;
+                previous = Math.Min(last, Math.Max(preferred, previous + spacing));
                 rows.Add(c, previous);
             }
         }
@@ -209,10 +210,29 @@ internal sealed class PadPreview : Canvas
         Update();
     }
 
+    // Exit the button cluster before fanning out to the dynamic label rows.
+    private static Point[] Route(PadControl c) => c.Id switch
+    {
+        "L5" => [new(314, 70), new(314, 81), new(301, 94), new(185, 94)],
+        "R5" => [new(486, 70), new(486, 81), new(499, 94), new(632, 94)],
+        "Guide" => [new(385, 123), new(348, 108), new(185, 108)],
+        "Back" => [new(342, 180), new(284, 122), new(185, 122)],
+        "Start" => [new(458, 180), new(528, 110), new(632, 110)],
+        "Y" => [new(575, 136), new(596, 126), new(632, 126)],
+        "X" => [new(532, 182), new(564, 182), new(591, 155), new(632, 155)],
+        "L3" => [new(228, 199), new(184, 225)],
+        "Captura" => [new(383, 217), new(326, 239), new(261, 257), new(184, 257)],
+        "Up" => [new(317, 264), new(184, 277)],
+        "Left" => [new(286, 295), new(184, 300)],
+        "Down" => [new(317, 326), new(184, 333)],
+        "Right" => [new(368, 306), new(368, 336), new(346, 358), new(184, 358)],
+        "R3" => [new(489, 303), new(578, 358)],
+        _ => [new(c.X + (c.X <= 400 ? -1 : 1) * (c.Radius - 3), c.Y)]
+    };
+
     private Canvas AddCallout(PadControl c, string value, Button target, int row)
     {
         bool left = c.X <= 400;
-        double start = c.X + (left ? -1 : 1) * (c.Radius - 3);
         double end = left ? 123 : 677;
         var callout = new Canvas
         {
@@ -240,11 +260,13 @@ internal sealed class PadPreview : Canvas
         };
         SetLeft(hitArea, left ? 0 : end + 7);
         SetTop(hitArea, row - 18);
-        var points = new PointCollection { new(start, c.Y), new((start + end) / 2, row), new(end, row) };
+        var points = new PointCollection(Route(c));
+        points.Add(new(left ? 136 : 664, row));
+        points.Add(new(end, row));
         var line = new Polyline { Points = points, StrokeThickness = 1.8, Opacity = .8 };
         var dot = new Ellipse { Width = 7.4, Height = 7.4 };
-        SetLeft(dot, start - 3.7);
-        SetTop(dot, c.Y - 3.7);
+        SetLeft(dot, points[0].X - 3.7);
+        SetTop(dot, points[0].Y - 3.7);
         line.SetBinding(Shape.StrokeProperty, new System.Windows.Data.Binding("Foreground") { Source = label });
         dot.SetBinding(Shape.FillProperty, new System.Windows.Data.Binding("Foreground") { Source = label });
         callout.Children.Add(new Polyline { Points = points, StrokeThickness = 12, Stroke = Brushes.Transparent });

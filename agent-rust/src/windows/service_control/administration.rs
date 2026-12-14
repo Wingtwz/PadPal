@@ -68,10 +68,6 @@ fn selected(path: &Path, expected: &OsStr) -> io::Result<Vec<u8>> {
 
 fn approve(path: &Path, sha: &OsStr, operation: &str) -> io::Result<()> {
     let details = match operation {
-        "install-protected" => localized(
-            "Instalar el servicio con acceso a UAC, bloqueo e inicio de sesión.",
-            "Install the service with access to UAC, the lock screen and sign-in.",
-        ),
         "install" => localized(
             "Instalar el servicio sin acceso a escritorios protegidos.",
             "Install the service without access to protected desktops.",
@@ -115,14 +111,17 @@ fn wait(service: &ScHandle, target: u32) -> io::Result<()> {
     Ok(())
 }
 
-fn start(service: &ScHandle) -> io::Result<()> {
+pub(super) fn start(service: &ScHandle) -> io::Result<()> {
+    if status(service)?.dwCurrentState == SERVICE_STOP_PENDING {
+        wait(service, SERVICE_STOPPED)?;
+    }
     if status(service)?.dwCurrentState == SERVICE_STOPPED {
         check(unsafe { StartServiceW(service.0, 0, null()) })?;
     }
     wait(service, SERVICE_RUNNING)
 }
 
-fn stop(service: &ScHandle) -> io::Result<()> {
+pub(super) fn stop(service: &ScHandle) -> io::Result<()> {
     if status(service)?.dwCurrentState != SERVICE_STOPPED {
         let mut state = SERVICE_STATUS::default();
         check(unsafe { ControlService(service.0, SERVICE_CONTROL_STOP, &mut state) })?;
@@ -160,28 +159,41 @@ pub(super) fn check_copy(root: &Path, file: &Path) -> io::Result<()> {
 
 fn apply(args: &[OsString]) -> io::Result<()> {
     let op = args.first().and_then(|v| v.to_str()).unwrap_or("");
+    if args.len() == 1 && op.starts_with("upgrade-") {
+        return upgrade::run(op);
+    }
+    let installed = installed_editor()?;
+    let package = installed.parent().unwrap();
+    let default_dll = bundled(package);
+    let manifest: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../configurador/SDL3.json"))?;
+    let hash = manifest["dllSha256"]
+        .as_str()
+        .ok_or(io::ErrorKind::InvalidData)?;
+    if op == "setup" && args.len() == 1 {
+        if std::env::current_exe()? != package.join(AGENT_EXE) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let bytes = selected(&default_dll, OsStr::new(hash))?;
+        return register(&default_dll, &bytes);
+    }
     let selection = match (op, args) {
-        ("install" | "install-protected" | "sdl", [_, file, sha]) => {
+        ("install" | "sdl", [_, file, sha]) => {
             let path = Path::new(file);
             let bytes = selected(path, sha)?;
-            approve(path, sha, op)?;
+            if path != default_dll {
+                approve(path, sha, op)?;
+            } else if Some(hash) != sha.to_str() {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            if op == "install" {
+                register(path, &bytes)?;
+            }
             Some((path, bytes))
         }
-        ("auto" | "manual" | "protected-on" | "protected-off" | "start" | "restart", [_]) => None,
+        ("auto" | "manual" | "start" | "restart", [_]) => None,
         _ => return Err(io::ErrorKind::InvalidInput.into()),
     };
-    if let Some((dll, bytes)) = &selection {
-        if op != "sdl" {
-            let launcher = std::env::current_exe()?.with_file_name("Abrir.ps1");
-            register(
-                None,
-                dll,
-                Some(&launcher),
-                op == "install-protected",
-                Some(bytes),
-            )?;
-        }
-    }
     let manager = manager(SC_MANAGER_CONNECT)?;
     let service = open_service(
         &manager,
@@ -191,7 +203,7 @@ fn apply(args: &[OsString]) -> io::Result<()> {
             | SERVICE_START
             | SERVICE_STOP,
     )?;
-    let command = installed_command(&service)?;
+    let (command, old_mode) = installed_config(&service)?;
     let root =
         owned_installation(&command, &known_folder(&FOLDERID_ProgramFiles)?).ok_or_else(|| {
             io::Error::other(localized(
@@ -206,70 +218,81 @@ fn apply(args: &[OsString]) -> io::Result<()> {
     {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
-    match op {
-        "auto" | "manual" => {
-            return check(unsafe {
-                ChangeServiceConfigW(
-                    service.0,
-                    SERVICE_NO_CHANGE,
-                    if op == "auto" {
-                        SERVICE_AUTO_START
-                    } else {
-                        SERVICE_DEMAND_START
-                    },
-                    SERVICE_NO_CHANGE,
-                    null(),
-                    null(),
-                    null_mut(),
-                    null(),
-                    null(),
-                    null(),
-                    null(),
-                )
-            })
-        }
-        "start" | "install" | "install-protected" => return start(&service),
-        _ => {}
+    if matches!(op, "start" | "install") {
+        return start(&service);
     }
-    let flag = root.join("ProtectedDesktops");
-    let was_protected = flag.is_file();
+    let data = data_dir(&root);
+    if fs::symlink_metadata(&data)?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
     let running = status(&service)?.dwCurrentState == SERVICE_RUNNING;
-    let dll = root.join("SDL3.dll");
-    let pending = root.join("SDL3.pending");
-    let backup = root.join("SDL3.previous");
-    if let Some((_, bytes)) = selection {
-        // Check the protected copy before interrupting the resident.
-        fs::write(&pending, bytes)?;
-        if let Err(e) = check_copy(&root, &pending) {
-            let _ = fs::remove_file(&pending);
-            return Err(e);
+    let dll = data.join("SDL3.dll");
+    let pending = data.join("SDL3.pending");
+    let backup = data.join("SDL3.previous");
+    let had_custom = dll.is_file();
+    let mut restore_default = false;
+    if let Some((path, bytes)) = selection {
+        restore_default = root == package && path == default_dll;
+        if restore_default {
+            check_copy(&root, &default_dll)?;
+        } else {
+            fs::write(&pending, bytes)?;
+            if let Err(e) = check_copy(&root, &pending) {
+                let _ = fs::remove_file(&pending);
+                return Err(e);
+            }
         }
-        fs::copy(&dll, &backup)?;
+        if had_custom {
+            fs::copy(&dll, &backup)?;
+        }
     }
+    let set_mode = |mode| {
+        check(unsafe {
+            ChangeServiceConfigW(
+                service.0,
+                SERVICE_NO_CHANGE,
+                mode,
+                SERVICE_NO_CHANGE,
+                null(),
+                null(),
+                null_mut(),
+                null(),
+                null(),
+                null(),
+                null(),
+            )
+        })
+    };
     stop(&service)?;
     let result = (|| {
         match op {
-            "protected-on" => fs::write(&flag, [])?,
-            "protected-off" if was_protected => fs::remove_file(&flag)?,
-            "sdl" => fs::rename(&pending, &dll)?,
+            "auto" => set_mode(SERVICE_AUTO_START)?,
+            "manual" => set_mode(SERVICE_DEMAND_START)?,
+            "sdl" if !restore_default => fs::rename(&pending, &dll)?,
+            "sdl" if had_custom => fs::remove_file(&dll)?,
             _ => {}
         }
         start(&service)
     })();
     if let Err(e) = result {
         stop(&service)?;
-        if op == "sdl" {
-            fs::rename(backup, dll)?;
+        if matches!(op, "auto" | "manual") {
+            set_mode(old_mode)?;
         }
-        if was_protected {
-            fs::write(flag, [])?;
-        } else if flag.exists() {
-            fs::remove_file(flag)?;
+        if op == "sdl" {
+            if had_custom {
+                fs::rename(backup, dll)?;
+            } else if dll.exists() {
+                fs::remove_file(dll)?;
+            }
         }
         if running {
             start(&service)?;
         }
         return Err(e);
+    }
+    if op == "sdl" && had_custom {
+        fs::remove_file(backup)?;
     }
     Ok(())
 }

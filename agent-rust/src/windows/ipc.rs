@@ -12,7 +12,7 @@ use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc::{self, Receiver, SyncSender},
-        Arc,
+        Arc, Mutex,
     },
     thread,
     time::{Duration, Instant},
@@ -56,11 +56,16 @@ pub enum Query {
 
 type Pending = (Query, SyncSender<(Status, Value)>, Instant);
 pub(crate) struct Queries {
+    editor: Arc<Mutex<Editor>>,
     incoming: Receiver<Pending>,
     stop: Arc<AtomicBool>,
 }
 
 impl Queries {
+    pub fn open_editor(&self, session: u32, owner: &str) -> io::Result<()> {
+        self.editor.lock().unwrap().open(session, owner).map(|_| ())
+    }
+
     pub fn poll(&self, snapshot: impl FnOnce(Query) -> (Status, Value)) {
         if let Ok((query, reply, deadline)) = self.incoming.try_recv() {
             if Instant::now() < deadline {
@@ -130,7 +135,7 @@ impl Drop for Staged {
 }
 
 struct Server {
-    editor: Editor,
+    editor: Arc<Mutex<Editor>>,
     protected: bool,
     path: Option<PathBuf>,
     revision: u64,
@@ -191,10 +196,10 @@ fn start_listener(
     }
     let (requests, incoming) = mpsc::sync_channel(1);
     let stop = Arc::new(AtomicBool::new(false));
+    let editor = Arc::new(Mutex::new(editor));
     let mut server = Server {
-        editor,
-        protected: service_owner.is_some()
-            && path.is_some_and(|p| p.with_file_name("ProtectedDesktops").is_file()),
+        editor: editor.clone(),
+        protected: service_owner.is_some() && service_control::automatic(),
         path: path.map(Path::to_owned),
         revision: 0,
         session,
@@ -223,7 +228,11 @@ fn start_listener(
             }
         })
         .ok()?;
-    Some(Queries { incoming, stop })
+    Some(Queries {
+        incoming,
+        stop,
+        editor,
+    })
 }
 
 fn frame_size(prefix: [u8; 4]) -> io::Result<usize> {
@@ -424,16 +433,18 @@ impl Server {
             self.read_exact(pipe, &mut data)?;
             self.authorize(pipe, owner)?;
             let request: Value = serde_json::from_slice(&data)?;
-            let can_apply = self.path.is_some() && self.editor.owns(pipe);
+            let can_apply = self.path.is_some() && self.editor.lock().unwrap().owns(pipe);
             let mut result = json!({"version":VERSION,"id":request["id"].as_u64(),"instance":self.instance,
-                "editor":true,"revision":self.revision,"apply":can_apply,"managedEditor":self.editor.available(),"protectedDesktops":self.protected,"pid":process::id(),"agent":env!("CARGO_PKG_VERSION"),"sdl":self.sdl,
+                "editor":true,"revision":self.revision,"apply":can_apply,"managedEditor":self.editor.lock().unwrap().available(),"protectedDesktops":self.protected,"pid":process::id(),"agent":env!("CARGO_PKG_VERSION"),"sdl":self.sdl,
                 "mode":if self.service_owner.is_some(){"service"}else{"manual"},"result":"OK"});
             match operation(&request) {
                 Err(code) => result["result"] = json!(code),
-                Ok((_, "OpenEditor")) => match self.editor.open(self.session, owner) {
-                    Ok(pid) => result["data"] = json!(pid),
-                    Err(_) => result["result"] = json!("ERR_EDITOR"),
-                },
+                Ok((_, "OpenEditor")) => {
+                    match self.editor.lock().unwrap().open(self.session, owner) {
+                        Ok(pid) => result["data"] = json!(pid),
+                        Err(_) => result["result"] = json!("ERR_EDITOR"),
+                    }
+                }
                 Ok((_, "GetProfile")) => {
                     if self.profile.len() > MAX_PROFILE {
                         result["result"] = json!("ERR_PROFILE_SIZE")
@@ -492,7 +503,7 @@ impl Server {
                         }
                         let applying = if let Query::Apply(candidate, _) = &query {
                             self.authorize(pipe, owner)?;
-                            if !self.editor.owns(pipe) {
+                            if !self.editor.lock().unwrap().owns(pipe) {
                                 return Err(io::ErrorKind::PermissionDenied.into());
                             }
                             Some(candidate.source.clone())
@@ -604,12 +615,13 @@ mod tests {
         let (requests, incoming) = mpsc::sync_channel(1);
         let stop = Arc::new(AtomicBool::new(false));
         let queries = Queries {
+            editor: Arc::default(),
             incoming,
             stop: stop.clone(),
         };
         let profile = json!({"version":1,"name":"ñ".repeat(70000)}).to_string();
         let mut server = Server {
-            editor: Editor::default(),
+            editor: Arc::default(),
             protected: false,
             path: Some(std::env::temp_dir().join(format!("{instance}.json"))),
             revision: 0,

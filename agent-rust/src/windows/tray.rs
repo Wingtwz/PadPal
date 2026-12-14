@@ -1,4 +1,3 @@
-use super::service_control::{self, ServiceChange};
 mod icon;
 use std::{
     mem::size_of,
@@ -46,13 +45,10 @@ const TRAY_MESSAGE: u32 = WM_APP + 1;
 const TOGGLE_DESKTOP: i32 = 1;
 const EXIT: i32 = 2;
 const OPEN_CONFIGURATOR: i32 = 3;
-const REGISTER_SERVICE: i32 = 4;
-const REMOVE_SERVICE: i32 = 5;
 static DESKTOP_ON: AtomicBool = AtomicBool::new(false);
 static SESSION_UNLOCKED: AtomicBool = AtomicBool::new(false);
 static EXIT_REQUESTED: AtomicBool = AtomicBool::new(false);
 static OPEN_REQUESTED: AtomicBool = AtomicBool::new(false);
-static SERVICE_REQUESTED: AtomicU32 = AtomicU32::new(0);
 static HAS_CONFIGURATOR: AtomicBool = AtomicBool::new(false);
 static ICON_REGISTERED: AtomicBool = AtomicBool::new(false);
 static ICON_DIRTY: AtomicBool = AtomicBool::new(false);
@@ -170,14 +166,6 @@ impl Tray {
         OPEN_REQUESTED.swap(false, Relaxed)
     }
 
-    pub fn take_service_request(&self) -> Option<ServiceChange> {
-        match SERVICE_REQUESTED.swap(0, Relaxed) {
-            1 => Some(ServiceChange::Register),
-            2 => Some(ServiceChange::Remove),
-            _ => None,
-        }
-    }
-
     pub fn can_move(&mut self, now: Instant) -> bool {
         // A window created before sign-in may miss the initial unlock notification.
         if now >= self.next_session_check {
@@ -269,12 +257,6 @@ unsafe extern "system" fn window_proc(
                 OPEN_CONFIGURATOR if HAS_CONFIGURATOR.load(Relaxed) => {
                     OPEN_REQUESTED.store(true, Relaxed)
                 }
-                REGISTER_SERVICE => {
-                    SERVICE_REQUESTED.store(1, Relaxed);
-                }
-                REMOVE_SERVICE => {
-                    SERVICE_REQUESTED.store(2, Relaxed);
-                }
                 _ => {}
             }
             0
@@ -326,30 +308,6 @@ fn show_menu(window: HWND) {
             );
         }
         AppendMenuW(menu, MF_STRING, TOGGLE_DESKTOP as usize, cursor);
-        AppendMenuW(menu, MF_SEPARATOR, 0, null());
-        if service_control::state().is_some() {
-            AppendMenuW(
-                menu,
-                MF_STRING,
-                REMOVE_SERVICE as usize,
-                if english {
-                    w!("Unregister service")
-                } else {
-                    w!("Quitar servicio")
-                },
-            );
-        } else {
-            AppendMenuW(
-                menu,
-                MF_STRING,
-                REGISTER_SERVICE as usize,
-                if english {
-                    w!("Register service")
-                } else {
-                    w!("Registrar servicio")
-                },
-            );
-        }
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
         AppendMenuW(
             menu,

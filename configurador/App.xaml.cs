@@ -1,14 +1,31 @@
+using System.Diagnostics;
+using System.IO;
+
 namespace DesktopController;
 
 public partial class App : System.Windows.Application
 {
+    [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, ExactSpelling = true)]
+    private static extern int SetCurrentProcessExplicitAppUserModelID(string appId);
+
     protected override async void OnStartup(System.Windows.StartupEventArgs e)
     {
+        // Keep the running window independent of the static Start menu shortcut icon.
+        SetCurrentProcessExplicitAppUserModelID("DesktopController.Configurator");
         base.OnStartup(e);
         if (e.Args is not ["--resident-editor"])
         {
             try
             {
+                if (DesktopController.MainWindow.StartupMode is 2 or 3 && File.Exists(SdlCheck.Helper))
+                {
+                    using var start = Process.Start(new ProcessStartInfo(SdlCheck.Helper, "--start-installed")
+                    {
+                        UseShellExecute = false, CreateNoWindow = true,
+                        WorkingDirectory = AppContext.BaseDirectory
+                    });
+                    if (start != null) await start.WaitForExitAsync();
+                }
                 bool started = await Task.Run(async () =>
                 {
                     using var client = new AgentClient();

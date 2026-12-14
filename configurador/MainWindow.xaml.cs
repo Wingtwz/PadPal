@@ -27,19 +27,22 @@ public partial class MainWindow : Window
     private ColumnDefinition side = new();
     private Viewbox? diagram;
     private double diagramLimit = 424;
-    private bool darkTaskbar;
+    private bool? darkTaskbar;
+
     private nint captionIcon;
 
-    private const uint SetIconMessage = 0x0080;
-
-    [DllImport("shell32.dll", EntryPoint = "ExtractIconExW", CharSet = CharSet.Unicode)]
-    private static extern uint ExtractSmallIcon(string file, int index, nint largeIcon, out nint smallIcon, uint count);
+    [DllImport("user32.dll")]
+    private static extern nint CreateIconFromResourceEx(byte[] data, uint length, bool icon,
+        uint version, int width, int height, uint flags);
 
     [DllImport("user32.dll", EntryPoint = "SendMessageW")]
     private static extern nint SendWindowMessage(nint window, uint message, nint wParam, nint lParam);
 
     [DllImport("user32.dll")]
     private static extern bool DestroyIcon(nint icon);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(nint window, uint attribute, ref int value, uint size);
 
     public MainWindow()
     {
@@ -59,12 +62,9 @@ public partial class MainWindow : Window
         ValidateButton.Click += (_, _) => ValidateDraft();
         Closed += (_, _) => lifetime.Cancel();
         UpdateWindowIcon();
-        SourceInitialized += (_, _) => SetCaptionIcon();
-        DpiChanged += (_, _) => Dispatcher.InvokeAsync(SetCaptionIcon);
-        Closed += (_, _) =>
-        {
-            if (captionIcon != 0) DestroyIcon(captionIcon);
-        };
+        SourceInitialized += (_, _) => UpdateWindowIcon();
+        DpiChanged += (_, _) => Dispatcher.InvokeAsync(UpdateWindowIcon);
+        Closed += (_, _) => { if (captionIcon != 0) DestroyIcon(captionIcon); };
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += OnPreferenceChanged;
         Closed += (_, _) => Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnPreferenceChanged;
         SizeChanged += ResizeLayout;
@@ -84,26 +84,52 @@ public partial class MainWindow : Window
         // The taskbar follows the Windows system theme, independently of the app palette.
         const string key = @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
         bool dark = Microsoft.Win32.Registry.GetValue(key, "SystemUsesLightTheme", 1) is 0;
-        if (dark == darkTaskbar) return;
-        string file = dark ? "DesktopController.Dark.ico" : "DesktopController.ico";
-        var uri = new Uri($"pack://application:,,,/DesktopController;component/Assets/{file}");
-        Icon = System.Windows.Media.Imaging.BitmapFrame.Create(uri);
-        darkTaskbar = dark;
-        SetCaptionIcon();
+        bool darkCaption = Microsoft.Win32.Registry.GetValue(key, "AppsUseLightTheme", 1) is 0;
+        if (dark != darkTaskbar)
+        {
+            string file = dark ? "DesktopController.Dark.ico" : "DesktopController.ico";
+            var uri = new Uri($"pack://application:,,,/DesktopController;component/Assets/{file}");
+            Icon = System.Windows.Media.Imaging.BitmapFrame.Create(uri);
+            darkTaskbar = dark;
+        }
+
+        var window = new WindowInteropHelper(this).Handle;
+        if (window == 0) return;
+        const uint immersiveDarkMode = 20;
+        int useDarkCaption = darkCaption && !SystemParameters.HighContrast ? 1 : 0;
+        DwmSetWindowAttribute(window, immersiveDarkMode, ref useDarkCaption, sizeof(int));
+
+        // Use the caption palette only for ICON_SMALL. ICON_BIG stays with the taskbar.
+        int size = (int)Math.Round(16 * VisualTreeHelper.GetDpi(this).DpiScaleX);
+        if (captionIcon != 0 && captionStyle == (useDarkCaption, size))
+        {
+            SendWindowMessage(window, 0x80, 0, captionIcon);
+            return;
+        }
+        string name = useDarkCaption == 1 ? "DesktopController.Dark.ico" : "DesktopController.ico";
+        var resource = Application.GetResourceStream(new Uri($"pack://application:,,,/DesktopController;component/Assets/{name}"));
+        using var reader = new System.IO.BinaryReader(resource.Stream);
+        reader.BaseStream.Position = 4;
+        int count = reader.ReadUInt16();
+        var frames = new List<(int Size, int Length, int Offset)>();
+        for (int i = 0; i < count; i++)
+        {
+            int width = reader.ReadByte();
+            reader.BaseStream.Position += 7;
+            frames.Add((width == 0 ? 256 : width, reader.ReadInt32(), reader.ReadInt32()));
+        }
+        var frame = frames.OrderBy(f => f.Size < size).ThenBy(f => Math.Abs(f.Size - size)).First();
+        reader.BaseStream.Position = frame.Offset;
+        byte[] bytes = reader.ReadBytes(frame.Length);
+        nint next = CreateIconFromResourceEx(bytes, (uint)bytes.Length, true, 0x30000, size, size, 0);
+        if (next == 0) return;
+        SendWindowMessage(window, 0x80, 0, next);
+        if (captionIcon != 0) DestroyIcon(captionIcon);
+        captionIcon = next;
+        captionStyle = (useDarkCaption, size);
     }
 
-    private void SetCaptionIcon()
-    {
-        // WPF's Icon sets both native icon slots. The taskbar uses the system
-        // theme, but this window keeps the standard light Windows caption.
-        // Set only ICON_SMALL to the original dark artwork.
-        nint window = new WindowInteropHelper(this).Handle;
-        if (window == 0) return;
-        if (captionIcon == 0 && Environment.ProcessPath is { } exe)
-            ExtractSmallIcon(exe, 0, 0, out captionIcon, 1);
-        if (captionIcon != 0)
-            SendWindowMessage(window, SetIconMessage, 0, captionIcon);
-    }
+    private (int Dark, int Size) captionStyle;
 
     private static SolidColorBrush ColorBrush(string hex) =>
         new((Color)ColorConverter.ConvertFromString("#" + hex));

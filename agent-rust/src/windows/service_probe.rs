@@ -317,18 +317,16 @@ fn serve(status: SERVICE_STATUS_HANDLE, mode: &Mode) -> io::Result<()> {
             ..
         }
     );
+    // Changing the startup mode restarts the service.
+    let automatic =
+        matches!(mode, Mode::Agent { .. }) && crate::windows::service_control::automatic();
     while !STOP.load(Relaxed) {
         let session = unsafe { WTSGetActiveConsoleSessionId() };
         if let Mode::Agent { owner, .. } = mode {
             if session != NO_SESSION && session != 0 && Instant::now() >= next_retry {
                 let launch = match console_logon(session, owner) {
                     Ok(Some(logon)) if !launched_logons.contains(&logon) => Some(Some(logon)),
-                    Ok(None)
-                        if !prelogin_attempted
-                            && executable.with_file_name("ProtectedDesktops").is_file() =>
-                    {
-                        Some(None)
-                    }
+                    Ok(None) if !prelogin_attempted && automatic => Some(None),
                     _ => None,
                 };
                 if let Some(logon) = launch {
@@ -348,6 +346,9 @@ fn serve(status: SERVICE_STATUS_HANDLE, mode: &Mode) -> io::Result<()> {
                         }
                         failed = Some(message);
                         next_retry = Instant::now() + Duration::from_secs(3);
+                    } else if !automatic {
+                        // End the manual run with its agent. The next app launch can start it again.
+                        break;
                     } else {
                         failed = None;
                     }

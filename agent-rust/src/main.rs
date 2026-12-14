@@ -6,7 +6,7 @@ mod windows;
 use profile::Profile;
 use std::{env, path::PathBuf, process::ExitCode, time::Duration};
 
-const USAGE: &str = "desktop-controller-agent [--profile PATH [--validate-only | --sdl PATH [--seconds N] [--configurator PATH --powershell PATH]]]\ndesktop-controller-agent --diagnose-foreground";
+const USAGE: &str = "desktop-controller-agent [--profile PATH [--validate-only | --sdl PATH [--seconds N] [--configurator PATH]]]\ndesktop-controller-agent --diagnose-foreground";
 
 fn main() -> ExitCode {
     match run() {
@@ -56,6 +56,7 @@ fn run() -> Result<(), String> {
         (2 | 4, Some("--manage-editor")) => {
             return windows::service_control::configure(env::args_os().skip(2).collect())
         }
+        (1, Some("--start-installed")) => return windows::service_control::start_installed(),
         (0, _) => return windows::run_saved(),
         (1, Some("--unregister-service")) => return windows::unregister_service(),
         (4, Some("--winlogon-emitter")) => {
@@ -96,7 +97,6 @@ fn run() -> Result<(), String> {
     let mut profile_path = None;
     let mut dll_path = None;
     let mut configurator = None;
-    let mut powershell = None;
     let mut limit = None;
     let mut validate = false;
     while let Some(argument) = arguments.next() {
@@ -105,7 +105,6 @@ fn run() -> Result<(), String> {
                 if profile_path.is_some()
                     || dll_path.is_some()
                     || configurator.is_some()
-                    || powershell.is_some()
                     || limit.is_some()
                     || validate
                     || arguments.next().is_some()
@@ -121,9 +120,6 @@ fn run() -> Result<(), String> {
             Some("--sdl") => dll_path = arguments.next().map(PathBuf::from),
             Some("--configurator") => {
                 configurator = Some(PathBuf::from(arguments.next().ok_or(USAGE)?));
-            }
-            Some("--powershell") => {
-                powershell = Some(PathBuf::from(arguments.next().ok_or(USAGE)?));
             }
             Some("--seconds") => {
                 let seconds = arguments
@@ -153,11 +149,6 @@ fn run() -> Result<(), String> {
         return Ok(());
     }
     let dll = dll_path.ok_or(USAGE)?;
-    let configurator = match (configurator, powershell) {
-        (Some(script), Some(shell)) => Some((script, shell)),
-        (None, None) => None,
-        _ => return Err("--configurator and --powershell must be used together.".into()),
-    };
     #[cfg(windows)]
     return windows::run(&dll, &path, &profile, limit, configurator, None);
     #[cfg(not(windows))]

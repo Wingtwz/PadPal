@@ -15,7 +15,7 @@ public partial class MainWindow
     private SdlCheck? candidate;
     private bool managing;
     private const string ServiceKey = @"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\DesktopController";
-    private static int? StartupMode
+    internal static int? StartupMode
     {
         get
         {
@@ -61,17 +61,14 @@ public partial class MainWindow
                 : T("Selecciona una SDL3.dll x64 de confianza. Tras comprobarla podrás instalar el servicio con el perfil predeterminado."), 14),
                 Label(T("El servicio puede iniciarse con Windows aunque Escritorio empiece desactivado."), 13, false, true));
         bool online = agent?.Mode == "service";
+        var description = T("Al iniciar con Windows podrás usar el mando en el bloqueo, el inicio de sesión y los avisos de UAC. Si lo desactivas, el servicio arrancará al abrir la aplicación y solo controlará el escritorio.");
         var auto = Setting(T("Iniciar con Windows"), mode == 2, mode is 2 or 3 ?
             enabled => Manage(enabled ? "auto" : "manual", enabled ?
-                T("El servicio se iniciará con Windows.") : T("El servicio seguirá funcionando hasta que apagues el equipo. El próximo inicio será manual.")) : null);
-        var secure = Setting(T("Control en escritorios protegidos"), online && agent!.ProtectedDesktops, online ?
-            enabled => Manage(enabled ? "protected-on" : "protected-off", enabled ?
                 T("Se habilitará el mando en UAC, bloqueo e inicio de sesión. El servicio se reiniciará.") :
                 T("Se deshabilitará el mando en UAC, bloqueo e inicio de sesión. El servicio se reiniciará.")) : null);
         var rows = new List<UIElement>
         {
-            Row(T("Iniciar con Windows"), auto, mode switch { 2 => T("Inicio automático"), 3 => T("Inicio manual"), 4 => T("Servicio deshabilitado en Windows"), _ => T("No se pudo consultar el inicio") }),
-            Row(T("Control en escritorios protegidos"), secure, online ? T("UAC, bloqueo e inicio de sesión") : T("Estado desconocido hasta conectar"))
+            Row(T("Iniciar con Windows"), auto, mode switch { 2 or 3 => description, 4 => T("Servicio deshabilitado en Windows"), _ => T("No se pudo consultar el inicio") })
         };
         if (!online) rows.Add(Row(T("Servicio de Windows"), CommandButton(T("Iniciar"), () => Manage("restart", T("Se iniciará o reiniciará el servicio.")), mode is 2 or 3)));
         return Card(T("Inicio y permisos"), rows.ToArray());
@@ -81,8 +78,8 @@ public partial class MainWindow
     {
         var rows = new List<UIElement>();
         rows.Add(Row(agent?.Sdl ?? T("Sin versión activa"), CommandButton(T("Seleccionar…"), SelectLibrary),
-            T("Biblioteca externa para Windows x64. Usa una fuente de confianza.")));
-        if (!installed && File.Exists(SdlCheck.Bundled) && candidate?.FileName != SdlCheck.Bundled)
+            T("Se usa la SDL incluida por defecto. Puedes elegir otra SDL3.dll x64 de confianza.")));
+        if (File.Exists(SdlCheck.Bundled) && (!installed || preferences.SdlPath != null || candidate != null) && candidate?.FileName != SdlCheck.Bundled)
             rows.Add(CommandButton(T("Usar SDL incluida"), () => InspectLibrary(SdlCheck.Bundled)));
         if ((candidate?.FileName ?? preferences.SdlPath) is string path)
         {
@@ -97,7 +94,7 @@ public partial class MainWindow
             rows.Add(Row(selected.Version + " · Compatible", CommandButton(installed ? T("Sustituir SDL") : T("Instalar servicio"),
                 () => Manage(installed ? "sdl" : "install", installed
                     ? T("El servicio usará una copia protegida de la biblioteca seleccionada y se reiniciará.")
-                    : T("Se instalará el servicio con inicio automático y el perfil base. Elige si quieres controlar también UAC, bloqueo e inicio de sesión."), selected)),
+                    : T("Se instalará el servicio en modo manual con el perfil base."), selected)),
                 T("Archivo comprobado · Aún sin aplicar")));
         }
         if (!string.IsNullOrEmpty(notice)) rows.Add(Label(T(notice), 14));
@@ -120,7 +117,6 @@ public partial class MainWindow
         try
         {
             candidate = await SdlCheck.Inspect(path, lifetime.Token);
-            if (path != SdlCheck.Bundled) SavePreferences(preferences with { SdlPath = path });
             notice = null;
         }
         catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException or Win32Exception or OperationCanceledException)
@@ -140,9 +136,8 @@ public partial class MainWindow
             return;
         }
         string action = Prompt(T("Administrar el servicio"), description + T("\n\nWindows solicitará permisos de administrador."),
-            operation == "install" ? ["Cancelar", "Solo escritorio", "Incluir protegidos"] : ["Cancelar", "Continuar"]);
+            ["Cancelar", "Continuar"]);
         if (action is "" or "Cancelar") return;
-        if (action == "Incluir protegidos") operation = "install-protected";
         managing = true;
         notice = "Actualizando el servicio…";
         Navigate(0);
@@ -163,8 +158,7 @@ public partial class MainWindow
             {
                 if (sdl != null)
                 {
-                    if (sdl.FileName == SdlCheck.Bundled && preferences.SdlPath != null)
-                        SavePreferences(preferences with { SdlPath = null });
+                    SavePreferences(preferences with { SdlPath = sdl.FileName == SdlCheck.Bundled ? null : sdl.FileName });
                     candidate = null;
                 }
                 notice = operation is "auto" or "manual" ? "Inicio actualizado." : "Servicio actualizado. Esperando al agente…";

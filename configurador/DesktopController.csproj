@@ -1,6 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
+    <!-- Cargo owns the release version for both binaries and the installer. -->
+    <Version>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/../agent-rust/Cargo.toml')), '(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value)</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <TargetFramework>net10.0-windows</TargetFramework>
     <PlatformTarget>x64</PlatformTarget>
     <UseWPF>true</UseWPF>
@@ -9,7 +12,6 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <Content Include="Abrir.ps1" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="../agent/Base.json" LogicalName="DesktopController.Base.json" />
     <EmbeddedResource Include="SDL3.json" LogicalName="DesktopController.SDL3.json" />
     <Resource Include="Assets/DesktopController.ico" />

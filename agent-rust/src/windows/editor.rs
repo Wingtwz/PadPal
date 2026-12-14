@@ -25,6 +25,18 @@ impl Editor {
         let path = profile
             .with_file_name("Editor")
             .join("DesktopController.exe");
+        let path = if path.is_file() {
+            path
+        } else {
+            let Ok(installed) = super::service_control::installed_editor() else {
+                return Self::default();
+            };
+            let recorded = std::fs::read_to_string(profile.with_file_name("ConfiguratorPath.txt"));
+            if recorded.as_deref().map(Path::new).ok() != Some(installed.as_path()) {
+                return Self::default();
+            }
+            installed
+        };
         Self {
             image: path.is_file().then_some(path),
             child: None,
@@ -45,13 +57,14 @@ impl Editor {
     }
 
     pub fn open(&mut self, session: u32, owner: &str) -> io::Result<u32> {
-        if let Some(pid) = self.live_pid() {
-            return Ok(pid);
-        }
         let image = self.image.as_deref().ok_or(io::ErrorKind::NotFound)?;
         let user = SessionUser::query(session)?;
         if user.sid()? != owner {
             return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        if let Some(pid) = self.live_pid() {
+            show_existing(pid);
+            return Ok(pid);
         }
         self.child = Some(user.start_editor(image)?);
         self.live_pid().ok_or(io::ErrorKind::BrokenPipe.into())
@@ -85,5 +98,52 @@ impl Editor {
             image: None,
             child: Some(unsafe { OwnedHandle::from_raw_handle(raw) }),
         })
+    }
+}
+
+fn show_existing(pid: u32) {
+    use windows_sys::Win32::{
+        Foundation::{HWND, LPARAM},
+        UI::WindowsAndMessaging::{
+            EnumWindows, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetForegroundWindow,
+            ShowWindowAsync, SW_RESTORE,
+        },
+    };
+    unsafe extern "system" fn visit(window: HWND, expected: LPARAM) -> i32 {
+        let mut actual = 0;
+        GetWindowThreadProcessId(window, &mut actual);
+        if actual != expected as u32 || IsWindowVisible(window) == 0 {
+            return 1;
+        }
+        if IsIconic(window) != 0 {
+            ShowWindowAsync(window, SW_RESTORE);
+        }
+        SetForegroundWindow(window);
+        0
+    }
+    unsafe {
+        EnumWindows(Some(visit), pid as LPARAM);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn portable_install_never_launches_the_recorded_user_writable_image() {
+        let root = std::env::temp_dir().join(format!("dc-editor-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let profile = root.join("Profile.json");
+        let portable = root.join("DesktopController.exe");
+        fs::write(&portable, []).unwrap();
+        fs::write(root.join("ConfiguratorPath.txt"), portable.to_str().unwrap()).unwrap();
+        assert!(!Editor::installed(&profile).available());
+        let protected = root.join("Editor").join("DesktopController.exe");
+        fs::create_dir(root.join("Editor")).unwrap();
+        fs::write(&protected, []).unwrap();
+        assert_eq!(Editor::installed(&profile).image, Some(protected));
+        fs::remove_dir_all(root).unwrap();
     }
 }

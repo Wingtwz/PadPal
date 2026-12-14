@@ -55,8 +55,9 @@ pub fn probe_winlogon_output(
 ) -> Result<(), String> {
     integrity::require_elevation()?;
     let exe = std::env::current_exe().map_err(|error| error.to_string())?;
-    let profile = Profile::load(&exe.with_file_name("Profile.json"))?;
-    let sdl = Sdl::load(&exe.with_file_name("SDL3.dll"))?;
+    let profile =
+        Profile::load(&service_control::data_dir(exe.parent().unwrap()).join("Profile.json"))?;
+    let sdl = Sdl::load(&service_control::sdl_path(exe.parent().unwrap()))?;
     let emitter = if variant == "broker" {
         None
     } else {
@@ -150,9 +151,8 @@ use sdl::{Gamepad, Sdl};
 use std::{
     collections::HashSet,
     mem::size_of,
-    os::windows::process::CommandExt,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Command,
     ptr::null,
     time::{Duration, Instant},
 };
@@ -167,8 +167,8 @@ use windows_sys::{
             Threading::{
                 CreateEventW, CreateMutexW, GetCurrentProcess, GetCurrentProcessId,
                 GetProcessTimes, OpenEventW, OpenProcess, QueryFullProcessImageNameW, ReleaseMutex,
-                WaitForSingleObject, CREATE_NO_WINDOW, PROCESS_NAME_WIN32,
-                PROCESS_QUERY_LIMITED_INFORMATION, SYNCHRONIZATION_SYNCHRONIZE,
+                WaitForSingleObject, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+                SYNCHRONIZATION_SYNCHRONIZE,
             },
         },
         UI::Input::KeyboardAndMouse::{
@@ -185,7 +185,7 @@ pub fn run(
     profile_path: &Path,
     profile: &Profile,
     limit: Option<Duration>,
-    configurator: Option<(PathBuf, PathBuf)>,
+    configurator: Option<PathBuf>,
     log: Option<&Path>,
 ) -> Result<(), String> {
     run_agent(dll, profile_path, profile, limit, configurator, log, None)
@@ -196,7 +196,7 @@ fn run_agent(
     profile_path: &Path,
     profile: &Profile,
     limit: Option<Duration>,
-    configurator: Option<(PathBuf, PathBuf)>,
+    configurator: Option<PathBuf>,
     log: Option<&Path>,
     service: Option<(KernelHandle, String)>,
 ) -> Result<(), String> {
@@ -238,8 +238,7 @@ fn run_agent(
     let mut keyboard = keyboard::Keyboard::default();
     let mut output = WindowsOutput::default();
     output.diagnostics = service_stop.is_some();
-    let protected =
-        service_stop.is_some() && profile_path.with_file_name("ProtectedDesktops").is_file();
+    let protected = service_stop.is_some() && service_control::automatic();
     let mut secure_requested = false;
     let mut started_in_winlogon = false;
     let mut seen_default = false;
@@ -256,7 +255,7 @@ fn run_agent(
     let mut editor_capture: Option<(u32, Instant)> = None;
     let queries = ipc::listen(
         Some(profile_path),
-        service_owner,
+        service_owner.clone(),
         &profile.source,
         &sdl.description,
     );
@@ -282,17 +281,9 @@ fn run_agent(
             break Ok(());
         }
         tray.refresh_icon(now);
-        if let Some(register) = tray.take_service_request() {
-            service_control::manage(
-                register,
-                profile_path,
-                dll,
-                configurator.as_ref().map(|(script, _)| script.as_path()),
-            );
-        }
         if tray.take_open_request() {
-            if let Some((script, shell)) = configurator.as_ref() {
-                let result = if service_stop.is_some() {
+            if let Some(image) = configurator.as_ref() {
+                let result = if let Some(owner) = service_owner.as_deref() {
                     let mut session = 0;
                     if unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &mut session) } == 0
                         || unsafe { WTSGetActiveConsoleSessionId() } != session
@@ -301,11 +292,13 @@ fn run_agent(
                             "The agent is outside the active console session.",
                         ))
                     } else {
-                        session_user::SessionUser::query(session)
-                            .and_then(|user| user.open_configurator(script, shell))
+                        queries
+                            .as_ref()
+                            .ok_or_else(|| std::io::Error::other("Editor unavailable"))
+                            .and_then(|q| q.open_editor(session, owner))
                     }
                 } else {
-                    open_configurator(script, shell, profile_path, dll)
+                    Command::new(image).spawn().map(|_| ())
                 };
                 if let Err(error) = result {
                     eprintln!("Notification area: {error}");
@@ -572,13 +565,13 @@ fn run_agent(
             }
             if desktop && !keyboard.is_open() {
                 if let Some(mapping) = &engine.profile.scroll {
-                    let ([x, y], active) = scroll.read(pad, mapping, elapsed);
+                    let ([x, y], active) = scroll.read_wheel(pad, mapping, elapsed);
                     moving |= active;
                     if x != 0 {
-                        output.motion(MOUSEEVENTF_HWHEEL, 0, 0, x * 120);
+                        output.motion(MOUSEEVENTF_HWHEEL, 0, 0, x);
                     }
                     if y != 0 {
-                        output.motion(MOUSEEVENTF_WHEEL, 0, 0, -y * 120);
+                        output.motion(MOUSEEVENTF_WHEEL, 0, 0, -y);
                     }
                 }
             } else {
@@ -727,18 +720,17 @@ pub fn run_from_service(nonce: &str, owner: String) -> Result<(), String> {
         return Err(std::io::Error::last_os_error().to_string());
     }
     let stop = KernelHandle(handle);
-    let script = std::fs::read_to_string(folder.join("ConfiguratorPath.txt"))
+    let data = service_control::data_dir(folder);
+    let image = std::fs::read_to_string(data.join("ConfiguratorPath.txt"))
         .map_err(|error| error.to_string())?;
-    let windows = std::env::var_os("SystemRoot").ok_or("SystemRoot is missing.")?;
-    let shell = PathBuf::from(windows).join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
-    let profile = folder.join("Profile.json");
+    let profile = data.join("Profile.json");
     let settings = Profile::load(&profile)?;
     run_agent(
-        &folder.join("SDL3.dll"),
+        &service_control::sdl_path(folder),
         &profile,
         &settings,
         None,
-        Some((PathBuf::from(script.trim()), shell)),
+        Some(PathBuf::from(image.trim())),
         None,
         Some((stop, owner)),
     )
@@ -754,46 +746,7 @@ pub fn run_saved() -> Result<(), String> {
             .map(|_| ())
             .map_err(|error| error.to_string());
     }
-    if integrity::require_elevation().is_err() {
-        return service_control::open_elevated(&exe).map_err(|error| error.to_string());
-    }
-    let folder = exe.parent().ok_or("Missing application directory.")?;
-    let script = folder.join("Configurador.ps1");
-    if !script.is_file() {
-        return Err("Missing DesktopController.exe or legacy Configurador.ps1.".into());
-    }
-    let windows = std::env::var_os("SystemRoot").ok_or("SystemRoot is missing.")?;
-    let shell = PathBuf::from(windows).join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
-    let data = std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA is missing.")?;
-    let data = PathBuf::from(data).join("DesktopController");
-    let profile = data.join("Profile.json");
-    let dll = match std::fs::read_to_string(data.join("SDL3-path.txt")) {
-        Ok(path) => Some(PathBuf::from(path.trim())),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-        Err(error) => return Err(error.to_string()),
-    };
-    if let Some(dll) = dll
-        .as_ref()
-        .filter(|dll| dll.is_file() && profile.is_file())
-    {
-        let settings = Profile::load(&profile)?;
-        return run(
-            dll,
-            &profile,
-            &settings,
-            None,
-            Some((script, shell)),
-            Some(&data.join("agente.log")),
-        );
-    }
-
-    Command::new(shell)
-        .args(["-NoProfile", "-STA", "-File"])
-        .arg(script)
-        .creation_flags(CREATE_NO_WINDOW)
-        .spawn()
-        .map_err(|error| error.to_string())?;
-    Ok(())
+    Err("Missing DesktopController.exe.".into())
 }
 
 fn agent_identity() -> Result<String, String> {
@@ -827,41 +780,6 @@ fn agent_identity() -> Result<String, String> {
     ))
 }
 
-fn open_configurator(
-    script: &Path,
-    shell: &Path,
-    profile: &Path,
-    dll: &Path,
-) -> std::io::Result<()> {
-    let script = std::path::absolute(script)?;
-    let profile = std::path::absolute(profile)?;
-    let dll = std::path::absolute(dll)?;
-    let error_log = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .map(|path| path.join("DesktopController"))
-        .and_then(|path| {
-            std::fs::create_dir_all(&path).ok()?;
-            std::fs::File::create(path.join("configurador-error.log")).ok()
-        });
-    let child = Command::new(shell)
-        .args(["-NoProfile", "-STA", "-File"])
-        .arg(script)
-        .arg("-Profile")
-        .arg(profile)
-        .arg("-SdlPath")
-        .arg(dll)
-        .creation_flags(CREATE_NO_WINDOW)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(error_log.map_or_else(Stdio::null, Stdio::from))
-        .spawn()?;
-    println!(
-        "Notification area: configurator launched (PID {}).",
-        child.id()
-    );
-    Ok(())
-}
-
 #[derive(Default)]
 struct Motion([f64; 2]);
 
@@ -874,6 +792,31 @@ impl Motion {
             stick.rate(pad.axis(stick.horizontal_axis)),
             stick.rate(pad.axis(stick.horizontal_axis + 1)),
         ];
+        self.advance(rates, elapsed)
+    }
+
+    fn read_wheel(&mut self, pad: &Gamepad<'_>, stick: &Cursor, elapsed: f64) -> ([i32; 2], bool) {
+        let axes = [
+            pad.axis(stick.horizontal_axis),
+            pad.axis(stick.horizontal_axis + 1),
+        ];
+        self.wheel_delta(axes, stick, elapsed)
+    }
+
+    fn wheel_delta(&mut self, axes: [i16; 2], stick: &Cursor, elapsed: f64) -> ([i32; 2], bool) {
+        // Profile speeds are in notches/s. Quantize only after converting to
+        // Windows high-resolution wheel units, preserving sub-unit motion.
+        const UNITS_PER_NOTCH: f64 = 120.0;
+        let rates = axes.map(|value| stick.rate(value) * UNITS_PER_NOTCH);
+        for (residual, rate) in self.0.iter_mut().zip(rates) {
+            if rate == 0.0 || rate.signum() != residual.signum() {
+                *residual = 0.0;
+            }
+        }
+        self.advance(rates, elapsed)
+    }
+
+    fn advance(&mut self, rates: [f64; 2], elapsed: f64) -> ([i32; 2], bool) {
         if rates == [0.0; 2] {
             self.reset();
             return ([0, 0], false);
@@ -885,6 +828,58 @@ impl Motion {
             steps
         });
         (delta, true)
+    }
+}
+
+#[cfg(test)]
+mod wheel_tests {
+    use super::*;
+
+    fn stick() -> Cursor {
+        Cursor {
+            horizontal_axis: 2,
+            dead_zone: 0.1,
+            speed: 20.0,
+            acceleration: 1.0,
+        }
+    }
+
+    #[test]
+    fn wheel_sends_small_deltas_at_the_poll_rate_without_losing_distance() {
+        let stick = stick();
+        let mut motion = Motion::default();
+        let mut total = [0; 2];
+        for _ in 0..125 {
+            let ([x, y], active) = motion.wheel_delta([i16::MAX, i16::MIN], &stick, 0.008);
+            assert!(active && (19..=20).contains(&x) && y == -x);
+            total[0] += x;
+            total[1] += y;
+        }
+        // A fraction of a unit may still be queued for the next poll.
+        for (axis, expected) in [2400.0, -2400.0].into_iter().enumerate() {
+            let pending = motion.0[axis];
+            assert!(pending.abs() < 1.0);
+            assert!((f64::from(total[axis]) + pending - expected).abs() < 1e-9);
+        }
+    }
+
+    #[test]
+    fn wheel_tracks_tilt_and_resets_each_axis_on_release_or_reversal() {
+        let stick = stick();
+        let mut motion = Motion::default();
+        let ([slow, fast], _) = motion.wheel_delta([6000, 18000], &stick, 0.008);
+        assert!(slow > 0 && slow < fast && fast < 19);
+        assert_eq!(
+            motion.wheel_delta([100, -100], &stick, 0.008),
+            ([0, 0], false)
+        );
+        let tiny = [4000, 4000];
+        assert_eq!(motion.wheel_delta(tiny, &stick, 0.008), ([0, 0], true));
+        motion.wheel_delta([0, -4000], &stick, 0.008);
+        assert_eq!(motion.0[0], 0.0);
+        assert!(motion.0[1] < -0.4);
+        assert_eq!(motion.wheel_delta([4000, -4000], &stick, 0.008).0, [0, 0]);
+        assert_eq!(motion.wheel_delta([4000, -4000], &stick, 0.008).0, [0, -1]);
     }
 }
 

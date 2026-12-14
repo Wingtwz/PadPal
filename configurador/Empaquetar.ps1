@@ -58,6 +58,8 @@ if ((Get-FileHash -LiteralPath $dll).Hash -ne $sdl.dllSha256) { throw 'SDL3.dll 
 $probe = & "$stage\desktop-controller-agent.exe" --check-sdl $dll
 if ($LASTEXITCODE -ne 0 -or !("$probe".StartsWith("SDL $v | "))) { throw "SDL incompatible: $probe" }
 Write-Output $probe
-& $Iscc /Q "/DPayload=$stage" "/DDesktopRuntime=$runtime" "/O$output" "$PSScriptRoot\Alpha.iss"
+$releaseVersion = (Get-Item -LiteralPath "$stage\DesktopController.dll").VersionInfo.ProductVersion
+if (!$releaseVersion) { throw 'Falta la versión del configurador.' }
+& $Iscc /Q "/DReleaseVersion=$releaseVersion" "/DPayload=$stage" "/DDesktopRuntime=$runtime" "/O$output" "$PSScriptRoot\Alpha.iss"
 if ($LASTEXITCODE) { throw 'Error al compilar el instalador.' }
-Get-FileHash -LiteralPath "$output\DesktopController-0.1.0-alpha.1-x64.exe" | Format-List Path,Hash
+Get-FileHash -LiteralPath "$output\DesktopController-$releaseVersion-x64.exe" | Format-List Path,Hash

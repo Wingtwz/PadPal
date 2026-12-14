@@ -182,7 +182,7 @@ public partial class MainWindow
     {
         var stack = new StackPanel();
         stack.Children.Add(Card("Desktop Controller",
-            Label(T("Configurador 11.9 · Windows x64 · Perfil JSON v1")),
+            Label($"{T("Configurador")} {System.Diagnostics.FileVersionInfo.GetVersionInfo(typeof(MainWindow).Assembly.Location).ProductVersion} · Windows x64 · {T("Perfil JSON v1")}"),
             Label(T("Ctrl + S   Guardar y aplicar     ·     Ctrl + Z   Deshacer     ·     Ctrl + Y   Rehacer"), 14)));
         stack.Children.Add(Card(T("Estado del agente"), Label(agent == null
             ? T("Sin conexión. Consulta General para comprobar la biblioteca y el servicio.")

@@ -90,7 +90,9 @@ internal sealed partial class AgentClient : IDisposable
             @"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\DesktopController", "ImagePath", null) as string;
         if (string.Equals(Path.GetDirectoryName(folder), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
                 StringComparison.OrdinalIgnoreCase)
-            && Path.GetFileName(folder).StartsWith("DesktopController-Service-", StringComparison.OrdinalIgnoreCase)
+            && (Path.GetFileName(folder).Equals("Desktop Controller", StringComparison.OrdinalIgnoreCase)
+                || Path.GetFileName(folder).Equals("Desktop Controller Alpha", StringComparison.OrdinalIgnoreCase)
+                || Path.GetFileName(folder).StartsWith("DesktopController-Service-", StringComparison.OrdinalIgnoreCase))
             && command?.StartsWith($"\"{Path.Combine(folder, "desktop-controller-service.exe")}\" --launch-agent ",
                 StringComparison.OrdinalIgnoreCase) == true)
             return true;
@@ -143,7 +145,7 @@ internal sealed partial class AgentClient : IDisposable
     {
 #if DEBUG
         // Keep local UI previews open across startup and agent reconnects.
-        if (Environment.GetCommandLineArgs().Contains("--local-preview")) return false;
+        if (Environment.GetCommandLineArgs().Contains("--local-preview") || !File.Exists(SdlCheck.Helper)) return false;
 #endif
         if (!service) return false;
         var hello = await Request("Hello", stop);

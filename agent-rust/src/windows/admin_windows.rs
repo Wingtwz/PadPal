@@ -186,13 +186,13 @@ pub(crate) fn run_admin_windows(
                     }
                 }
                 if let Some(mapping) = &profile.scroll {
-                    let ([x, y], _) = scroll.read(pad, mapping, elapsed);
+                    let ([x, y], _) = scroll.read_wheel(pad, mapping, elapsed);
                     if output.current() && output.cursor_over_target() {
                         if x != 0 {
-                            output.output.motion(MOUSEEVENTF_HWHEEL, 0, 0, x * 120);
+                            output.output.motion(MOUSEEVENTF_HWHEEL, 0, 0, x);
                         }
                         if y != 0 && output.current() {
-                            output.output.motion(MOUSEEVENTF_WHEEL, 0, 0, -y * 120);
+                            output.output.motion(MOUSEEVENTF_WHEEL, 0, 0, -y);
                         }
                     }
                 }
