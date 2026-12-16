@@ -89,8 +89,16 @@ if (args is ["--settings", var dll])
         File.WriteAllText(preferences, "{");
         if (LocalSettings.Load(preferences, out warning) != new LocalSettings() || warning == null)
             throw new InvalidDataException("Damaged preferences");
-        var selection = new LocalSettings("Lavanda", false, dll);
+        File.WriteAllText(preferences, """{"SdlPath":null}""");
+        if (LocalSettings.Load(preferences, out warning).CustomSdl || warning != null)
+            throw new InvalidDataException("Legacy bundled SDL");
+        File.WriteAllText(preferences, """{"Theme":"Lavanda","CustomFont":false,"SdlPath":"old/SDL3.dll"}""");
+        var selection = new LocalSettings("Lavanda", false, CustomSdl: true);
+        if (LocalSettings.Load(preferences, out warning) != selection || warning != null)
+            throw new InvalidDataException("Legacy custom SDL");
         selection.Save(preferences);
+        if (File.ReadAllText(preferences).Contains("SdlPath"))
+            throw new InvalidDataException("SDL source path persisted");
         if (LocalSettings.Load(preferences, out warning) != selection || warning != null)
             throw new InvalidDataException("Preferences");
         using var stream = typeof(ProfileDraft).Assembly.GetManifestResourceStream("DesktopController.Base.json")!;

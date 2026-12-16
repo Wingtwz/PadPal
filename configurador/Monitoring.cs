@@ -23,8 +23,6 @@ public partial class MainWindow
     {
         ContentRendered -= StartMonitoring;
         var stop = lifetime.Token;
-        if (StartupMode == null && preferences.SdlPath == null && System.IO.File.Exists(SdlCheck.Bundled))
-            InspectLibrary(SdlCheck.Bundled);
         try
         {
             await Task.Run(async () =>

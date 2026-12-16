@@ -12,7 +12,6 @@ public partial class MainWindow
 {
     private LocalSettings preferences = new();
     private string? notice;
-    private SdlCheck? candidate;
     private bool managing;
     private const string ServiceKey = @"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\DesktopController";
     internal static int? StartupMode
@@ -78,25 +77,12 @@ public partial class MainWindow
     {
         var rows = new List<UIElement>();
         rows.Add(Row(agent?.Sdl ?? T("Sin versión activa"), CommandButton(T("Seleccionar…"), SelectLibrary),
-            T("Se usa la SDL incluida por defecto. Puedes elegir otra SDL3.dll x64 de confianza.")));
-        if (File.Exists(SdlCheck.Bundled) && (!installed || preferences.SdlPath != null || candidate != null) && candidate?.FileName != SdlCheck.Bundled)
-            rows.Add(CommandButton(T("Usar SDL incluida"), () => InspectLibrary(SdlCheck.Bundled)));
-        if ((candidate?.FileName ?? preferences.SdlPath) is string path)
-        {
-            var name = Label(path, 13, false, true);
-            name.ToolTip = path;
-            rows.Add(name);
-            if (candidate == null)
-                rows.Add(CommandButton(T("Comprobar archivo"), () => InspectLibrary(path)));
-        }
-        if (candidate is { } selected)
-        {
-            rows.Add(Row(selected.Version + " · Compatible", CommandButton(installed ? T("Sustituir SDL") : T("Instalar servicio"),
-                () => Manage(installed ? "sdl" : "install", installed
-                    ? T("El servicio usará una copia protegida de la biblioteca seleccionada y se reiniciará.")
-                    : T("Se instalará el servicio en modo manual con el perfil base."), selected)),
-                T("Archivo comprobado · Aún sin aplicar")));
-        }
+            installed && preferences.CustomSdl
+                ? T("Se usa una SDL externa. Puedes elegir otra SDL3.dll x64.")
+                : T("Se usa la SDL incluida. Puedes elegir otra SDL3.dll x64.")));
+        if (File.Exists(SdlCheck.Bundled) && (!installed || preferences.CustomSdl))
+            rows.Add(CommandButton(installed ? T("Usar SDL incluida") : T("Instalar servicio"),
+                () => InspectLibrary(SdlCheck.Bundled)));
         if (!string.IsNullOrEmpty(notice)) rows.Add(Label(T(notice), 14));
         return Card("SDL3", rows.ToArray());
     }
@@ -111,19 +97,26 @@ public partial class MainWindow
     {
         if (managing || saving) return;
         managing = true;
-        candidate = null;
-        notice = "Comprobando versión, arquitectura y funciones…";
-        Navigate(0);
+        SdlCheck selected;
+        UpdateChanges();
         try
         {
-            candidate = await SdlCheck.Inspect(path, lifetime.Token);
+            selected = await SdlCheck.Inspect(path, lifetime.Token);
             notice = null;
         }
         catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException or Win32Exception or OperationCanceledException)
         {
             notice = e.Message;
+            if (!lifetime.IsCancellationRequested) Navigate(0);
+            return;
         }
-        finally { managing = false; if (!lifetime.IsCancellationRequested) Navigate(0); }
+        finally { managing = false; if (!lifetime.IsCancellationRequested) UpdateChanges(); }
+        if (lifetime.IsCancellationRequested) return;
+
+        bool installed = StartupMode != null;
+        Manage(installed ? "sdl" : "install", selected.Version + "\n\n" + (installed
+            ? T("El servicio usará una copia protegida de la biblioteca seleccionada y se reiniciará.")
+            : T("Se instalará el servicio en modo manual con el perfil base.")), selected);
     }
 
     private async void Manage(string operation, string description, SdlCheck? sdl = null)
@@ -158,10 +151,7 @@ public partial class MainWindow
             else
             {
                 if (sdl != null)
-                {
-                    SavePreferences(preferences with { SdlPath = sdl.FileName == SdlCheck.Bundled ? null : sdl.FileName });
-                    candidate = null;
-                }
+                    SavePreferences(preferences with { CustomSdl = !string.Equals(sdl.FileName, SdlCheck.Bundled, StringComparison.OrdinalIgnoreCase) });
                 notice = operation is "auto" or "manual" ? "Inicio actualizado." : "Servicio actualizado. Esperando al agente…";
             }
         }
@@ -218,8 +208,7 @@ public partial class MainWindow
         string action = Prompt(T("Configuración local y diagnóstico"),
             $"{T("Preferencias de esta cuenta")}\n{LocalSettings.FileName}\n\n" +
             (agent == null ? T("Sin conexión al agente.") :
-            $"{agent.Sdl} · PID {agent.Pid} · {T("Revisión")} {agent.Revision}\n{agent.Status.Device ?? T("Sin mando")}\n{(agent.Apply ? T("Edición directa") : T("Solo consulta"))}") +
-            (candidate == null ? "" : $"\n\n{T("SHA-256 del archivo seleccionado")}\n{candidate.Hash}"),
+            $"{agent.Sdl} · PID {agent.Pid} · {T("Revisión")} {agent.Revision}\n{agent.Status.Device ?? T("Sin mando")}\n{(agent.Apply ? T("Edición directa") : T("Solo consulta"))}"),
             ["Restablecer", "Reiniciar servicio", "Cerrar"], AddUwpNavigation, separateLastAction: true);
         if (action == "Restablecer")
         {
