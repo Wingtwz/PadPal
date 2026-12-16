@@ -3,6 +3,7 @@ use std::{
     mem::size_of,
     ptr::{null, null_mut},
     sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed},
+    thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
 use windows_sys::{
@@ -29,19 +30,21 @@ use windows_sys::{
             },
             WindowsAndMessaging::{
                 AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
-                DestroyWindow, DispatchMessageW, GetCursorPos, MsgWaitForMultipleObjectsEx,
-                PeekMessageW, PostMessageW, RegisterClassW, RegisterWindowMessageW,
-                SetForegroundWindow, TrackPopupMenu, TranslateMessage, MF_SEPARATOR, MF_STRING,
-                MSG, MWMO_INPUTAVAILABLE, PM_REMOVE, QS_ALLINPUT, TPM_RIGHTBUTTON, WM_APP,
-                WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_DPICHANGED, WM_LBUTTONDBLCLK, WM_NULL,
-                WM_QUIT, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_THEMECHANGED, WM_WTSSESSION_CHANGE,
-                WNDCLASSW, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
+                DestroyWindow, DispatchMessageW, EndMenu, GetCursorPos,
+                MsgWaitForMultipleObjectsEx, PeekMessageW, PostMessageW, RegisterClassW,
+                RegisterWindowMessageW, SetForegroundWindow, TrackPopupMenu, TranslateMessage,
+                MF_SEPARATOR, MF_STRING, MSG, MWMO_INPUTAVAILABLE, PM_REMOVE, QS_ALLINPUT,
+                TPM_RIGHTBUTTON, WM_APP, WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_DPICHANGED,
+                WM_LBUTTONDBLCLK, WM_NULL, WM_QUIT, WM_RBUTTONUP, WM_SETTINGCHANGE,
+                WM_THEMECHANGED, WM_WTSSESSION_CHANGE, WNDCLASSW, WTS_SESSION_LOCK,
+                WTS_SESSION_UNLOCK,
             },
         },
     },
 };
 
 const TRAY_MESSAGE: u32 = WM_APP + 1;
+const STOP_TRAY: u32 = WM_APP + 2;
 const TOGGLE_DESKTOP: i32 = 1;
 const EXIT: i32 = 2;
 const OPEN_CONFIGURATOR: i32 = 3;
@@ -55,11 +58,16 @@ static ICON_DIRTY: AtomicBool = AtomicBool::new(false);
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 
 pub struct Tray {
+    window: HWND,
+    worker: Option<JoinHandle<()>>,
+    next_session_check: Instant,
+}
+
+struct TrayWindow {
     artwork: icon::Artwork,
     icon: NOTIFYICONDATAW,
     session_notifications: bool,
     next_icon_attempt: Instant,
-    next_session_check: Instant,
     warned: bool,
 }
 
@@ -67,6 +75,39 @@ impl Tray {
     pub fn new(desktop_on: bool, has_configurator: bool) -> Result<Self, String> {
         DESKTOP_ON.store(desktop_on, Relaxed);
         HAS_CONFIGURATOR.store(has_configurator, Relaxed);
+        // TrackPopupMenu runs a modal loop. Keep the window and all shell calls
+        // on its own thread so SDL and input processing continue during menus.
+        let (ready, started) = std::sync::mpsc::sync_channel(0);
+        let worker = thread::Builder::new()
+            .name("tray".into())
+            .spawn(move || {
+                let mut tray = match TrayWindow::new() {
+                    Ok(tray) => tray,
+                    Err(error) => {
+                        let _ = ready.send(Err(error));
+                        return;
+                    }
+                };
+                if ready.send(Ok(tray.icon.hWnd as usize)).is_err() {
+                    return;
+                }
+                if let Err(error) = tray.run() {
+                    eprintln!("{error}");
+                }
+                Tray::request_exit();
+            })
+            .map_err(|error| error.to_string())?;
+        let window = started.recv().map_err(|error| error.to_string())?? as HWND;
+        Ok(Self {
+            window,
+            worker: Some(worker),
+            next_session_check: Instant::now(),
+        })
+    }
+}
+
+impl TrayWindow {
+    fn new() -> Result<Self, String> {
         TASKBAR_CREATED.store(
             unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) },
             Relaxed,
@@ -121,12 +162,27 @@ impl Tray {
             icon,
             session_notifications,
             next_icon_attempt: Instant::now(),
-            next_session_check: Instant::now(),
             warned: false,
         })
     }
 
-    pub fn refresh_icon(&mut self, now: Instant) {
+    fn run(&mut self) -> Result<(), String> {
+        while pump_messages() && !EXIT_REQUESTED.load(Relaxed) {
+            self.refresh_icon(Instant::now());
+            let timeout = if ICON_REGISTERED.load(Relaxed) {
+                u32::MAX
+            } else {
+                let retry = self
+                    .next_icon_attempt
+                    .saturating_duration_since(Instant::now());
+                retry.as_millis() as u32 + 1
+            };
+            wait_for_messages(timeout, &[])?;
+        }
+        Ok(())
+    }
+
+    fn refresh_icon(&mut self, now: Instant) {
         if ICON_DIRTY.swap(false, Relaxed) {
             let next = icon::Artwork::load();
             self.icon.hIcon = next.handle;
@@ -149,7 +205,9 @@ impl Tray {
             eprintln!("The notification area is unavailable. The prototype will retry.");
         }
     }
+}
 
+impl Tray {
     pub fn desktop_enabled(&self) -> bool {
         DESKTOP_ON.load(Relaxed)
     }
@@ -176,37 +234,57 @@ impl Tray {
     }
 
     pub fn keep_running(&self) -> bool {
-        let mut message = MSG::default();
-        while unsafe { PeekMessageW(&mut message, null_mut(), 0, 0, PM_REMOVE) } != 0 {
-            if message.message == WM_QUIT {
-                return false;
-            }
-            unsafe {
-                TranslateMessage(&message);
-                DispatchMessageW(&message);
-            }
-        }
-        !EXIT_REQUESTED.load(Relaxed)
+        // The agent still owns the SDL and on-screen keyboard message queue.
+        pump_messages() && !EXIT_REQUESTED.load(Relaxed)
     }
 
     pub fn wait(&self, milliseconds: u32, handles: &[HANDLE]) -> Result<u32, String> {
-        let result = unsafe {
-            MsgWaitForMultipleObjectsEx(
-                handles.len() as u32,
-                handles.as_ptr(),
-                milliseconds,
-                QS_ALLINPUT,
-                MWMO_INPUTAVAILABLE,
-            )
-        };
-        if result == WAIT_FAILED {
-            return Err(last_error("MsgWaitForMultipleObjectsEx"));
-        }
-        Ok(result)
+        wait_for_messages(milliseconds, handles)
     }
 }
 
+fn pump_messages() -> bool {
+    let mut message = MSG::default();
+    while unsafe { PeekMessageW(&mut message, null_mut(), 0, 0, PM_REMOVE) } != 0 {
+        if message.message == WM_QUIT {
+            return false;
+        }
+        unsafe {
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+    }
+    true
+}
+
+fn wait_for_messages(milliseconds: u32, handles: &[HANDLE]) -> Result<u32, String> {
+    let result = unsafe {
+        MsgWaitForMultipleObjectsEx(
+            handles.len() as u32,
+            handles.as_ptr(),
+            milliseconds,
+            QS_ALLINPUT,
+            MWMO_INPUTAVAILABLE,
+        )
+    };
+    if result == WAIT_FAILED {
+        return Err(last_error("MsgWaitForMultipleObjectsEx"));
+    }
+    Ok(result)
+}
+
 impl Drop for Tray {
+    fn drop(&mut self) {
+        if let Some(worker) = self.worker.take() {
+            if !worker.is_finished() {
+                unsafe { PostMessageW(self.window, STOP_TRAY, 0, 0) };
+            }
+            let _ = worker.join();
+        }
+    }
+}
+
+impl Drop for TrayWindow {
     fn drop(&mut self) {
         unsafe {
             if ICON_REGISTERED.load(Relaxed) {
@@ -227,7 +305,12 @@ unsafe extern "system" fn window_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     match message {
-        WM_CLOSE | WM_DESTROY => {
+        STOP_TRAY | WM_CLOSE => {
+            unsafe { EndMenu() };
+            Tray::request_exit();
+            0
+        }
+        WM_DESTROY => {
             EXIT_REQUESTED.store(true, Relaxed);
             0
         }
@@ -240,7 +323,7 @@ unsafe extern "system" fn window_proc(
             }
             0
         }
-        TRAY_MESSAGE if lparam as u32 == WM_RBUTTONUP => {
+        TRAY_MESSAGE if lparam as u32 == WM_RBUTTONUP && !EXIT_REQUESTED.load(Relaxed) => {
             show_menu(window);
             0
         }
@@ -384,4 +467,40 @@ pub(super) fn input_desktop_is(name_expected: &str) -> bool {
 
 fn last_error(call: &str) -> String {
     format!("{call}: {}", std::io::Error::last_os_error())
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "opens a real tray menu on the interactive Windows desktop"]
+fn tray_menu_keeps_agent_responsive() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetGUIThreadInfo, GetWindowThreadProcessId, GUITHREADINFO, GUI_INMENUMODE,
+    };
+
+    let tray = Tray::new(true, false).unwrap();
+    let thread_id = unsafe { GetWindowThreadProcessId(tray.window, null_mut()) };
+    assert_ne!(thread_id, 0);
+    let menu_open = || {
+        let mut info = GUITHREADINFO {
+            cbSize: size_of::<GUITHREADINFO>() as u32,
+            ..Default::default()
+        };
+        unsafe { GetGUIThreadInfo(thread_id, &mut info) != 0 && info.flags & GUI_INMENUMODE != 0 }
+    };
+    assert_ne!(
+        unsafe { PostMessageW(tray.window, TRAY_MESSAGE, 1, WM_RBUTTONUP as isize) },
+        0
+    );
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while !menu_open() {
+        assert!(Instant::now() < deadline, "menu never opened");
+        thread::sleep(Duration::from_millis(5));
+    }
+    for _ in 0..10 {
+        assert!(tray.keep_running());
+        tray.wait(8, &[]).unwrap();
+        assert!(menu_open());
+    }
+    drop(tray);
+    assert!(!menu_open());
 }

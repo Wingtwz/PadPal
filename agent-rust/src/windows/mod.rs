@@ -306,7 +306,6 @@ fn run_agent(
         if limit.is_some_and(|duration| now.duration_since(start) >= duration) {
             break Ok(());
         }
-        tray.refresh_icon(now);
         if tray.take_open_request() {
             if let Some(image) = configurator.as_ref() {
                 let result = if let Some(owner) = service_owner.as_deref() {
@@ -401,8 +400,9 @@ fn run_agent(
             }
         }
 
-        let manual_change = engine.desktop_on != tray.desktop_enabled();
-        engine.desktop_on = tray.desktop_enabled();
+        let desktop_enabled = tray.desktop_enabled();
+        let manual_change = engine.desktop_on != desktop_enabled;
+        engine.desktop_on = desktop_enabled;
         if manual_change {
             foreground.manual_change(engine.desktop_on);
         }
