@@ -22,7 +22,7 @@ public partial class MainWindow : Window
     private static string[] SectionTitles() => ["General", T("Escritorio"), "Shift", T("Mando"), T("Acerca de")];
     private readonly Dictionary<string, (Button Button, Border Ring)> samples = new();
     private Palette theme = Themes[0];
-    private int section = 1;
+    private int section;
     private bool compact, narrow, shortWindow, rear;
     private ColumnDefinition side = new();
     private Viewbox? diagram;
@@ -73,7 +73,7 @@ public partial class MainWindow : Window
         if (notice == null) PublishKeyboard();
         ApplyTheme(Themes.FirstOrDefault(t => t.Name == preferences.Theme) ?? Themes[0]);
         SetFont(preferences.CustomFont);
-        Navigate(StartupMode is null || !Environment.GetCommandLineArgs().Contains("--resident-editor") ? 0 : 1);
+        Navigate(0);
     }
 
     private void OnPreferenceChanged(object sender, Microsoft.Win32.UserPreferenceChangedEventArgs args)
