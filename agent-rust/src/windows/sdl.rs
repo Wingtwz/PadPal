@@ -30,6 +30,7 @@ const SDL_INIT_GAMEPAD: u32 = 0x2000;
 type Pad = *mut c_void;
 
 pub struct Sdl {
+    prefer_xinput: bool,
     pub description: String,
     init: unsafe extern "C" fn(u32) -> bool,
     set_hint: unsafe extern "C" fn(*const c_char, *const c_char) -> bool,
@@ -103,6 +104,7 @@ impl Sdl {
             return Err("Expected SDL version 3.".into());
         }
         let sdl = Self {
+            prefer_xinput: version >= 3_005_000,
             description: format!(
                 "SDL {}.{}.{} | {}",
                 version / 1_000_000,
@@ -188,6 +190,18 @@ impl Sdl {
     }
 
     fn initialize_gamepads(&self) -> Result<(), String> {
+        // SDL 3.5 can lose the Xbox Guide button via GameInput. SDL_Quit clears hints.
+        if self.prefer_xinput {
+            for (hint, value) in [
+                (c"SDL_JOYSTICK_GAMEINPUT", c"0"),
+                (c"SDL_JOYSTICK_GAMEINPUT_RAW", c"0"),
+                (c"SDL_XINPUT_ENABLED", c"1"),
+            ] {
+                if !unsafe { (self.set_hint)(hint.as_ptr(), value.as_ptr()) } {
+                    eprintln!("SDL hint overridden: {hint:?}");
+                }
+            }
+        }
         unsafe {
             (self.set_hint)(
                 c"SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS".as_ptr(),
