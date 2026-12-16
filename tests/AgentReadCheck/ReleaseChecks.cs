@@ -13,7 +13,8 @@ internal static class ReleaseChecks
             [new ReleaseAsset($"DesktopController-{version}-x64.exe", 4, "sha256:" + new string('0', 64))]);
 
         ProjectRelease[] releases = [Item("0.1.4", true), Item("0.1.2"), Item("0.1.7") with { Draft = true },
-            Item("0.1.9-dev"), Item("0.1.5") with { Assets = [] }, Item("0.1.8") with { Tag = "../bad" }];
+            Item("0.1.9-dev"), Item("0.1.9-dev-winlogon"), Item("0.1.9-test.DeV.2"),
+            Item("0.1.5") with { Assets = [] }, Item("0.1.8") with { Tag = "../bad" }];
         Check(InstallerRelease.Select(releases, "0.1.3") is { Version: "0.1.4", Preview: true });
         Check(InstallerRelease.Select(releases, "0.1.4") == null);
         Check(InstallerRelease.Select(releases, "1.0.0") == null);

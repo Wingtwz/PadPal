@@ -36,12 +36,28 @@ fn shift_keeps_both_sticks_available_while_desktop_is_off() {
 
 pub(crate) const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 #[allow(dead_code)]
-pub(crate) const DEV: bool = matches!(env!("CARGO_PKG_VERSION_PRE").as_bytes(), b"dev");
+pub(crate) const DEV: bool = is_dev_version(APP_VERSION);
+
+const fn is_dev_version(version: &str) -> bool {
+    let mut bytes = version.as_bytes();
+    while let Some(prefix) = bytes.first_chunk::<3>() {
+        if prefix.eq_ignore_ascii_case(b"dev") {
+            return true;
+        }
+        bytes = bytes.split_at(1).1;
+    }
+    false
+}
 
 #[cfg(test)]
 #[test]
 fn development_flag_matches_version() {
-    assert_eq!(DEV, APP_VERSION.ends_with("-dev"));
+    assert_eq!(DEV, APP_VERSION.to_ascii_lowercase().contains("dev"));
+    for version in ["0.1.3-dev", "0.1.3-dev-winlogon", "0.1.3-test.DeV.2"] {
+        assert!(is_dev_version(version));
+    }
+    assert!(!is_dev_version("0.1.3"));
+    assert!(!is_dev_version("0.1.3-beta.1"));
 }
 
 mod admin_windows;

@@ -46,7 +46,7 @@ internal sealed record InstallerRelease(string Tag, string Version, bool Preview
         {
             if (release.Draft || string.IsNullOrEmpty(release.Tag) || release.Assets == null) continue;
             var version = TagPattern.Match(release.Tag).Groups["version"].Value;
-            if (version.Length == 0 || version.EndsWith("-dev", StringComparison.OrdinalIgnoreCase)
+            if (version.Length == 0 || version.Contains("dev", StringComparison.OrdinalIgnoreCase)
                 || !System.Version.TryParse(version.Split('-')[0], out _)
                 || Compare(version, best?.Version ?? current) <= 0) continue;
             var asset = release.Assets.FirstOrDefault(a => a.Name == $"DesktopController-{version}-x64.exe");
