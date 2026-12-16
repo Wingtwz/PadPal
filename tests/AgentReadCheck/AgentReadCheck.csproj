@@ -9,6 +9,7 @@
     <Compile Include="../../configurador/AgentClient.cs" Link="AgentClient.cs"/>
     <Compile Include="../../configurador/AppliedProfile.cs" Link="AppliedProfile.cs"/>
     <Compile Include="../../configurador/ProfileDraft.cs" Link="ProfileDraft.cs"/>
+    <Compile Include="../../configurador/UwpNavigation.cs" Link="UwpNavigation.cs"/>
     <Compile Include="../../configurador/LocalSettings.cs" Link="LocalSettings.cs"/>
     <Compile Include="../../configurador/Localization.cs" Link="Localization.cs"/>
     <EmbeddedResource Include="../../configurador/SDL3.json" LogicalName="DesktopController.SDL3.json" />

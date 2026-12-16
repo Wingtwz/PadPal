@@ -169,6 +169,49 @@ public partial class MainWindow
         finally { managing = false; Navigate(0); }
     }
 
+    private static void AddUwpNavigation(Window popup, StackPanel box, TextBlock body)
+    {
+        var title = T("Navegación con mando en aplicaciones UWP");
+        var toggle = new CheckBox();
+        AutomationProperties.SetName(toggle, title);
+        var status = Label("", 13, false, true);
+        status.Margin = new Thickness(0, 6, 0, 0);
+        box.Children.Add(Row(title, toggle, T("Afecta a todos los usuarios de Windows. Requiere permisos de administrador.")));
+        box.Children.Add(status);
+
+        void Refresh(bool? current, string message = "")
+        {
+            toggle.IsChecked = current;
+            toggle.IsEnabled = current.HasValue;
+            status.Text = current.HasValue ? message : T("No se pudo leer el ajuste de Windows.");
+            status.Visibility = status.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        Refresh(UwpNavigation.Read());
+        toggle.Click += async (_, _) =>
+        {
+            bool enabled = toggle.IsChecked == true;
+            toggle.IsEnabled = false;
+            bool saved = false;
+            string message = T("No se pudo cambiar el ajuste de Windows.");
+            try
+            {
+                using var process = Process.Start(UwpNavigation.Command(enabled));
+                if (process != null)
+                {
+                    await process.WaitForExitAsync();
+                    saved = process.ExitCode == 0;
+                }
+            }
+            catch (Win32Exception e) when (e.NativeErrorCode == 1223) { message = T("Administración cancelada."); }
+            catch (Exception e) when (e is Win32Exception or IOException or UnauthorizedAccessException) { message = e.Message; }
+            var current = UwpNavigation.Read();
+            if (saved && current == enabled)
+                message = T("Ajuste guardado. Si no surte efecto, reinicia Windows.");
+            Refresh(current, message);
+        };
+    }
+
     private void Advanced()
     {
         string action = Prompt(T("Configuración local y diagnóstico"),
@@ -176,19 +219,21 @@ public partial class MainWindow
             (agent == null ? T("Sin conexión al agente.") :
             $"{agent.Sdl} · PID {agent.Pid} · {T("Revisión")} {agent.Revision}\n{agent.Status.Device ?? T("Sin mando")}\n{(agent.Apply ? T("Edición directa") : T("Solo consulta"))}") +
             (candidate == null ? "" : $"\n\n{T("SHA-256 del archivo seleccionado")}\n{candidate.Hash}"),
-            ["Cerrar", "Restaurar apariencia", "Restaurar perfil base", "Reiniciar servicio"]);
-        if (action == "Restaurar apariencia")
+            ["Restablecer", "Reiniciar servicio", "Cerrar"], AddUwpNavigation, separateLastAction: true);
+        if (action == "Restablecer")
         {
+            if (!Editable || agent?.Apply != true)
+            {
+                Prompt(T(action), T("Conecta el editor autorizado para restaurar el perfil."), ["Cerrar"]);
+                return;
+            }
+            if (Prompt(T(action), T("La apariencia se restablecerá de inmediato. El perfil base sustituirá al borrador. Puedes deshacer el cambio de perfil antes de guardar."),
+                ["Cancelar", "Restablecer"]) != "Restablecer") return;
+            Change(d => d.RestoreBase(), rebuild: false);
             SavePreferences(preferences with { Theme = Themes[0].Name, CustomFont = true });
             ApplyTheme(Themes[0]);
             SetFont(true);
             Navigate(0);
-        }
-        if (action == "Restaurar perfil base")
-        {
-            if (!Editable || agent?.Apply != true) { Prompt(T("Perfil base"), T("Conecta el editor autorizado para restaurar el perfil."), ["Cerrar"]); return; }
-            if (Prompt(T("Restaurar perfil base"), T("El perfil base sustituirá al borrador. Puedes deshacerlo antes de guardar."), ["Cancelar", "Restaurar"]) == "Restaurar")
-                Change(d => d.RestoreBase());
         }
         if (action == "Reiniciar servicio" && StartupMode == null) { Prompt(T("Servicio sin instalar"), T("Selecciona SDL3.dll para instalar el servicio."), ["Cerrar"]); return; }
         if (action == "Reiniciar servicio") Manage("restart", T("El mando dejará de responder durante el reinicio. Se recuperará el estado inicial de Escritorio."));

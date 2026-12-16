@@ -173,7 +173,7 @@ public partial class MainWindow
     }
 
     private string Prompt(string title, string message, string[] choices,
-        Action<Window, StackPanel, TextBlock>? setup = null)
+        Action<Window, StackPanel, TextBlock>? setup = null, bool separateLastAction = false)
     {
         if (dialog != null) return "";
         var box = new StackPanel { Margin = new Thickness(22) };
@@ -192,12 +192,19 @@ public partial class MainWindow
         string answer = "";
         dialog = popup;
         setup?.Invoke(popup, box, body);
-        var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
+        Panel actions = separateLastAction
+            ? new DockPanel { LastChildFill = false, Margin = new Thickness(0, 22, 0, 0) }
+            : new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
         foreach (var choice in choices)
         {
             var b = CommandButton(choice, () => { answer = choice; popup.Close(); });
-            b.Margin = new Thickness(7, 5, 0, 0);
-            b.IsCancel = choice == "Cancelar";
+            if (separateLastAction)
+            {
+                if (choice == choices.Last()) DockPanel.SetDock(b, Dock.Right);
+                else b.Margin = new Thickness(0, 0, 8, 0);
+            }
+            else b.Margin = new Thickness(7, 5, 0, 0);
+            b.IsCancel = choice == "Cancelar" || (separateLastAction && choice == "Cerrar");
             if (choice == choices.Last() && choice != "Cancelar") { b.Background = Paint("Accent"); b.Foreground = Paint("On"); }
             actions.Children.Add(b);
         }
