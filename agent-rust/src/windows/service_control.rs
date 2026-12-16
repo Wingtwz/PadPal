@@ -96,7 +96,7 @@ pub(crate) fn automatic() -> bool {
 
 pub(super) fn unregister_command() -> Result<(), String> {
     integrity::require_elevation()?;
-    unregister().map_err(|error| {
+    unregister(false).map_err(|error| {
         let message = format!(
             "{}: {error}",
             localized(
@@ -165,7 +165,13 @@ fn register(dll: &Path, checked_dll: &[u8]) -> io::Result<()> {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
     let directory = data_dir(&root);
-    create_protected_directory(&directory, None)?;
+    // Setup has already validated and backed up any retained data.
+    let prepared = shared && directory.join("UpgradeBackup/state").is_file();
+    if prepared {
+        upgrade::validate_prepared(&root)?;
+    } else {
+        create_protected_directory(&directory, None)?;
+    }
     let result = (|| {
         if !shared {
             fs::copy(&agent, root.join(AGENT_EXE))?;
@@ -176,7 +182,9 @@ fn register(dll: &Path, checked_dll: &[u8]) -> io::Result<()> {
             fs::write(directory.join("SDL3.dll"), checked_dll)?;
         }
         administration::check_copy(&root, &sdl_path(&root))?;
-        fs::write(directory.join("Profile.json"), profile_bytes)?;
+        if !prepared {
+            fs::write(directory.join("Profile.json"), profile_bytes)?;
+        }
         fs::write(directory.join("ConfiguratorPath.txt"), configurator)?;
         let binary = root.join(SERVICE_EXE);
         let command = service_command(&binary, &nonce, &owner);
@@ -209,8 +217,8 @@ fn register(dll: &Path, checked_dll: &[u8]) -> io::Result<()> {
         }
         Ok(())
     })();
-    if result.is_err() {
-        let _ = clean_installation(&directory);
+    if result.is_err() && !prepared {
+        let _ = clean_installation(&directory, false);
     }
     result
 }
@@ -264,7 +272,7 @@ pub(crate) fn start_installed() -> Result<(), String> {
     run().map_err(|error| error.to_string())
 }
 
-fn unregister() -> io::Result<()> {
+fn unregister(keep_profile: bool) -> io::Result<()> {
     let manager = manager(SC_MANAGER_CONNECT)?;
     let service = open_service(
         &manager,
@@ -301,7 +309,7 @@ fn unregister() -> io::Result<()> {
     }
     check(unsafe { DeleteService(service.0) })?;
     drop(service);
-    clean_installation(&data_dir(&directory))
+    clean_installation(&data_dir(&directory), keep_profile)
 }
 
 fn installed_config(service: &ScHandle) -> io::Result<(String, u32)> {
@@ -356,7 +364,7 @@ fn owned_installation(command: &str, program_files: &Path) -> Option<PathBuf> {
     .then(|| directory.to_owned())
 }
 
-fn clean_installation(directory: &Path) -> io::Result<()> {
+fn clean_installation(directory: &Path, keep_profile: bool) -> io::Result<()> {
     match fs::symlink_metadata(directory) {
         Ok(meta) if meta.is_dir() && meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0 => {
         }
@@ -400,6 +408,9 @@ fn clean_installation(directory: &Path) -> io::Result<()> {
         }
     }
     for name in INSTALLED_FILES {
+        if keep_profile && *name == "Profile.json" {
+            continue;
+        }
         let file = directory.join(name);
         match fs::remove_file(&file) {
             Ok(()) => {}
@@ -422,7 +433,10 @@ fn clean_installation(directory: &Path) -> io::Result<()> {
             )
         })
     } else {
-        fs::remove_dir(directory)
+        match fs::remove_dir(directory) {
+            Err(e) if e.kind() == io::ErrorKind::DirectoryNotEmpty => Ok(()),
+            result => result,
+        }
     }
 }
 
@@ -605,7 +619,12 @@ mod tests {
         assert_eq!(sdl_path(&app), app.join("SDL").join("SDL3.dll"));
         fs::write(data.join("SDL3.dll"), []).unwrap();
         assert_eq!(sdl_path(&app), data.join("SDL3.dll"));
-        clean_installation(&data).unwrap();
+        fs::write(data.join("Profile.json"), b"keep").unwrap();
+        clean_installation(&data, true).unwrap();
+        assert_eq!(fs::read(data.join("Profile.json")).unwrap(), b"keep");
+        assert!(!data.join("SDL3.dll").exists());
+        clean_installation(&data, false).unwrap();
+        assert!(!data.exists());
         assert!(agent.is_file());
         assert_eq!(sdl_path(&app), bundled(&app));
         fs::remove_dir_all(temp).unwrap();

@@ -157,8 +157,29 @@ pub(super) fn check_copy(root: &Path, file: &Path) -> io::Result<()> {
     }
 }
 
+pub(super) fn set_start_mode(service: &ScHandle, mode: u32) -> io::Result<()> {
+    check(unsafe {
+        ChangeServiceConfigW(
+            service.0,
+            SERVICE_NO_CHANGE,
+            mode,
+            SERVICE_NO_CHANGE,
+            null(),
+            null(),
+            null_mut(),
+            null(),
+            null(),
+            null(),
+            null(),
+        )
+    })
+}
+
 fn apply(args: &[OsString]) -> io::Result<()> {
     let op = args.first().and_then(|v| v.to_str()).unwrap_or("");
+    if args.len() == 1 && op == "uninstall-keep-profile" {
+        return unregister(true);
+    }
     if args.len() == 1 && op.starts_with("upgrade-") {
         return upgrade::run(op);
     }
@@ -246,23 +267,7 @@ fn apply(args: &[OsString]) -> io::Result<()> {
             fs::copy(&dll, &backup)?;
         }
     }
-    let set_mode = |mode| {
-        check(unsafe {
-            ChangeServiceConfigW(
-                service.0,
-                SERVICE_NO_CHANGE,
-                mode,
-                SERVICE_NO_CHANGE,
-                null(),
-                null(),
-                null_mut(),
-                null(),
-                null(),
-                null(),
-                null(),
-            )
-        })
-    };
+    let set_mode = |mode| set_start_mode(&service, mode);
     stop(&service)?;
     let result = (|| {
         match op {

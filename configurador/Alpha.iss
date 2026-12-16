@@ -5,7 +5,8 @@ AppId=DesktopControllerAlpha
 AppName=Desktop Controller
 AppVersion={#ReleaseVersion}
 SetupMutex=Global\DesktopController.Install
-CloseApplications=no
+CloseApplications=yes
+CloseApplicationsFilter=DesktopController.exe,DesktopController.dll
 RestartApplications=no
 DefaultDirName={autopf}\Desktop Controller
 DisableDirPage=yes
@@ -26,18 +27,16 @@ Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
 Name: "en"; MessagesFile: "compiler:Default.isl"
 
 [CustomMessages]
-es.Existing=La instalación existente no es compatible o está incompleta. Se requiere la Alpha 2 o una versión estable anterior.
-en.Existing=The existing installation is incompatible or incomplete. Alpha 2 or an earlier stable release is required.
-es.NotNewer=Ya está instalada esta versión o una más reciente.
-en.NotNewer=This version or a newer version is already installed.
+es.Existing=Comprueba la ruta de instalación y que no haya otra copia de Desktop Controller instalada.
+en.Existing=Check the installation path and make sure no other copy of Desktop Controller is installed.
 es.UpgradeError=No se pudo completar la actualización de Desktop Controller.
 en.UpgradeError=Desktop Controller could not be updated.
 es.RecoveryError=No se pudo completar la recuperación. Conserva la carpeta Data y su copia UpgradeBackup.
 en.RecoveryError=Recovery could not finish. Keep the Data folder and its UpgradeBackup copy.
 es.Runtime=No se pudo instalar .NET Desktop Runtime 10 x64.
 en.Runtime=Could not install .NET Desktop Runtime 10 x64.
-es.RemoveService=La desinstalación eliminará el servicio, su perfil y la copia de SDL. ¿Continuar?
-en.RemoveService=Uninstalling will remove the service, its profile and the SDL copy. Continue?
+es.RemoveService=¿Quieres conservar el perfil para la próxima instalación? Se eliminarán el servicio y la copia personalizada de SDL.
+en.RemoveService=Keep your profile for the next installation? The service and custom SDL copy will be removed.
 es.RemoveError=No se pudo verificar o quitar el servicio. Se conserva la aplicación.
 en.RemoveError=Could not verify or remove the service. The application will be kept.
 
@@ -57,6 +56,11 @@ Source: "{#Payload}\Fonts\OFL.txt"; DestDir: "{app}\Fonts"; Flags: ignoreversion
 Source: "{#Payload}\SDL\SDL3.dll"; DestDir: "{app}\SDL"; Flags: ignoreversion
 Source: "{#Payload}\SDL\LICENSE.txt"; DestDir: "{app}\SDL"; Flags: ignoreversion; AfterInstall: ActivateUpdate
 
+[UninstallDelete]
+Type: dirifempty; Name: "{app}\Fonts"
+Type: dirifempty; Name: "{app}\SDL"
+Type: dirifempty; Name: "{app}"
+
 [Icons]
 Name: "{autoprograms}\Desktop Controller"; Filename: "{app}\DesktopController.exe"
 
@@ -68,7 +72,7 @@ const
   ServiceKey = 'SYSTEM\CurrentControlSet\Services\DesktopController';
   UninstallKey = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\DesktopControllerAlpha_is1';
 var
-  Updating, Migrating, Prepared, Activated, Committed, Extracted: Boolean;
+  Updating, Prepared, Activated, Committed, Extracted: Boolean;
 
 function IsFreshInstall: Boolean;
 begin
@@ -101,7 +105,8 @@ begin
   VerifyPayload('SDL\SDL3.dll', '{#GetSHA256OfFile(Payload + "\SDL\SDL3.dll")}');
   VerifyPayload('SDL\LICENSE.txt', '{#GetSHA256OfFile(Payload + "\SDL\LICENSE.txt")}');
   VerifyPayload('Fonts\OFL.txt', '{#GetSHA256OfFile(Payload + "\Fonts\OFL.txt")}');
-  Activated := UpdateHelper('activate');
+  if Updating then Activated := UpdateHelper('activate')
+  else Activated := UpdateHelper('activate-new');
   if not Activated then RaiseException(CustomMessage('UpgradeError'));
 end;
 
@@ -133,30 +138,14 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code: Integer;
-  ExistingDir, LegacyDir, Previous: String;
-  OldVersion, NewVersion: Int64;
+  ExistingDir: String;
 begin
   Result := CustomMessage('Existing');
   if CompareText(ExpandConstant('{app}'), ExpandConstant('{autopf}\Desktop Controller')) <> 0 then Exit;
-  LegacyDir := ExpandConstant('{autopf}\Desktop Controller Alpha');
-  Updating := RegKeyExists(HKLM64, UninstallKey);
-  if Updating then begin
-    if not RegKeyExists(HKLM64, ServiceKey)
-      or not RegQueryStringValue(HKLM64, UninstallKey, 'Inno Setup: App Path', ExistingDir)
-      or not RegQueryStringValue(HKLM64, UninstallKey, 'DisplayVersion', Previous) then Exit;
-    Migrating := CompareText(ExistingDir, LegacyDir) = 0;
-    if Migrating then begin
-      if (Previous <> '0.1.0-alpha.2') or DirExists(ExpandConstant('{app}')) then Exit;
-    end else begin
-      if (CompareText(ExistingDir, ExpandConstant('{app}')) <> 0) or DirExists(LegacyDir)
-        or not StrToVersion(Previous, OldVersion) or not StrToVersion('{#ReleaseVersion}', NewVersion) then Exit;
-      if ComparePackedVersion(OldVersion, NewVersion) >= 0 then begin
-        Result := CustomMessage('NotNewer');
-        Exit;
-      end;
-    end;
-  end else if RegKeyExists(HKLM64, ServiceKey) or DirExists(ExpandConstant('{app}'))
-    or DirExists(LegacyDir) then Exit;
+  if RegQueryStringValue(HKLM64, UninstallKey, 'Inno Setup: App Path', ExistingDir)
+    and (ExistingDir <> '') and (CompareText(RemoveBackslashUnlessRoot(ExistingDir), ExpandConstant('{app}')) <> 0)
+    and FileExists(AddBackslash(ExistingDir) + 'DesktopController.exe') then Exit;
+  Updating := RegKeyExists(HKLM64, ServiceKey);
   if not HasDesktopRuntime then begin
     Result := CustomMessage('Runtime');
     if not FileExists(ExpandConstant('{tmp}\runtime.exe')) then ExtractTemporaryFile('runtime.exe');
@@ -165,16 +154,15 @@ begin
     if Code = 3010 then NeedsRestart := True
     else if Code <> 0 then Exit;
   end;
-  if Updating then begin
-    if not Extracted then begin
-      ExtractTemporaryFile('update-helper.exe');
-      Extracted := True;
-    end;
-    Result := CustomMessage('UpgradeError');
-    if Migrating then Prepared := UpdateHelper('alpha2')
-    else Prepared := UpdateHelper('prepare');
-    if not Prepared then Exit;
+  if Prepared then begin Result := ''; Exit; end;
+  if not Extracted then begin
+    ExtractTemporaryFile('update-helper.exe');
+    Extracted := True;
   end;
+  Result := CustomMessage('UpgradeError');
+  if Updating then Prepared := UpdateHelper('prepare')
+  else Prepared := UpdateHelper('prepare-new');
+  if not Prepared then Exit;
   Result := '';
 end;
 
@@ -183,20 +171,19 @@ var
   Code: Integer;
 begin
   if Step <> ssPostInstall then Exit;
-  if Updating then begin
-    if not Activated then RaiseException(CustomMessage('UpgradeError'));
-    Committed := True;
-    if not UpdateHelper('finish') then Log('Update backup retained');
-    Exit;
+  if not Activated then RaiseException(CustomMessage('UpgradeError'));
+  if not Updating then begin
+    if not Exec(ExpandConstant('{app}\desktop-controller-agent.exe'), '--manage-editor setup',
+      ExpandConstant('{sys}'), SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+      RaiseException(CustomMessage('SetupServiceError'));
   end;
-  if not Exec(ExpandConstant('{app}\desktop-controller-agent.exe'), '--manage-editor setup',
-    ExpandConstant('{sys}'), SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
-    RaiseException(CustomMessage('SetupServiceError'));
+  Committed := True;
+  if not UpdateHelper('finish') then Log('Update backup retained');
 end;
 
-function RemoveOwnedService: Boolean;
+function RemoveOwnedService(KeepProfile: Boolean): Boolean;
 var
-  Command, Folder: String;
+  Command, Folder, Arguments: String;
   PathBytes: AnsiString;
   Code, EndQuote: Integer;
 begin
@@ -208,16 +195,21 @@ begin
   if CompareText(Folder, ExpandConstant('{app}')) <> 0 then Exit;
   if not LoadStringFromFile(Folder + '\Data\ConfiguratorPath.txt', PathBytes) then Exit;
   if CompareText(UTF8Decode(PathBytes), ExpandConstant('{app}\DesktopController.exe')) <> 0 then Exit;
-  if not Exec(ExpandConstant('{app}\desktop-controller-agent.exe'), '--unregister-service',
+  Arguments := '--unregister-service';
+  if KeepProfile then Arguments := '--manage-editor uninstall-keep-profile';
+  if not Exec(ExpandConstant('{app}\desktop-controller-agent.exe'), Arguments,
     ExpandConstant('{sys}'), SW_HIDE, ewWaitUntilTerminated, Code) then Exit;
   Result := Code = 0;
 end;
 
 procedure CurUninstallStepChanged(Step: TUninstallStep);
+var
+  Choice: Integer;
 begin
   if (Step <> usUninstall) or not RegKeyExists(HKLM64, ServiceKey) then Exit;
-  if SuppressibleMsgBox(CustomMessage('RemoveService'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) <> IDYES then Abort;
-  if not RemoveOwnedService then begin
+  Choice := SuppressibleMsgBox(CustomMessage('RemoveService'), mbConfirmation, MB_YESNOCANCEL, IDYES);
+  if Choice = IDCANCEL then Abort;
+  if not RemoveOwnedService(Choice = IDYES) then begin
     MsgBox(CustomMessage('RemoveError'), mbError, MB_OK);
     Abort;
   end;
