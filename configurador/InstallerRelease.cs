@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
 using System.Net.Http.Json;
@@ -14,6 +16,13 @@ internal sealed record ProjectRelease([property: JsonPropertyName("tag_name")] s
 internal sealed record InstallerRelease(string Tag, string Version, bool Preview, ReleaseAsset Asset)
 {
     internal const string Repository = "Wingtwz/Desktop-Controller";
+    internal Uri NotesUrl => new($"https://github.com/{Repository}/releases/tag/{Tag}");
+
+    internal void OpenNotes()
+    {
+        using var browser = Process.Start(new ProcessStartInfo(NotesUrl.AbsoluteUri) { UseShellExecute = true });
+    }
+
     private static readonly HttpClient Client = new()
     {
         DefaultRequestHeaders = { { "User-Agent", "DesktopController" }, { "Accept", "application/vnd.github+json" } }
@@ -137,5 +146,28 @@ internal sealed record InstallerRelease(string Tag, string Version, bool Preview
     {
         try { File.Delete(path); Directory.Delete(Path.GetDirectoryName(path)!); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    internal async Task InstallAsync(IProgress<int> progress, Func<bool> canInstall, CancellationToken stop)
+    {
+        await DownloadAsync(progress, path =>
+        {
+            if (!canInstall()) throw new InvalidOperationException();
+            var installer = Process.Start(new ProcessStartInfo(path)
+            {
+                UseShellExecute = true, Verb = "runas", WorkingDirectory = Environment.SystemDirectory
+            }) ?? throw new IOException();
+            _ = CleanupInstaller(installer, path);
+        }, stop);
+    }
+
+    private static async Task CleanupInstaller(Process installer, string path)
+    {
+        using (installer)
+        {
+            try { await installer.WaitForExitAsync().ConfigureAwait(false); }
+            catch (Exception e) when (e is Win32Exception or InvalidOperationException) { return; }
+        }
+        InstallerRelease.Cleanup(path);
     }
 }

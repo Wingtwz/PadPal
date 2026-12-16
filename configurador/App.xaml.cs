@@ -19,6 +19,13 @@ public partial class App : System.Windows.Application
         // Keep the running window independent of the static Start menu shortcut icon.
         SetCurrentProcessExplicitAppUserModelID("DesktopController.Configurator");
         base.OnStartup(e);
+        if (e.Args is ["--check-updates"])
+        {
+            ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown;
+            try { await UpdatePrompt.CheckAsync(); }
+            finally { Shutdown(); }
+            return;
+        }
         if (e.Args is not ["--resident-editor"])
         {
             try

@@ -134,6 +134,7 @@ impl SessionUser {
     pub(super) fn start_editor(
         &self,
         image: &Path,
+        check_updates: bool,
     ) -> io::Result<std::os::windows::io::OwnedHandle> {
         use std::os::windows::io::FromRawHandle;
         let environment = editor_environment(self.0)?;
@@ -147,7 +148,14 @@ impl SessionUser {
             .collect();
         let mut command: Vec<_> = std::iter::once(34)
             .chain(image.as_os_str().encode_wide())
-            .chain("\" --resident-editor".encode_utf16())
+            .chain(
+                if check_updates {
+                    "\" --check-updates"
+                } else {
+                    "\" --resident-editor"
+                }
+                .encode_utf16(),
+            )
             .chain([0])
             .collect();
         let mut desktop: Vec<_> = r"winsta0\Default".encode_utf16().chain([0]).collect();

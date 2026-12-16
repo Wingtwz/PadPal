@@ -43,6 +43,19 @@ impl Editor {
         }
     }
 
+    // Keep the updater separate from the editor authorized to write profiles.
+    pub(super) fn check_updates(profile: &Path, session: u32, owner: &str) -> io::Result<()> {
+        let user = SessionUser::query(session)?;
+        if user.sid()? != owner {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let image = Self::installed(profile)
+            .image
+            .ok_or(io::ErrorKind::NotFound)?;
+        user.start_editor(&image, true)?;
+        Ok(())
+    }
+
     pub fn available(&self) -> bool {
         self.image.is_some()
     }
@@ -66,7 +79,7 @@ impl Editor {
             show_existing(pid);
             return Ok(pid);
         }
-        self.child = Some(user.start_editor(image)?);
+        self.child = Some(user.start_editor(image, false)?);
         self.live_pid().ok_or(io::ErrorKind::BrokenPipe.into())
     }
 

@@ -5,18 +5,37 @@ using System.Net.Http;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 
 namespace DesktopController;
 
 public partial class MainWindow
 {
-    private static readonly string CurrentVersion =
+    internal static readonly string CurrentVersion =
         FileVersionInfo.GetVersionInfo(typeof(MainWindow).Assembly.Location).ProductVersion!;
     private InstallerRelease? availableUpdate;
     private bool checkingUpdates;
     private int? downloadPercent;
     private string? updateMessage;
     private ContentControl? updatePanel;
+
+    private EventWaitHandle? busyMarker;
+
+    // Mirror the manual install guard for the independent startup prompt.
+    private void UpdateInstallGuard()
+    {
+        if (lifetime.IsCancellationRequested || App.IsDev) return;
+        if (draft?.Dirty == true || saving || managing || downloadPercent != null)
+        {
+            try { busyMarker ??= new(false, EventResetMode.ManualReset, UpdatePrompt.BusyMarker); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or WaitHandleCannotBeOpenedException) { }
+        }
+        else
+        {
+            busyMarker?.Dispose();
+            busyMarker = null;
+        }
+    }
 
     private UIElement UpdateCard()
     {
@@ -33,13 +52,37 @@ public partial class MainWindow
             downloadPercent is int percent ? $"{T("Descargando…")} {percent} %" :
             availableUpdate == null ? T("Buscar actualizaciones") : T("Descargar e instalar");
         var button = CommandButton(action, RunUpdate, !App.IsDev && !busy);
-        var hint = App.IsDev ? T("Búsqueda desactivada en desarrollo.") :
-            updateMessage != null ? T(updateMessage) :
-            availableUpdate is { } release ? $"{T("Disponible")} {release.Version}" +
-                (release.Preview ? T(" · Preliminar") : "") : T("Incluye versiones preliminares.");
-        var row = Row($"{T("Versión actual")} {CurrentVersion}", button, hint);
+        var hint = Label("", 13, false, true);
+        if (!App.IsDev && updateMessage == null && availableUpdate is { } release)
+        {
+            var text = $"{T("Disponible")} {release.Version}" + (release.Preview ? T(" · Preliminar") : "");
+            var link = new Hyperlink(new Run(text)) { NavigateUri = release.NotesUrl, ToolTip = T("Ver novedades") };
+            link.SetResourceReference(Hyperlink.ForegroundProperty, "Accent");
+            link.RequestNavigate += (_, e) =>
+            {
+                e.Handled = true;
+                try { release.OpenNotes(); }
+                catch (Win32Exception)
+                {
+                    updateMessage = "No se pudieron abrir las novedades.";
+                    RenderUpdates();
+                }
+            };
+            hint.Inlines.Add(link);
+        }
+        else
+        {
+            hint.Text = App.IsDev ? T("Búsqueda desactivada en desarrollo.") :
+                T(updateMessage ?? "Incluye versiones preliminares.");
+        }
+        var row = RowWithHint($"{T("Versión actual")} {CurrentVersion}", button, hint);
         var content = new StackPanel();
         content.Children.Add(row);
+        var automatic = T("Buscar actualizaciones al iniciar");
+        var automaticRow = Row(automatic, Setting(automatic, !App.IsDev && preferences.AutoCheckUpdates,
+            App.IsDev ? null : enabled => SavePreferences(preferences with { AutoCheckUpdates = enabled })));
+        automaticRow.Margin = new Thickness(0, 14, 0, 0);
+        content.Children.Add(automaticRow);
         if (downloadPercent is int value)
         {
             var bar = new ProgressBar { Height = 5, Value = value, Margin = new Thickness(0, 12, 0, 0) };
@@ -78,6 +121,7 @@ public partial class MainWindow
                 return;
             }
             downloadPercent = 0;
+            UpdateInstallGuard();
             RenderUpdates();
             var progress = new Progress<int>(value =>
             {
@@ -85,15 +129,7 @@ public partial class MainWindow
                 downloadPercent = value;
                 RenderUpdates();
             });
-            await availableUpdate.DownloadAsync(progress, path =>
-            {
-                if (draft?.Dirty == true || saving || managing) throw new InvalidOperationException();
-                var installer = Process.Start(new ProcessStartInfo(path)
-                {
-                    UseShellExecute = true, Verb = "runas", WorkingDirectory = Environment.SystemDirectory
-                }) ?? throw new IOException();
-                _ = CleanupInstaller(installer, path);
-            }, stop);
+            await availableUpdate.InstallAsync(progress, () => draft?.Dirty != true && !saving && !managing, stop);
             updateMessage = "Instalador iniciado.";
             availableUpdate = null;
         }
@@ -110,17 +146,8 @@ public partial class MainWindow
         {
             checkingUpdates = false;
             downloadPercent = null;
+            UpdateInstallGuard();
             if (!stop.IsCancellationRequested) RenderUpdates();
         }
-    }
-
-    private static async Task CleanupInstaller(Process installer, string path)
-    {
-        using (installer)
-        {
-            try { await installer.WaitForExitAsync().ConfigureAwait(false); }
-            catch (Exception e) when (e is Win32Exception or InvalidOperationException) { return; }
-        }
-        InstallerRelease.Cleanup(path);
     }
 }

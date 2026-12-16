@@ -23,6 +23,34 @@ internal static class ReleaseChecks
         Check(InstallerRelease.Compare("0.1.10", "0.1.9") > 0);
         Check(InstallerRelease.Compare("0.2.0-beta", "0.1.9") > 0);
 
+        var temp = Directory.CreateTempSubdirectory("StartupUpdates-");
+        var preferences = Path.Combine(temp.FullName, "Preferences.json");
+        try
+        {
+            var startup = new StartupUpdates(preferences);
+            int calls = 0;
+            Task<InstallerRelease?> Find(string current, CancellationToken _)
+            {
+                calls++;
+                return Task.FromResult(InstallerRelease.Select(releases, current));
+            }
+            Check(await startup.FindAsync(true, "0.1.3", Find) == null && calls == 0);
+            new LocalSettings(AutoCheckUpdates: false).Save(preferences);
+            Check(await startup.FindAsync(false, "0.1.3", Find) == null && calls == 0);
+            File.WriteAllText(preferences, """{"Language":"en"}""");
+            Check(await startup.FindAsync(false, "0.1.3", Find) is { Preview: true } && calls == 1);
+            Check(await startup.FindAsync(false, "0.1.4", Find) == null);
+            Check(await startup.FindAsync(false, "0.1.3", (_, _) => throw new System.Net.Http.HttpRequestException()) == null);
+            Check(await startup.FindAsync(false, "0.1.3", (_, _) => throw new OperationCanceledException()) == null);
+            startup.Skip("0.1.4");
+            Check(await new StartupUpdates(preferences).FindAsync(false, "0.1.3", Find) == null);
+            Check(await Find("0.1.3", default) is { Version: "0.1.4" });
+            releases = [.. releases, Item("0.1.5-beta.1", true)];
+            Check(await startup.FindAsync(false, "0.1.3", Find) is { Version: "0.1.5-beta.1" });
+            Check(LocalSettings.Load(preferences, out _).Language == "en");
+        }
+        finally { temp.Delete(true); }
+
         var progress = new Progress<int>();
         foreach (var size in new[] { 3, 4, 5 })
         {

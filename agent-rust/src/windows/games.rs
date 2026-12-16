@@ -19,6 +19,10 @@ fn covers(client: RECT, monitor: RECT) -> bool {
         && client.bottom >= monitor.bottom - 1
 }
 
+pub(super) fn foreground_fullscreen() -> bool {
+    fullscreen(unsafe { GetForegroundWindow() })
+}
+
 fn fullscreen(window: HWND) -> bool {
     unsafe {
         if window.is_null()

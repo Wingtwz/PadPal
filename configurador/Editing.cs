@@ -39,6 +39,7 @@ public partial class MainWindow
 
     private void UpdateChanges()
     {
+        UpdateInstallGuard();
         Changes.Visibility = draft is { Dirty: true } or { CanRedo: true } or { CanUndo: true }
             ? Visibility.Visible : Visibility.Collapsed;
         ChangeState.Text = draft?.Dirty == true ? T("Cambios sin guardar") : T("Sin cambios");

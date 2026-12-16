@@ -297,6 +297,8 @@ fn run_agent(
     let mut foreground = Foreground::default();
     let mut test_rumble = false;
     let mut monitor = sdl::Monitor::default();
+    let mut update_owner = service_owner.clone().filter(|_| !DEV);
+    let mut next_update_check = start + Duration::from_secs(30);
     let mut editor_capture: Option<(u32, Instant)> = None;
     let queries = ipc::listen(
         Some(profile_path),
@@ -352,6 +354,22 @@ fn run_agent(
         let elapsed = now.duration_since(previous).as_secs_f64().min(0.016);
         previous = now;
         let normal = tray.can_move(now);
+        if normal && update_owner.is_some() && now >= next_update_check {
+            next_update_check = now + Duration::from_secs(3);
+            let mut session = 0;
+            if unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &mut session) } != 0
+                && unsafe { WTSGetActiveConsoleSessionId() } == session
+                && !games::foreground_fullscreen()
+            {
+                let profile_path = profile_path.to_owned();
+                let owner = update_owner.take().unwrap();
+                let _ = std::thread::Builder::new()
+                    .name("update-check".into())
+                    .spawn(move || {
+                        let _ = editor::Editor::check_updates(&profile_path, session, &owner);
+                    });
+            }
+        }
         monitor.expire(now, normal && !(started_in_winlogon && !seen_default));
         let secure = protected && !normal && tray::input_desktop_is("Winlogon");
         started_in_winlogon |= secure;

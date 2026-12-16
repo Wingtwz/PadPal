@@ -51,7 +51,10 @@ public partial class MainWindow
         return card;
     }
 
-    private static DockPanel Row(string title, FrameworkElement control, string? hint = null)
+    private static DockPanel Row(string title, FrameworkElement control, string? hint = null) =>
+        RowWithHint(title, control, hint == null ? null : Label(hint, 13, false, true));
+
+    private static DockPanel RowWithHint(string title, FrameworkElement control, TextBlock? hint)
     {
         var row = new DockPanel();
         DockPanel.SetDock(control, Dock.Right);
@@ -59,7 +62,7 @@ public partial class MainWindow
         row.Children.Add(control);
         var labels = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         labels.Children.Add(Label(title));
-        if (hint != null) labels.Children.Add(Label(hint, 13, false, true));
+        if (hint != null) labels.Children.Add(hint);
         row.Children.Add(labels);
         return row;
     }

@@ -60,7 +60,7 @@ public partial class MainWindow : Window
         };
         ApplyButton.Click += (_, _) => SaveDraft();
         ValidateButton.Click += (_, _) => ValidateDraft();
-        Closed += (_, _) => lifetime.Cancel();
+        Closed += (_, _) => { lifetime.Cancel(); busyMarker?.Dispose(); };
         UpdateWindowIcon();
         SourceInitialized += (_, _) => UpdateWindowIcon();
         DpiChanged += (_, _) => Dispatcher.InvokeAsync(UpdateWindowIcon);
@@ -136,24 +136,35 @@ public partial class MainWindow : Window
 
     private Brush Paint(string key) => (Brush)FindResource(key);
 
+    internal static void StyleDialog(Window window, LocalSettings settings)
+    {
+        ApplyColors(window.Resources, Themes.FirstOrDefault(t => t.Name == settings.Theme) ?? Themes[0]);
+        window.FontFamily = InterfaceFont(settings.CustomFont);
+    }
+
+    private static void ApplyColors(ResourceDictionary resources, Palette palette)
+    {
+        resources["Bg"] = ColorBrush(palette.Bg);
+        resources["Low"] = ColorBrush(palette.Low);
+        resources["Ink"] = ColorBrush(palette.Ink);
+        resources["Card"] = ColorBrush(palette.Card);
+        resources["Accent"] = ColorBrush(palette.Accent);
+        resources["NavigationFocus"] = ColorBrush("33" + palette.Accent);
+        resources["Shell"] = ColorBrush(palette.Shell);
+        resources["Key"] = ColorBrush(palette.Key);
+        bool light = palette.Name == "Arena";
+        resources["Connected"] = ColorBrush(light ? "20734A" : "74D69B");
+        resources["Connecting"] = ColorBrush(light ? "A55B08" : "F4BA58");
+        resources["Disconnected"] = ColorBrush(light ? "B02E35" : "FF8585");
+        resources["On"] = ColorBrush(palette.Name == "Arena" ? "ffffff" : "101512");
+        foreach (var (name, alpha) in new[] { ("Line", "3d"), ("Rule", "82"), ("Muted", "ba"), ("Hover", "1a"), ("Edge", "14") })
+            resources[name] = ColorBrush(alpha + palette.Ink);
+    }
+
     private void ApplyTheme(Palette palette)
     {
         theme = palette;
-        Resources["Bg"] = ColorBrush(theme.Bg);
-        Resources["Low"] = ColorBrush(theme.Low);
-        Resources["Ink"] = ColorBrush(theme.Ink);
-        Resources["Card"] = ColorBrush(theme.Card);
-        Resources["Accent"] = ColorBrush(theme.Accent);
-        Resources["NavigationFocus"] = ColorBrush("33" + theme.Accent);
-        Resources["Shell"] = ColorBrush(theme.Shell);
-        Resources["Key"] = ColorBrush(theme.Key);
-        bool light = palette.Name == "Arena";
-        Resources["Connected"] = ColorBrush(light ? "20734A" : "74D69B");
-        Resources["Connecting"] = ColorBrush(light ? "A55B08" : "F4BA58");
-        Resources["Disconnected"] = ColorBrush(light ? "B02E35" : "FF8585");
-        Resources["On"] = ColorBrush(theme.Name == "Arena" ? "ffffff" : "101512");
-        foreach (var (name, alpha) in new[] { ("Line", "3d"), ("Rule", "82"), ("Muted", "ba"), ("Hover", "1a"), ("Edge", "14") })
-            Resources[name] = ColorBrush(alpha + theme.Ink);
+        ApplyColors(Resources, palette);
         foreach (var (name, sample) in samples)
         {
             var (button, frame) = sample;
@@ -164,7 +175,9 @@ public partial class MainWindow : Window
         }
     }
 
-    private void SetFont(bool custom) => FontFamily = custom
+    private void SetFont(bool custom) => FontFamily = InterfaceFont(custom);
+
+    private static FontFamily InterfaceFont(bool custom) => custom
         ? new FontFamily(new Uri("pack://application:,,,/DesktopController;component/"), "./Fonts/#Geom")
         : SystemFonts.MessageFontFamily;
 

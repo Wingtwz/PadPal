@@ -139,6 +139,7 @@ public partial class MainWindow
             ["Cancelar", "Continuar"]);
         if (action is "" or "Cancelar") return;
         managing = true;
+        UpdateInstallGuard();
         notice = "Actualizando el servicio…";
         Navigate(0);
         try

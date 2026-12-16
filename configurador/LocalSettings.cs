@@ -5,7 +5,8 @@ using System.Text.Json;
 
 namespace DesktopController;
 
-internal sealed record LocalSettings(string Theme = "Salvia", bool CustomFont = true, string? SdlPath = null, string Language = "es")
+internal sealed record LocalSettings(string Theme = "Salvia", bool CustomFont = true, string? SdlPath = null, string Language = "es",
+    bool AutoCheckUpdates = true)
 {
     // Only publish display flags. The service must not load files from a user's preferences.
     internal int KeyboardFlags => (Theme switch { "Lavanda" => 1, "Arena" => 2, "Grafito" => 3, _ => 0 })
