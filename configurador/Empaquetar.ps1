@@ -2,8 +2,7 @@
 param(
     [string] $Cache = (Join-Path $PSScriptRoot '..\.tools'),
     [string] $Iscc,
-    [switch] $SinRed,
-    [switch] $Dev
+    [switch] $SinRed
 )
 $ErrorActionPreference = 'Stop'
 $Cache = [IO.Directory]::CreateDirectory($Cache).FullName
@@ -43,7 +42,7 @@ $v = $sdl.version
 $zip = Get-VerifiedDependency "https://github.com/libsdl-org/SDL/releases/download/release-$v/SDL3-$v-win32-x64.zip" $sdl.archiveSha256 SHA256
 $runtime = Get-VerifiedDependency 'https://builds.dotnet.microsoft.com/dotnet/WindowsDesktop/10.0.16/windowsdesktop-runtime-10.0.16-win-x64.exe' '1E4789B5CAE57483BF4F2F1E8FE7580E0FEC466FB440EEFD39230765B2EED77F32BCBE661CA3BC68450446FFB082798C3E628A0388F53096A738A464BF13D58D' SHA512
 
-& "$PSScriptRoot\Publicar.ps1" -Destino $stage -Dev:$Dev
+& "$PSScriptRoot\Publicar.ps1" -Destino $stage
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $folder = [IO.Directory]::CreateDirectory("$stage\SDL").FullName
 $archive = [IO.Compression.ZipFile]::OpenRead($zip)

@@ -34,12 +34,15 @@ fn shift_keeps_both_sticks_available_while_desktop_is_off() {
     assert_eq!(stick_outputs(false, false, true), (true, false));
 }
 
-pub(crate) const DEV: bool = cfg!(any(debug_assertions, feature = "dev"));
-pub(crate) const APP_VERSION: &str = if DEV {
-    concat!(env!("CARGO_PKG_VERSION"), "-dev")
-} else {
-    env!("CARGO_PKG_VERSION")
-};
+pub(crate) const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+#[allow(dead_code)]
+pub(crate) const DEV: bool = matches!(env!("CARGO_PKG_VERSION_PRE").as_bytes(), b"dev");
+
+#[cfg(test)]
+#[test]
+fn development_flag_matches_version() {
+    assert_eq!(DEV, APP_VERSION.ends_with("-dev"));
+}
 
 mod admin_windows;
 mod editor;
