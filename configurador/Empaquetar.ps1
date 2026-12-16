@@ -8,7 +8,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $Cache = [IO.Directory]::CreateDirectory($Cache).FullName
 $stage = Join-Path $PSScriptRoot ('obj\Alpha\' + [guid]::NewGuid().ToString('N'))
-$output = Join-Path $PSScriptRoot 'bin\Alpha'
+$output = Join-Path $PSScriptRoot 'bin'
 if (!$Iscc) {
     $Iscc = @((Join-Path $Cache 'Inno6\ISCC.exe'),
         "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
