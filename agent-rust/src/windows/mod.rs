@@ -17,6 +17,23 @@ fn localized(es: &'static str, en: &'static str) -> &'static str {
     }
 }
 
+// Shift shares the Desktop stick settings even when Desktop is paused.
+// The on-screen keyboard keeps the cursor and reserves the scroll stick.
+fn stick_outputs(desktop: bool, shift: bool, keyboard_open: bool) -> (bool, bool) {
+    let active = desktop || shift;
+    (active || keyboard_open, active && !keyboard_open)
+}
+
+#[cfg(test)]
+#[test]
+fn shift_keeps_both_sticks_available_while_desktop_is_off() {
+    assert_eq!(stick_outputs(false, false, false), (false, false));
+    assert_eq!(stick_outputs(false, true, false), (true, true));
+    assert_eq!(stick_outputs(true, false, false), (true, true));
+    assert_eq!(stick_outputs(false, true, true), (true, false));
+    assert_eq!(stick_outputs(false, false, true), (true, false));
+}
+
 mod admin_windows;
 mod editor;
 mod gamepad_filter;
@@ -557,7 +574,8 @@ fn run_agent(
                     pad.toggle_rumble(engine.desktop_on);
                 }
             }
-            if desktop || keyboard.is_open() {
+            let (cursor_enabled, scroll_enabled) = stick_outputs(desktop, shift, keyboard.is_open());
+            if cursor_enabled {
                 if let Some(mapping) = &engine.profile.cursor {
                     let ([x, y], active) = cursor.read(pad, mapping, elapsed);
                     moving |= active;
@@ -568,7 +586,7 @@ fn run_agent(
             } else {
                 cursor.reset();
             }
-            if desktop && !keyboard.is_open() {
+            if scroll_enabled {
                 if let Some(mapping) = &engine.profile.scroll {
                     let ([x, y], active) = scroll.read_wheel(pad, mapping, elapsed);
                     moving |= active;
