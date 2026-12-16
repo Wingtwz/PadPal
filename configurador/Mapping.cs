@@ -309,6 +309,10 @@ public partial class MainWindow
                 LargeChange = step * 5, IsSnapToTickEnabled = true, IsEnabled = Editable,
                 Margin = new Thickness(0, 6, 0, 0), Foreground = Paint("Accent")
             };
+            // WPF cuenta los pasos desde el mínimo, que para el cursor puede ser 1 o 0,1.
+            if (role == "cursor" && key == "speed")
+                slider.Ticks = new System.Windows.Media.DoubleCollection(
+                    Enumerable.Range(1, (int)(max / step)).Select(i => i * step));
             System.Windows.Automation.AutomationProperties.SetName(slider, title);
             void ShowValue() => label.Text = $"{title} · {slider.Value:0.##}";
             ShowValue();
@@ -339,7 +343,7 @@ public partial class MainWindow
                 bool cursor = action.Value == "Cursor";
                 var role = cursor ? "cursor" : "scroll";
                 Range(T("Zona muerta (%)"), role, "deadZone", action.DeadZone, 0, 95, 1);
-                Range(T("Velocidad"), role, "speed", action.Speed, cursor && action.Speed >= 1 ? 1 : .1, cursor ? 5000 : 60, cursor ? 1 : .1);
+                Range(T("Velocidad"), role, "speed", action.Speed, cursor && action.Speed >= 1 ? 1 : .1, cursor ? 5000 : 60, cursor ? 50 : .1);
                 Range(T("Aceleración"), role, "acceleration", action.Acceleration, 1, 4, .1);
             }
         }
