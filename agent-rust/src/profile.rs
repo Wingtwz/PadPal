@@ -31,7 +31,8 @@ pub struct Profile {
     pub scroll: Option<Cursor>,
     pub controls: Vec<Control>,
     pub toggle: Vec<usize>,
-    pub shift: Option<usize>,
+    pub toggle_hold_ms: u64,
+    pub shift: Vec<usize>,
     pub desktop: HashMap<usize, Action>,
     pub shift_map: HashMap<usize, Action>,
     pub suspend: HashSet<String>,
@@ -80,6 +81,8 @@ struct Desktop {
     #[serde(rename = "vibrateOnToggle", default = "default_true")]
     vibrate_on_toggle: bool,
     toggle: Vec<String>,
+    #[serde(rename = "toggleHoldMs", default = "default_toggle_hold_ms")]
+    toggle_hold_ms: u64,
     cursor: Option<Stick>,
     scroll: Option<Stick>,
     bindings: Bindings,
@@ -89,8 +92,16 @@ struct Desktop {
 #[serde(deny_unknown_fields)]
 struct Shift {
     enabled: bool,
-    modifier: Option<String>,
+    modifier: Option<Modifier>,
     bindings: Bindings,
+}
+
+// Existing JSON v1 profiles store a single modifier as a string.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Modifier {
+    Single(String),
+    Chord(Vec<String>),
 }
 
 #[derive(Default, Deserialize)]
@@ -184,6 +195,10 @@ impl Stick {
     }
 }
 
+fn default_toggle_hold_ms() -> u64 {
+    700
+}
+
 fn default_true() -> bool {
     true
 }
@@ -248,6 +263,9 @@ impl Profile {
         if doc.name.trim().is_empty() {
             return Err("Supply a profile name.".into());
         }
+        if !(300..=2000).contains(&doc.desktop.toggle_hold_ms) {
+            return Err("Desktop hold time must be between 300 and 2000 ms.".into());
+        }
         let dedicated = doc.dedicated_sticks;
         let mut profile = Self {
             source: source.to_owned(),
@@ -257,7 +275,8 @@ impl Profile {
             scroll: doc.desktop.scroll.map(|s| s.validate(60.0)).transpose()?,
             controls: vec![],
             toggle: vec![],
-            shift: None,
+            toggle_hold_ms: doc.desktop.toggle_hold_ms,
+            shift: vec![],
             desktop: HashMap::new(),
             shift_map: HashMap::new(),
             suspend: HashSet::new(),
@@ -271,16 +290,23 @@ impl Profile {
             }
             profile.toggle.push(index);
         }
-        let mut named_shift = None;
-        if let Some(id) = doc.shift.modifier {
+        let modifiers = match doc.shift.modifier {
+            Some(Modifier::Single(id)) => vec![id],
+            Some(Modifier::Chord(ids)) if (1..=2).contains(&ids.len()) => ids,
+            None if !doc.shift.enabled => Vec::new(),
+            _ => return Err("Choose one or two distinct buttons for Shift.".into()),
+        };
+        let mut named_shift = Vec::new();
+        for id in modifiers {
             let control = parse_control(&id, dedicated)?;
             if !matches!(control, Control::Pad(_) | Control::Button(_)) {
-                return Err("Choose a button to hold for Shift.".into());
+                return Err("Choose one or two distinct buttons for Shift.".into());
             }
-            named_shift = Some(intern(&mut profile.controls, control));
-        }
-        if doc.shift.enabled {
-            profile.shift = Some(named_shift.ok_or("Choose a button to hold for Shift.")?);
+            let index = intern(&mut profile.controls, control);
+            if named_shift.contains(&index) {
+                return Err("Choose one or two distinct buttons for Shift.".into());
+            }
+            named_shift.push(index);
         }
         let suspension = doc.foreground_suspension;
         for exe in suspension.executables {
@@ -328,31 +354,42 @@ impl Profile {
                 }
             }
         }
-        if profile.toggle.len() < 2
-            || named_shift.is_some_and(|index| profile.toggle.contains(&index))
+        if !(1..=2).contains(&profile.toggle.len())
+            || named_shift
+                .iter()
+                .any(|index| profile.toggle.contains(index))
         {
-            return Err(
-                "The Desktop shortcut needs at least two controls distinct from Shift.".into(),
-            );
+            return Err("Choose one or two Desktop controls distinct from Shift.".into());
         }
         if dedicated
             && !matches!((&profile.cursor, &profile.scroll), (Some(a), Some(b)) if a.horizontal_axis != b.horizontal_axis)
         {
             return Err("Use one stick for the cursor and the other for scrolling.".into());
         }
-        if let Some(index) = named_shift {
-            if profile.desktop.contains_key(&index) || profile.shift_map.contains_key(&index) {
-                return Err("A layer shortcut control is also assigned to an action.".into());
-            }
+        let assigned = |index: &usize| {
+            profile.desktop.contains_key(index) || profile.shift_map.contains_key(index)
+        };
+        if profile.toggle.len() == 1 && assigned(&profile.toggle[0]) {
+            return Err("A single Desktop shortcut button must be unassigned.".into());
+        }
+        if named_shift.iter().any(assigned) {
+            return Err("A layer shortcut control is also assigned to an action.".into());
+        }
+        if doc.shift.enabled {
+            profile.shift = named_shift;
         }
         Ok(profile)
     }
 
-    pub fn control_is_needed(&self, index: usize, available_shift: Option<usize>) -> bool {
+    pub fn shift_active(&self, down: &[bool]) -> bool {
+        !self.shift.is_empty() && self.shift.iter().all(|&index| down[index])
+    }
+
+    pub fn control_is_needed(&self, index: usize, available_shift: bool) -> bool {
         self.desktop.contains_key(&index)
             || self.toggle.contains(&index)
-            || available_shift
-                .is_some_and(|shift| shift == index || self.shift_map.contains_key(&index))
+            || (available_shift
+                && (self.shift.contains(&index) || self.shift_map.contains_key(&index)))
     }
 }
 
@@ -550,10 +587,7 @@ mod tests {
         let base = Profile::parse(BASE).unwrap();
         assert_eq!(base.desktop.len(), 14);
         assert_eq!(base.shift_map.len(), 5);
-        assert_eq!(
-            base.controls[base.shift.unwrap()],
-            Control::Pad("guide".into())
-        );
+        assert_eq!(base.controls[base.shift[0]], Control::Pad("guide".into()));
         assert_eq!(
             base.toggle
                 .iter()
@@ -614,12 +648,52 @@ mod tests {
     }
 
     #[test]
+    fn shortcuts_validate_duration_length_and_exclusivity_in_both_layers() {
+        use serde_json::json;
+        let mut doc: serde_json::Value = serde_json::from_str(BASE).unwrap();
+        assert_eq!(Profile::parse(BASE).unwrap().toggle_hold_ms, 700);
+        for duration in [299, 2001] {
+            doc["desktop"]["toggleHoldMs"] = json!(duration);
+            assert!(Profile::parse(&doc.to_string()).is_err());
+        }
+        doc["desktop"]["toggleHoldMs"] = json!(850);
+        for shortcut in [
+            json!([]),
+            json!(["pad:a"]),
+            json!(["pad:back"]),
+            json!(["pad:guide"]),
+            json!(["button:1", "button:2", "button:3"]),
+        ] {
+            doc["desktop"]["toggle"] = shortcut;
+            assert!(Profile::parse(&doc.to_string()).is_err());
+        }
+        doc["desktop"]["toggle"] = json!(["button:0"]);
+        for modifier in [
+            json!([]),
+            json!(["pad:guide", "pad:a"]),
+            json!(["pad:guide", "pad:back"]),
+            json!(["button:1", "button:01"]),
+            json!(["button:1", "button:0"]),
+            json!(["button:1", "button:2", "button:3"]),
+        ] {
+            doc["shift"]["modifier"] = modifier;
+            assert!(Profile::parse(&doc.to_string()).is_err());
+        }
+        doc["shift"]["modifier"] = json!(["pad:guide", "button:1"]);
+        let p = Profile::parse(&doc.to_string()).unwrap();
+        assert_eq!(p.toggle_hold_ms, 850);
+        assert_eq!(p.shift.len(), 2);
+        doc["shift"]["enabled"] = json!(false);
+        assert!(Profile::parse(&doc.to_string()).unwrap().shift.is_empty());
+    }
+
+    #[test]
     fn keeps_disabled_shift_and_validates_suspension() {
         let mut v: serde_json::Value = serde_json::from_str(BASE).unwrap();
         v["shift"] = serde_json::json!({"enabled":false,"modifier":"pad:misc1","bindings":{"pad:x":{"type":"onScreenKeyboard"}}});
         v["foregroundSuspension"] = serde_json::json!({"enabled":true,"executables":["GAME.EXE"]});
         let p = Profile::parse(&v.to_string()).unwrap();
-        assert!(p.shift.is_none() && p.shift_map.len() == 1 && p.suspend.contains("game.exe"));
+        assert!(p.shift.is_empty() && p.shift_map.len() == 1 && p.suspend.contains("game.exe"));
         v["foregroundSuspension"]["executables"][0] = serde_json::json!("folder/game.exe");
         assert!(Profile::parse(&v.to_string()).is_err());
     }

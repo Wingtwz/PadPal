@@ -111,8 +111,10 @@ public partial class MainWindow
     private static string Explain(string error) => error switch
     {
         "A layer shortcut control is also assigned to an action." => T("El modificador de Shift debe quedar libre de otras asignaciones."),
-        "The Desktop shortcut needs at least two controls distinct from Shift." => T("Elige al menos dos botones de Escritorio diferentes del modificador de Shift."),
-        "Choose a button to hold for Shift." => T("Elige un botón como modificador de Shift."),
+        "Choose one or two Desktop controls distinct from Shift." => T("Elige uno o dos botones de Escritorio diferentes de los de Shift."),
+        "Choose one or two distinct buttons for Shift." => T("Elige uno o dos botones distintos para Shift."),
+        "A single Desktop shortcut button must be unassigned." => T("Este botón ya tiene una acción. Añade otro botón o elige uno libre."),
+        "Desktop hold time must be between 300 and 2000 ms." => T("El tiempo de pulsación debe estar entre 300 y 2000 ms."),
         "Use one stick for the cursor and the other for scrolling." => T("Asigna un stick al cursor y el otro al desplazamiento."),
         _ => ProfileError(error)
     };
@@ -173,7 +175,7 @@ public partial class MainWindow
     }
 
     private string Prompt(string title, string message, string[] choices,
-        Action<Window, StackPanel, TextBlock>? setup = null, bool separateLastAction = false)
+        Action<Window, StackPanel, TextBlock>? setup = null, bool separateLastAction = false, Button? primaryButton = null)
     {
         if (dialog != null) return "";
         var box = new StackPanel { Margin = new Thickness(22) };
@@ -197,7 +199,9 @@ public partial class MainWindow
             : new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
         foreach (var choice in choices)
         {
-            var b = CommandButton(choice, () => { answer = choice; popup.Close(); });
+            var b = choice == choices.Last() && primaryButton != null ? primaryButton : new Button();
+            b.Content = T(choice);
+            b.Click += (_, _) => { answer = choice; popup.Close(); };
             if (separateLastAction)
             {
                 if (choice == choices.Last()) DockPanel.SetDock(b, Dock.Right);
@@ -223,7 +227,8 @@ public partial class MainWindow
 
     private Button ShortcutButton(bool shift)
     {
-        string label = shift ? T("Modificador · ") + T(Preview.Modifier) : T("Atajo · ") + ControlNames(Preview.Shortcut);
+        string label = shift ? T("Modificador · ") + AppliedProfile.ShortcutLabel(Preview.Modifier)
+            : T("Atajo · ") + AppliedProfile.ShortcutLabel(Preview.Shortcut);
         var button = CommandButton(label, () => PickShortcut(shift), Editable);
         var content = new DockPanel();
         var pencil = new System.Windows.Shapes.Path
@@ -260,40 +265,103 @@ public partial class MainWindow
         var down = ButtonsDown(sample);
         foreach (var i in sample.Raw)
             if (pad.Kind < 0 || RawButtons(pad).Contains(i)) down.Add($"button:{i}");
-        if (FreshPress(sample.Id, down) is string id) pick?.Invoke(id);
+        if (inputId == sample.Id && previousButtons != null)
+            foreach (var id in down.Except(previousButtons)) pick?.Invoke(id);
+        inputId = sample.Id;
+        previousButtons = down;
     }
 
     private void PickShortcut(bool shift)
     {
-        var codes = new List<string>();
+        var codes = (shift ? Preview.Modifier : Preview.Shortcut).ToList();
+        int holdMs = Preview.ToggleHoldMs;
+        var accept = new Button { IsDefault = true };
         var answer = Prompt(shift ? T("Modificador de Shift") : T("Combinación de Escritorio"),
-            shift ? T("Pulsa un botón o elígelo aquí.") : T("Elige dos botones distintos. Puedes usarlos por separado para otras acciones. Mantenlos juntos durante 700 ms para alternar Escritorio."),
-            shift ? ["Cancelar", "Quitar modificador"] : ["Cancelar"], (popup, box, body) =>
+            shift ? T("Elige uno o dos botones libres. Shift se activa mientras los mantienes pulsados.") :
+                T("Elige un botón libre o dos botones que también puedas usar por separado."),
+            shift ? ["Cancelar", "Quitar modificador", "Aceptar"] : ["Cancelar", "Aceptar"], (_, box, _) =>
             {
-                var options = new WrapPanel { Margin = new Thickness(0, 0, 0, 12) };
-                pick = id =>
+                var selection = Label("", 16, true);
+                var hint = Label("", 13, false, true);
+                var options = new WrapPanel { Margin = new Thickness(-3, 10, -3, 12) };
+                var buttons = new Dictionary<string, ToggleButton>();
+                void Refresh()
+                {
+                    selection.Text = AppliedProfile.ShortcutLabel(codes);
+                    foreach (var (id, button) in buttons)
+                        button.IsChecked = codes.Any(code => AppliedProfile.Id(code) == id);
+                    string? error = Preview.ShortcutError(shift, codes);
+                    accept.IsEnabled = codes.Count > 0 && error == null;
+                    hint.Text = T(error ?? "Pulsa los botones del mando o selecciónalos aquí.");
+                }
+                void Select(string id)
                 {
                     if (id is "LeftStick" or "RightStick" || shift && id is "LT" or "RT") return;
-                    string code = AppliedProfile.Code(id);
-                    if (codes.Contains(code)) return;
-                    codes.Add(code);
-                    if (codes.Count == (shift ? 1 : 2)) popup.Close();
-                    else body.Text = T(id) + " + …";
+                    if (codes.RemoveAll(code => AppliedProfile.Id(code) == id) == 0)
+                    {
+                        if (codes.Count == 2) codes.Clear();
+                        codes.Add(AppliedProfile.Code(id));
+                    }
+                    Refresh();
+                }
+                bool firstPress = true;
+                pick = id =>
+                {
+                    if (shift && id is "LT" or "RT") return;
+                    if (firstPress) codes.Clear();
+                    firstPress = false;
+                    Select(id);
                 };
                 var devices = agent?.Frame?.Devices;
                 var pad = devices?.FirstOrDefault(d => d.Active) ?? devices?.FirstOrDefault();
                 var ids = PadPreview.ForDevice(pad).Where(c => !c.IsMovement).Select(c => c.Id)
                     .Concat((pad?.Mapped ?? []).Select(i => StandardButtons[i]))
-                    .Concat(pad == null ? [] : RawButtons(pad).Select(i => $"button:{i}")).Distinct();
+                    .Concat(pad == null ? [] : RawButtons(pad).Select(i => $"button:{i}"))
+                    .Concat(codes.Select(AppliedProfile.Id)).Distinct();
                 foreach (var id in ids)
                 {
                     if (shift && id is "LT" or "RT") continue;
-                    var b = CommandButton(id, () => pick?.Invoke(id));
-                    b.Margin = new Thickness(3);
-                    options.Children.Add(b);
+                    var button = new ToggleButton
+                    {
+                        Content = T(id), Style = (Style)FindResource("ModifierButton"),
+                        Margin = new Thickness(3), MinWidth = shift ? 81 : 66
+                    };
+                    button.Click += (_, _) => { firstPress = false; Select(id); };
+                    buttons.Add(id, button);
+                    options.Children.Add(button);
                 }
+                Refresh();
+                box.Children.Add(selection);
+                box.Children.Add(hint);
                 box.Children.Add(options);
-            });
+                if (shift) return;
+
+                var duration = Label("");
+                var slider = new Slider
+                {
+                    Minimum = 300, Maximum = 2000, Value = holdMs, TickFrequency = 50,
+                    SmallChange = 50, LargeChange = 100, IsSnapToTickEnabled = true,
+                    Margin = new Thickness(0, 8, 0, 16), Foreground = Paint("Accent")
+                };
+                AutomationProperties.SetName(slider, T("Tiempo de pulsación"));
+                var reset = CommandButton(T("Predeterminado"), () => slider.Value = AppliedProfile.DefaultToggleHoldMs);
+                reset.ToolTip = $"{AppliedProfile.DefaultToggleHoldMs} ms";
+                var header = new DockPanel { Margin = new Thickness(0, 6, 0, 0) };
+                DockPanel.SetDock(reset, Dock.Right);
+                header.Children.Add(reset);
+                header.Children.Add(duration);
+                void UpdateDuration()
+                {
+                    holdMs = (int)slider.Value;
+                    duration.Text = $"{T("Tiempo de pulsación")} · {holdMs} ms";
+                    reset.IsEnabled = holdMs != AppliedProfile.DefaultToggleHoldMs;
+                }
+                slider.ValueChanged += (_, _) => UpdateDuration();
+                UpdateDuration();
+                box.Children.Add(header);
+                box.Children.Add(slider);
+            }, primaryButton: accept);
+        if (!Editable) return;
         if (answer == "Quitar modificador")
         {
             Change(d => d.Edit(root =>
@@ -301,14 +369,9 @@ public partial class MainWindow
                 root["shift"]!.AsObject().Remove("modifier");
                 root["shift"]!["enabled"] = false;
             }));
-            return;
         }
-        if (codes.Count != (shift ? 1 : 2) || !Editable) return;
-        Change(d => d.Edit(root =>
-        {
-            if (shift) root["shift"]!["modifier"] = codes[0];
-            else root["desktop"]!["toggle"] = System.Text.Json.JsonSerializer.SerializeToNode(codes);
-        }));
+        else if (answer == "Aceptar" && codes.Count > 0 && Preview.ShortcutError(shift, codes) == null)
+            Change(d => d.SetShortcut(shift, codes, holdMs));
     }
 
     private static string ModifierPrefix(ModifierKeys flags)

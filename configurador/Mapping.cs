@@ -345,6 +345,11 @@ public partial class MainWindow
         }
         else
         {
+            if (Preview.IsReserved(control.Id) && action == null)
+            {
+                Hint(T("Botón reservado para un atajo. Cambia el atajo para asignarle una acción."));
+                return;
+            }
             Choice(T("Acción"), ["Sin asignar", "Teclado", "Ratón", "Multimedia", "Teclado en pantalla"], action?.Kind ?? "Sin asignar",
                 kind => Bind(kind switch
                 {

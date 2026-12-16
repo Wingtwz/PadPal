@@ -47,8 +47,31 @@ internal sealed class AppliedProfile
     internal bool PauseOnFullscreen { get; init; }
     internal bool ExcludeBrowsers { get; init; } = true;
     internal required bool ShiftEnabled { get; init; }
-    internal required string Modifier { get; init; }
-    internal required string Shortcut { get; init; }
+    internal required string[] Modifier { get; init; }
+    internal required string[] Shortcut { get; init; }
+    internal const int DefaultToggleHoldMs = 700;
+    internal int ToggleHoldMs { get; init; } = DefaultToggleHoldMs;
+
+    internal static string ShortcutLabel(IReadOnlyList<string> codes) => codes.Count == 0
+        ? T("Sin asignar") : string.Join(" + ", codes.Select(code => T(Id(code))));
+
+    internal bool IsReserved(string id) =>
+        Modifier.Any(code => Id(code) == id) || (Shortcut.Length == 1 && Id(Shortcut[0]) == id);
+
+    internal string? ShortcutError(bool shift, IReadOnlyList<string> codes)
+    {
+        var other = shift ? Shortcut : Modifier;
+        foreach (var code in codes)
+        {
+            var id = Id(code);
+            if (other.Any(button => Id(button) == id))
+                return "Escritorio y Shift deben usar botones diferentes.";
+            if ((shift || codes.Count == 1) && (Actions.ContainsKey((1, id)) || Actions.ContainsKey((2, id))))
+                return shift ? "El modificador de Shift debe quedar libre de otras asignaciones." :
+                    "Este botón ya tiene una acción. Añade otro botón o elige uno libre.";
+        }
+        return null;
+    }
     internal Dictionary<(int, string), PadAction> Actions { get; } = new();
 
     internal static string Id(string? id) => id switch
@@ -110,8 +133,11 @@ internal sealed class AppliedProfile
             PauseOnFullscreen = root.TryGetProperty("pauseOnFullscreen", out var games) && games.GetBoolean(),
             ExcludeBrowsers = !root.TryGetProperty("excludeBrowsers", out var browsers) || browsers.GetBoolean(),
             ShiftEnabled = shift.GetProperty("enabled").GetBoolean(),
-            Modifier = Id(shift.TryGetProperty("modifier", out var modifier) ? modifier.GetString() : null),
-            Shortcut = string.Join(" + ", desktop.GetProperty("toggle").EnumerateArray().Select(c => Id(c.GetString())))
+            Modifier = !shift.TryGetProperty("modifier", out var modifier) || modifier.ValueKind == JsonValueKind.Null
+                ? [] : modifier.ValueKind == JsonValueKind.Array
+                    ? modifier.Deserialize<string[]>()! : [modifier.GetString()!],
+            Shortcut = desktop.GetProperty("toggle").Deserialize<string[]>()!,
+            ToggleHoldMs = desktop.TryGetProperty("toggleHoldMs", out var hold) ? hold.GetInt32() : DefaultToggleHoldMs
         };
         foreach (var (layer, section) in new[] { (1, desktop), (2, shift) })
             foreach (var binding in section.GetProperty("bindings").EnumerateObject())

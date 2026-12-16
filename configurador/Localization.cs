@@ -139,8 +139,12 @@ internal static class Localization
         "Borrador válido · Sin aplicar" => "Valid draft · Not applied",
         "Borrador válido · Controles ausentes en este mando · " => "Valid draft · Missing controls on this controller · ",
         "El modificador de Shift debe quedar libre de otras asignaciones." => "A layer shortcut control is also assigned to an action.",
-        "Elige al menos dos botones de Escritorio diferentes del modificador de Shift." => "The Desktop shortcut needs at least two controls distinct from Shift.",
-        "Elige un botón como modificador de Shift." => "Choose a button to hold for Shift.",
+        "Elige uno o dos botones de Escritorio diferentes de los de Shift." => "Choose one or two Desktop buttons different from the Shift buttons.",
+        "Elige uno o dos botones distintos para Shift." => "Choose one or two distinct buttons for Shift.",
+        "El tiempo de pulsación debe estar entre 300 y 2000 ms." => "Hold time must be between 300 and 2000 ms.",
+        "Escritorio y Shift deben usar botones diferentes." => "Desktop and Shift must use different buttons.",
+        "Este botón ya tiene una acción. Añade otro botón o elige uno libre." => "This button has an action. Add another button or choose an unassigned one.",
+        "Botón reservado para un atajo. Cambia el atajo para asignarle una acción." => "Reserved for a shortcut. Change the shortcut to assign an action.",
         "Asigna un stick al cursor y el otro al desplazamiento." => "Use one stick for the cursor and the other for scrolling.",
         "Al cerrar perderás el borrador. El agente seguirá usando el perfil aplicado." => "Closing will discard your draft. The agent will keep using the applied profile.",
         "Puedes conservar el borrador mientras recorres las secciones. El perfil activo seguirá igual." => "You can keep your draft while switching sections. The active profile will stay the same.",
@@ -152,8 +156,12 @@ internal static class Localization
         " · Activar o desactivar Escritorio" => " · Toggle Desktop",
         "Modificador de Shift" => "Shift modifier",
         "Combinación de Escritorio" => "Desktop shortcut",
-        "Pulsa un botón o elígelo aquí." => "Press a button or choose one here.",
-        "Elige dos botones distintos. Puedes usarlos por separado para otras acciones. Mantenlos juntos durante 700 ms para alternar Escritorio." => "Choose two different buttons. You can use them separately for other actions. Hold both for 700 ms to toggle Desktop.",
+        "Elige uno o dos botones libres. Shift se activa mientras los mantienes pulsados." => "Choose one or two unassigned buttons. Hold them to activate Shift.",
+        "Elige un botón libre o dos botones que también puedas usar por separado." => "Choose one unassigned button or two buttons you can also use individually.",
+        "Pulsa los botones del mando o selecciónalos aquí." => "Press the controller buttons or select them here.",
+        "Tiempo de pulsación" => "Hold time",
+        "Predeterminado" => "Default",
+        "Aceptar" => "OK",
         "Quitar modificador" => "Remove modifier",
         "Selecciona los modificadores que quieras y pulsa una tecla. También puedes pulsar la combinación en el teclado." => "Select modifiers and press a key. You can also press the combination on your keyboard.",
         "Capturar combinación" => "Capture shortcut",
@@ -325,7 +333,4 @@ internal static class Localization
         "La selección solo afecta a esta prueba." => "Selection only affects this test.",
         _ => text
     };
-
-    internal static string ControlNames(string controls) =>
-        string.Join(" + ", controls.Split(" + ").Select(T));
 }

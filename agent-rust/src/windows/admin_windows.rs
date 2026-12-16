@@ -183,7 +183,7 @@ pub(crate) fn run_admin_windows(
                     pad.toggle_rumble(engine.desktop_on);
                 }
             }
-            let shift = profile.shift.is_some_and(|index| down[index]);
+            let shift = profile.shift_active(&down);
             if desktop || shift {
                 if let Some(mapping) = &profile.cursor {
                     let ([x, y], _) = cursor.read(pad, mapping, elapsed);

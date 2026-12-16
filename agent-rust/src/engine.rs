@@ -89,7 +89,7 @@ impl Engine {
         if !self.initialized {
             return None;
         }
-        let shift = self.profile.shift.is_some_and(|index| down[index]);
+        let shift = self.profile.shift_active(down);
         let map = if shift {
             &self.profile.shift_map
         } else if self.desktop_on && !suspended {
@@ -142,7 +142,7 @@ impl Engine {
         if self.shortcut_latched || !chord {
             self.shortcut_started = None;
         } else if now.duration_since(*self.shortcut_started.get_or_insert(now))
-            >= Duration::from_millis(700)
+            >= Duration::from_millis(self.profile.toggle_hold_ms)
         {
             self.desktop_on = fullscreen_paused || !self.desktop_on;
             self.shortcut_latched = true;
@@ -150,7 +150,7 @@ impl Engine {
         }
 
         let desktop = self.desktop_on && !suspended && (!fullscreen_paused || changed);
-        let shift = self.profile.shift.is_some_and(|index| down[index]);
+        let shift = self.profile.shift_active(down);
         let map = if shift {
             Some(&self.profile.shift_map)
         } else if desktop {
@@ -499,6 +499,70 @@ mod tests {
                 )
                 .0
         );
+    }
+
+    #[test]
+    fn desktop_shortcuts_respect_hold_time_and_wait_for_release() {
+        for (toggle, ms) in [
+            ("[\"button:0\"]", 300),
+            ("[\"button:0\",\"button:1\"]", 2000),
+        ] {
+            let profile = Profile::parse(&format!(
+                r#"{{"version":1,"name":"Timing",
+                "desktop":{{"enabled":true,"toggle":{toggle},"toggleHoldMs":{ms},"bindings":{{}}}},
+                "shift":{{"enabled":false,"bindings":{{}}}}}}"#
+            ))
+            .unwrap();
+            let mut engine = Engine::new(&profile);
+            let mut output = Recording::default();
+            let start = Instant::now();
+            let mut step = |down, elapsed| {
+                engine.update(
+                    &vec![down; profile.controls.len()],
+                    false,
+                    start + Duration::from_millis(elapsed),
+                    &mut output,
+                )
+            };
+            step(false, 0);
+            assert_eq!(step(true, 10), (true, false));
+            assert_eq!(step(true, 9 + ms), (true, false));
+            assert_eq!(step(true, 10 + ms), (false, true));
+            assert_eq!(step(true, 20 + 2 * ms), (false, false));
+            step(false, 21 + 2 * ms);
+            step(true, 22 + 2 * ms);
+            assert_eq!(step(true, 22 + 3 * ms), (true, true));
+        }
+    }
+
+    #[test]
+    fn shift_pair_requires_both_buttons_even_with_desktop_off() {
+        let profile = Profile::parse(
+            r#"{"version":1,"name":"Pair",
+            "desktop":{"enabled":false,"toggle":["button:0"],"bindings":{}},
+            "shift":{"enabled":true,"modifier":["button:1","button:2"],"bindings":{
+                "button:3":{"type":"keyboard","keys":["Enter"],"mode":"hold"}}}}"#,
+        )
+        .unwrap();
+        let mut engine = Engine::new(&profile);
+        let mut out = Recording::default();
+        for (a, b, key) in [
+            (false, false, false),
+            (true, false, true),
+            (true, true, false),
+            (true, true, true),
+            (false, true, true),
+            (false, false, false),
+        ] {
+            let down = [false, a, b, key];
+            assert_eq!(profile.shift_active(&down), a && b);
+            engine.update(&down, false, Instant::now(), &mut out);
+        }
+        assert_eq!(out.0, [(13, true), (13, false)]);
+        for index in 1..4 {
+            assert!(profile.control_is_needed(index, true));
+            assert!(!profile.control_is_needed(index, false));
+        }
     }
 
     #[test]

@@ -27,6 +27,31 @@ if (args is ["--verify-installed", var profileFile, var expectedSdl])
     return;
 }
 
+if (args is ["--shortcuts"])
+{
+    var draft = new ProfileDraft(AppliedProfile.Base);
+    var profile = draft.Current;
+    if (profile.ToggleHoldMs != 700 || !profile.Modifier.SequenceEqual(["pad:guide"]) ||
+        profile.ShortcutError(false, ["pad:back"]) == null ||
+        profile.ShortcutError(false, ["pad:back", "pad:start"]) != null ||
+        profile.ShortcutError(true, ["pad:guide", "pad:a"]) == null ||
+        profile.ShortcutError(true, ["pad:start"]) == null)
+        throw new InvalidDataException("Shortcut validation");
+    draft.SetShortcut(false, ["button:42"], 850);
+    draft.SetShortcut(true, ["pad:guide", "button:43"], 700);
+    if (!draft.Current.IsReserved("button:42") || !draft.Current.IsReserved("button:43") ||
+        draft.Current.ToggleHoldMs != 850 || draft.Current.Modifier.Length != 2 ||
+        draft.Current.ShortcutError(false, ["button:43"]) == null)
+        throw new InvalidDataException("Shortcut round trip");
+    draft.Step(-1);
+    if (draft.Current.Modifier.Length != 1 || draft.Current.ToggleHoldMs != 850)
+        throw new InvalidDataException("Shortcut undo");
+    draft.SetShortcut(false, ["pad:back", "pad:start"], 700);
+    if (draft.Dirty) throw new InvalidDataException("Restore default shortcut");
+    Console.WriteLine("PASS");
+    return;
+}
+
 if (args is ["--updates"] or ["--updates", "--online"])
 {
     await ReleaseChecks.Run(args.Length == 2);

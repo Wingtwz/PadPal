@@ -565,13 +565,11 @@ fn run_agent(
             };
             effective = desktop;
             paused = suspended;
-            shift = engine.profile.shift.is_some_and(|i| {
-                if keyboard.opening_control().is_some() {
-                    desktop_down[i]
-                } else {
-                    !intercepted && down[i]
-                }
-            });
+            shift = if keyboard.opening_control().is_some() {
+                engine.profile.shift_active(&desktop_down)
+            } else {
+                !intercepted && engine.profile.shift_active(&down)
+            };
             if changed {
                 foreground.manual_change(engine.desktop_on);
                 fullscreen_paused = false;

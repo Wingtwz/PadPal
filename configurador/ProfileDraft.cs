@@ -44,6 +44,22 @@ internal sealed class ProfileDraft
         index = history.Count - 1;
     }
 
+    internal void SetShortcut(bool shift, IReadOnlyList<string> codes, int holdMs) => Edit(root =>
+    {
+        if (shift)
+        {
+            root["shift"]!["modifier"] = codes.Count == 1 ? JsonValue.Create(codes[0]) : JsonSerializer.SerializeToNode(codes);
+            return;
+        }
+        var desktop = root["desktop"]!.AsObject();
+        desktop["toggle"] = JsonSerializer.SerializeToNode(codes);
+        if (holdMs != Current.ToggleHoldMs)
+        {
+            if (holdMs == AppliedProfile.DefaultToggleHoldMs) desktop.Remove("toggleHoldMs");
+            else desktop["toggleHoldMs"] = holdMs;
+        }
+    });
+
     internal void RestoreBase()
     {
         var defaults = JsonNode.Parse(AppliedProfile.Base.Json)!.AsObject();
