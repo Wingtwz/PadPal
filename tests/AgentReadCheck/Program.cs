@@ -27,6 +27,12 @@ if (args is ["--verify-installed", var profileFile, var expectedSdl])
     return;
 }
 
+if (args is ["--updates"] or ["--updates", "--online"])
+{
+    await ReleaseChecks.Run(args.Length == 2);
+    return;
+}
+
 if (args is ["--uwp-navigation"])
 {
     if (UwpNavigation.Decode(null) != true || UwpNavigation.Decode(1) != true ||

@@ -94,9 +94,8 @@ public partial class MainWindow
             Row(T("Vibrar al cambiar de estado"), vibration),
             Row(T("Suspender en pantalla completa"), games, T("Shift sigue disponible.")),
             browserRow));
-        var library = LibraryCard(mode != null);
-        if (mode == null) left.Children.Insert(1, library);
-        else right.Children.Add(library);
+        left.Children.Add(UpdateCard());
+        if (mode == null) left.Children.Insert(1, LibraryCard(false));
 
         var appearance = new StackPanel();
         appearance.Children.Add(Label(T("Tema")));
@@ -136,6 +135,7 @@ public partial class MainWindow
         languageRow.Margin = new Thickness(0, 14, 0, 0);
         appearance.Children.Add(languageRow);
         right.Children.Add(Card(T("Apariencia"), appearance));
+        if (mode != null) right.Children.Add(LibraryCard(true));
         right.Children.Add(Card("", Row(T("Avanzado"), CommandButton(T("Opciones    ›"), Advanced), T("Configuración local y diagnóstico"))));
         return SettingsPage(grid);
     }
@@ -182,7 +182,7 @@ public partial class MainWindow
     {
         var stack = new StackPanel();
         stack.Children.Add(Card("Desktop Controller",
-            Label($"{T("Configurador")} {System.Diagnostics.FileVersionInfo.GetVersionInfo(typeof(MainWindow).Assembly.Location).ProductVersion} · Windows x64 · {T("Perfil JSON v1")}"),
+            Label($"{T("Configurador")} {CurrentVersion} · Windows x64 · {T("Perfil JSON v1")}"),
             Label(T("Ctrl + S   Guardar y aplicar     ·     Ctrl + Z   Deshacer     ·     Ctrl + Y   Rehacer"), 14)));
         stack.Children.Add(Card(T("Estado del agente"), Label(agent == null
             ? T("Sin conexión. Consulta General para comprobar la biblioteca y el servicio.")
