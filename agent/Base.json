@@ -19,7 +19,7 @@
       "pad:rightshoulder": { "keys": ["BrowserForward"], "mode": "tap", "type": "keyboard" },
       "pad:rightstick": { "button": "middle", "type": "mouse" },
       "pad:x": { "keys": ["Backspace"], "mode": "hold", "type": "keyboard" },
-      "pad:y": { "keys": ["Alt","Tab"], "mode": "hold", "type": "keyboard" },
+      "pad:y": { "keys": ["Ctrl","Alt","Tab"], "mode": "hold", "type": "keyboard" },
       "padaxis:lefttrigger:+": { "button": "right", "type": "mouse" },
       "padaxis:righttrigger:+": { "button": "left", "type": "mouse" }
     }
@@ -32,7 +32,7 @@
       "pad:back": { "keys": ["Alt","R"], "mode": "hold", "type": "keyboard" },
       "pad:start": { "keys": ["Win","G"], "mode": "hold", "type": "keyboard" },
       "pad:x": { "keys": ["Alt","F4"], "mode": "hold", "type": "keyboard" },
-      "pad:y": { "keys": ["Alt","Tab"], "mode": "hold", "type": "keyboard" }
+      "pad:y": { "keys": ["Ctrl","Alt","Tab"], "mode": "hold", "type": "keyboard" }
     }
   },
   "pauseOnFullscreen": true,
