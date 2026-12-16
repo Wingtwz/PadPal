@@ -20,6 +20,53 @@
    <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger>
   </Style.Triggers>
  </Style>
+ <ControlTemplate x:Key="ScrollPage" TargetType="RepeatButton">
+  <Border Background="Transparent"/>
+ </ControlTemplate>
+ <Style TargetType="ScrollBar">
+  <Style.Triggers>
+   <Trigger Property="Orientation" Value="Vertical">
+    <Setter Property="Template">
+     <Setter.Value>
+      <ControlTemplate TargetType="ScrollBar">
+       <Grid Background="Transparent" Margin="0,4">
+        <Border Background="{DynamicResource Edge}" Width="6" CornerRadius="3"/>
+        <Track x:Name="PART_Track" IsDirectionReversed="True">
+         <Track.DecreaseRepeatButton>
+          <RepeatButton Command="ScrollBar.PageUpCommand" Focusable="False" Template="{StaticResource ScrollPage}"/>
+         </Track.DecreaseRepeatButton>
+         <Track.Thumb>
+          <Thumb>
+           <Thumb.Template>
+            <ControlTemplate TargetType="Thumb">
+             <Grid Background="Transparent">
+              <Border x:Name="Grip" Background="{DynamicResource Accent}" Width="6" CornerRadius="4" Opacity="0.62"/>
+             </Grid>
+             <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+               <Setter TargetName="Grip" Property="Opacity" Value="0.85"/>
+               <Setter TargetName="Grip" Property="Width" Value="8"/>
+              </Trigger>
+              <Trigger Property="IsDragging" Value="True">
+               <Setter TargetName="Grip" Property="Opacity" Value="1"/>
+               <Setter TargetName="Grip" Property="Width" Value="8"/>
+              </Trigger>
+             </ControlTemplate.Triggers>
+            </ControlTemplate>
+           </Thumb.Template>
+          </Thumb>
+         </Track.Thumb>
+         <Track.IncreaseRepeatButton>
+          <RepeatButton Command="ScrollBar.PageDownCommand" Focusable="False" Template="{StaticResource ScrollPage}"/>
+         </Track.IncreaseRepeatButton>
+        </Track>
+       </Grid>
+      </ControlTemplate>
+     </Setter.Value>
+    </Setter>
+   </Trigger>
+  </Style.Triggers>
+ </Style>
  <Style x:Key="ControllerSelector" TargetType="ComboBox">
   <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
   <Setter Property="Template">
