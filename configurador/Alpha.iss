@@ -29,6 +29,8 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 [CustomMessages]
 es.Existing=Comprueba la ruta de instalación y que no haya otra copia de Desktop Controller instalada.
 en.Existing=Check the installation path and make sure no other copy of Desktop Controller is installed.
+es.AgentRunning=El agente de Desktop Controller sigue activo. Haz clic derecho en su icono del área de notificación, selecciona «Detener agente» y vuelve a intentarlo.
+en.AgentRunning=The Desktop Controller agent is still running. Right-click its notification area icon, select “Stop agent”, then try again.
 es.UpgradeError=No se pudo completar la actualización de Desktop Controller.
 en.UpgradeError=Desktop Controller could not be updated.
 es.RecoveryError=No se pudo completar la recuperación. Conserva la carpeta Data y su copia UpgradeBackup.
@@ -93,6 +95,11 @@ begin
     RaiseException(CustomMessage('UpgradeError') + ' ' + Name);
 end;
 
+function AgentRunning: Boolean;
+begin
+  Result := CheckForMutexes('Local\DesktopController.ResidentAgent');
+end;
+
 procedure ActivateUpdate;
 begin
   if not Prepared then Exit;
@@ -105,6 +112,8 @@ begin
   VerifyPayload('SDL\SDL3.dll', '{#GetSHA256OfFile(Payload + "\SDL\SDL3.dll")}');
   VerifyPayload('SDL\LICENSE.txt', '{#GetSHA256OfFile(Payload + "\SDL\LICENSE.txt")}');
   VerifyPayload('Fonts\OFL.txt', '{#GetSHA256OfFile(Payload + "\Fonts\OFL.txt")}');
+  { An independent agent may have started while Setup copied the files. }
+  if AgentRunning then RaiseException(CustomMessage('AgentRunning'));
   if Updating then Activated := UpdateHelper('activate')
   else Activated := UpdateHelper('activate-new');
   if not Activated then RaiseException(CustomMessage('UpgradeError'));
@@ -154,15 +163,21 @@ begin
     if Code = 3010 then NeedsRestart := True
     else if Code <> 0 then Exit;
   end;
-  if Prepared then begin Result := ''; Exit; end;
-  if not Extracted then begin
-    ExtractTemporaryFile('update-helper.exe');
-    Extracted := True;
+  if not Prepared then begin
+    if not Extracted then begin
+      ExtractTemporaryFile('update-helper.exe');
+      Extracted := True;
+    end;
+    Result := CustomMessage('UpgradeError');
+    if Updating then Prepared := UpdateHelper('prepare')
+    else Prepared := UpdateHelper('prepare-new');
+    if not Prepared then Exit;
   end;
-  Result := CustomMessage('UpgradeError');
-  if Updating then Prepared := UpdateHelper('prepare')
-  else Prepared := UpdateHelper('prepare-new');
-  if not Prepared then Exit;
+  { Prepare stops the managed agent. On retry, keep the original service snapshot. }
+  if AgentRunning then begin
+    Result := CustomMessage('AgentRunning');
+    Exit;
+  end;
   Result := '';
 end;
 
