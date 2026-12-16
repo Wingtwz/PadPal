@@ -204,7 +204,7 @@ impl State {
                 ["1", "STATUS"] => writeln!(
                     reply,
                     "OK pid={} version={} rev={} desktop={} device=fixture controls=A,Back,Down A={}",
-                    process::id(), env!("CARGO_PKG_VERSION"), self.revision,
+                    process::id(), super::APP_VERSION, self.revision,
                     engine.desktop_on, self.key
                 )?,
                 ["1", "TEST_A"] => {

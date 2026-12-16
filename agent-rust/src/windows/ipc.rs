@@ -435,7 +435,7 @@ impl Server {
             let request: Value = serde_json::from_slice(&data)?;
             let can_apply = self.path.is_some() && self.editor.lock().unwrap().owns(pipe);
             let mut result = json!({"version":VERSION,"id":request["id"].as_u64(),"instance":self.instance,
-                "editor":true,"revision":self.revision,"apply":can_apply,"managedEditor":self.editor.lock().unwrap().available(),"protectedDesktops":self.protected,"pid":process::id(),"agent":env!("CARGO_PKG_VERSION"),"sdl":self.sdl,
+                "editor":true,"revision":self.revision,"apply":can_apply,"managedEditor":self.editor.lock().unwrap().available(),"protectedDesktops":self.protected,"pid":process::id(),"agent":super::APP_VERSION,"sdl":self.sdl,
                 "mode":if self.service_owner.is_some(){"service"}else{"manual"},"result":"OK"});
             match operation(&request) {
                 Err(code) => result["result"] = json!(code),

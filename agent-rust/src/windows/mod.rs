@@ -34,6 +34,13 @@ fn shift_keeps_both_sticks_available_while_desktop_is_off() {
     assert_eq!(stick_outputs(false, false, true), (true, false));
 }
 
+pub(crate) const DEV: bool = cfg!(any(debug_assertions, feature = "dev"));
+pub(crate) const APP_VERSION: &str = if DEV {
+    concat!(env!("CARGO_PKG_VERSION"), "-dev")
+} else {
+    env!("CARGO_PKG_VERSION")
+};
+
 mod admin_windows;
 mod editor;
 mod gamepad_filter;

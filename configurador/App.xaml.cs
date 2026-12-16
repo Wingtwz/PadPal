@@ -5,6 +5,12 @@ namespace DesktopController;
 
 public partial class App : System.Windows.Application
 {
+    #if DEV
+    internal const bool IsDev = true;
+    #else
+    internal const bool IsDev = false;
+    #endif
+
     [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, ExactSpelling = true)]
     private static extern int SetCurrentProcessExplicitAppUserModelID(string appId);
 

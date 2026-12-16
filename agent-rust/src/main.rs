@@ -6,7 +6,7 @@ mod windows;
 use profile::Profile;
 use std::{env, path::PathBuf, process::ExitCode, time::Duration};
 
-const USAGE: &str = "desktop-controller-agent [--profile PATH [--validate-only | --sdl PATH [--seconds N] [--configurator PATH]]]\ndesktop-controller-agent --diagnose-foreground";
+const USAGE: &str = "desktop-controller-agent [--profile PATH [--validate-only | --sdl PATH [--seconds N] [--configurator PATH]]]\ndesktop-controller-agent --diagnose-foreground\ndesktop-controller-agent --version";
 
 fn main() -> ExitCode {
     match run() {
@@ -28,6 +28,10 @@ fn run() -> Result<(), String> {
             .as_deref()
             .and_then(std::ffi::OsStr::to_str),
     ) {
+        (1, Some("--version")) => {
+            println!("{}", windows::APP_VERSION);
+            return Ok(());
+        }
         #[cfg(feature = "ipc-probe")]
         (1, Some("--read-probe")) => return windows::ipc_probe::read_probe(None),
         #[cfg(feature = "ipc-probe")]
