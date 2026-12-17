@@ -1,6 +1,6 @@
 [package]
 name = "desktop-controller-agent"
-version = "0.2.0-dev-vk-escritorio"
+version = "0.2.0-dev-lock-directinput"
 edition = "2021"
 publish = false
 

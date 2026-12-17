@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "desktop-controller-agent"
-version = "0.2.0-dev-vk-escritorio"
+version = "0.2.0-dev-lock-directinput"
 dependencies = [
  "serde",
  "serde_json",

@@ -36,7 +36,7 @@ use windows_sys::Win32::{
 };
 
 const PACKET_LEN: usize = 41;
-const GAMEPAD_POLL: u8 = 0xf0;
+const GAMEPAD_FILTER: u8 = 0xf0;
 
 struct Process(HANDLE);
 
@@ -65,7 +65,7 @@ pub(super) struct Emitter {
     completion: super::KernelHandle,
     process: Process,
     failed: bool,
-    pub(super) polling_gamepad: bool,
+    pub(super) filtering_gamepad: bool,
 }
 
 impl Emitter {
@@ -152,7 +152,7 @@ impl Emitter {
             completion,
             process: Process(process.hProcess),
             failed: false,
-            polling_gamepad: false,
+            filtering_gamepad: false,
         };
         if emitter.response(500)? != 0xff {
             return Err(io::Error::other("Unexpected Winlogon emitter handshake."));
@@ -182,34 +182,32 @@ impl Emitter {
         }
     }
 
-    pub(super) fn gamepad(&mut self, enabled: bool, exclusive: bool) -> super::gamepad_vk::Buttons {
-        if !enabled && !self.polling_gamepad {
-            return Default::default();
+    pub(super) fn filter_navigation(&mut self, enabled: bool, reserve: bool) -> bool {
+        if !enabled && !self.filtering_gamepad {
+            return true;
         }
-        self.polling_gamepad = enabled;
-        let mut request = [0; PACKET_LEN];
-        request[0] = GAMEPAD_POLL;
-        request[1] = if !enabled {
+        self.filtering_gamepad = enabled;
+        let mut packet = [0; PACKET_LEN];
+        packet[0] = GAMEPAD_FILTER;
+        packet[1] = if !enabled {
             0
-        } else if exclusive {
+        } else if reserve {
             2
         } else {
             1
         };
-        let mut bits = [0; 3];
         let Some(pipe) = self.requests.as_mut() else {
-            return Default::default();
+            return false;
         };
-        let result = pipe
-            .write_all(&request)
-            .and_then(|_| self.wait_response(100))
-            .and_then(|_| self.responses.read_exact(&mut bits));
-        if result.is_err() {
-            self.failed = true;
-            drop(self.requests.take());
-            return Default::default();
+        match pipe.write_all(&packet).and_then(|_| self.response(100)) {
+            Ok(1) => true,
+            Ok(0) => false,
+            _ => {
+                self.failed = true;
+                drop(self.requests.take());
+                false
+            }
         }
-        super::gamepad_vk::Buttons::from_bytes(bits)
     }
 
     fn response(&mut self, timeout_ms: u32) -> io::Result<u8> {
@@ -268,7 +266,7 @@ fn serve(request: HANDLE, response: HANDLE, completion: HANDLE) -> io::Result<()
     let mut reported = false;
     let mut gamepad = super::gamepad_vk::Reservation::default();
     let mut login_ui = false;
-    let mut polling_gamepad = false;
+    let mut filtering_gamepad = false;
     let mut held = HeldInput::default();
     loop {
         match requests.read_exact(&mut packet) {
@@ -295,12 +293,11 @@ fn serve(request: HANDLE, response: HANDLE, completion: HANDLE) -> io::Result<()
             );
             reported = false;
         }
-        if packet[0] == GAMEPAD_POLL {
+        if packet[0] == GAMEPAD_FILTER {
             let enabled = matches!(packet[1], 1 | 2) && login_ui && input_desktop_is("Winlogon");
-            polling_gamepad = enabled;
-            let state = gamepad.poll(enabled, packet[1] == 2);
-            responses.write_all(&state)?;
-            check(unsafe { SetEvent(completion.0) })?;
+            filtering_gamepad = enabled;
+            let ok = gamepad.update(enabled && packet[1] == 2);
+            respond(&mut responses, completion.0, u8::from(ok))?;
             continue;
         }
         let Some((inputs, len)) = decode(&packet) else {
@@ -315,7 +312,7 @@ fn serve(request: HANDLE, response: HANDLE, completion: HANDLE) -> io::Result<()
             held.observe(*input);
         }
         respond(&mut responses, completion.0, sent as u8)?;
-        if sent > 0 && !reported && !polling_gamepad {
+        if sent > 0 && !reported && !filtering_gamepad {
             reported = true;
             event(
                 112,

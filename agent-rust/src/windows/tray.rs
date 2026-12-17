@@ -15,7 +15,7 @@ use windows_sys::{
             RemoteDesktop::{
                 WTSFreeMemory, WTSQuerySessionInformationW, WTSRegisterSessionNotification,
                 WTSSessionInfoEx, WTSUnRegisterSessionNotification, NOTIFY_FOR_THIS_SESSION,
-                WTSINFOEXW, WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION,
+                WTSINFOEXW, WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTS_SESSIONSTATE_LOCK,
                 WTS_SESSIONSTATE_UNLOCK,
             },
             StationsAndDesktops::{
@@ -415,6 +415,15 @@ fn show_menu(window: HWND) {
 }
 
 pub(super) fn session_is_unlocked() -> bool {
+    session_flags().is_some_and(|(flags, _)| flags == WTS_SESSIONSTATE_UNLOCK)
+}
+
+// A failed WTS query, a disconnected user or pre-login must never opt into DirectInput.
+pub(super) fn confirmed_user_lock() -> bool {
+    session_flags() == Some((WTS_SESSIONSTATE_LOCK, true))
+}
+
+fn session_flags() -> Option<(u32, bool)> {
     let mut buffer = null_mut();
     let mut bytes = 0;
     let queried = unsafe {
@@ -427,17 +436,23 @@ pub(super) fn session_is_unlocked() -> bool {
         )
     };
     if queried == 0 || buffer.is_null() {
-        return false;
+        return None;
     }
-    let unlocked = if bytes as usize >= size_of::<WTSINFOEXW>() {
+    let result = if bytes as usize >= size_of::<WTSINFOEXW>() {
         let info = unsafe { &*buffer.cast::<WTSINFOEXW>() };
-        info.Level == 1
-            && unsafe { info.Data.WTSInfoExLevel1.SessionFlags as u32 == WTS_SESSIONSTATE_UNLOCK }
+        (info.Level == 1).then(|| unsafe {
+            let session = &info.Data.WTSInfoExLevel1;
+            (
+                session.SessionFlags as u32,
+                session.UserName[0] != 0
+                    && session.SessionState == windows_sys::Win32::System::RemoteDesktop::WTSActive,
+            )
+        })
     } else {
-        false
+        None
     };
     unsafe { WTSFreeMemory(buffer.cast()) };
-    unlocked
+    result
 }
 
 pub(super) fn input_desktop_is_default() -> bool {

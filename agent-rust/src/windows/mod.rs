@@ -236,6 +236,53 @@ pub fn run(
     run_agent(dll, profile_path, profile, limit, configurator, log, None)
 }
 
+#[derive(Default)]
+struct LockInput {
+    since: Option<Instant>,
+    attempted: bool,
+    direct: bool,
+}
+
+impl LockInput {
+    fn requested(&mut self, locked: bool, xinput: bool, now: Instant) -> bool {
+        if !locked {
+            self.since = None;
+            self.attempted = false;
+            return false;
+        }
+        // Win+L briefly visits Winlogon before LockApp. Skip that transition.
+        let elapsed = now.duration_since(*self.since.get_or_insert(now));
+        self.direct || (xinput && !self.attempted && elapsed >= Duration::from_millis(200))
+    }
+}
+
+fn lock_candidate(secure: bool, seen_default: bool, session_locked: bool) -> bool {
+    secure && seen_default && session_locked
+}
+
+#[test]
+fn direct_input_only_during_confirmed_lock() {
+    assert!(!lock_candidate(false, true, false)); // Desktop
+    assert!(!lock_candidate(false, true, true)); // LockApp
+    assert!(!lock_candidate(true, false, true)); // Before sign-in or new console agent
+    assert!(!lock_candidate(true, true, false)); // UAC and Ctrl+Alt+Del
+    assert!(lock_candidate(true, true, true));
+    let now = Instant::now();
+    let later = now + Duration::from_secs(1);
+    let mut mode = LockInput::default();
+    for _ in 0..2 {
+        assert!(!mode.requested(true, true, now));
+        assert!(!mode.requested(true, false, later));
+        assert!(mode.requested(true, true, later));
+        mode.direct = true;
+        mode.attempted = true;
+        assert!(mode.requested(true, false, later));
+        assert!(!mode.requested(false, false, later));
+        mode.direct = false;
+        assert!(!mode.attempted && mode.since.is_none());
+    }
+}
+
 fn run_agent(
     dll: &Path,
     profile_path: &Path,
@@ -286,7 +333,9 @@ fn run_agent(
     output.diagnostics = service_stop.is_some();
     let protected = service_stop.is_some() && service_control::automatic();
     let mut secure_requested = false;
-    let mut vk_shift = false;
+    let mut lock_input = LockInput::default();
+    let mut check_lock = start;
+    let mut confirmed = false;
     let mut started_in_winlogon = false;
     let mut seen_default = false;
     let mut discovery_reports = HashSet::new();
@@ -372,10 +421,29 @@ fn run_agent(
                     });
             }
         }
-        monitor.expire(now, normal && !(started_in_winlogon && !seen_default));
         let secure = protected && !normal && tray::input_desktop_is("Winlogon");
         started_in_winlogon |= secure;
-        if normal && started_in_winlogon && !seen_default {
+        let first_default = normal && started_in_winlogon && !seen_default;
+        let candidate = lock_candidate(secure, seen_default, tray.session_locked());
+        if !candidate {
+            confirmed = false;
+            check_lock = now;
+        } else if now >= check_lock {
+            confirmed = tray::confirmed_user_lock();
+            check_lock = now + Duration::from_millis(250);
+        }
+        let locked = candidate && confirmed;
+        let xinput = device
+            .as_ref()
+            .is_some_and(|p| p.name.starts_with("XInput Controller #"));
+        let next_direct = lock_input.requested(locked, xinput, now);
+        let reopen = first_default || next_direct != lock_input.direct;
+        monitor.expire(now, normal && !reopen);
+        if reopen {
+            keyboard.close();
+            lock_button = None;
+            cursor.reset();
+            scroll.reset();
             device = None;
             rejected.clear();
             discovery_reports.clear();
@@ -384,19 +452,29 @@ fn run_agent(
             down.fill(false);
             engine.reset(&mut output);
             output.release_mouse();
-            if let Err(error) = sdl.reopen_gamepads() {
-                secure_desktop::event(
-                    114,
-                    true,
-                    &format!("SDL could not reinitialize in Default: {error}"),
-                );
-                break Err(error);
+            lock_input.direct = next_direct;
+            if lock_input.direct {
+                lock_input.attempted = true;
+                if let Err(error) = sdl.restart(sdl::InputMode::DirectInput) {
+                    secure_desktop::event(
+                        114,
+                        true,
+                        &format!("Locked DirectInput unavailable: {error}"),
+                    );
+                    lock_input.direct = false;
+                }
             }
-            secure_desktop::event(
-                114,
-                false,
-                "Reinitialized SDL controller discovery on first entry to Default.",
-            );
+            if !lock_input.direct {
+                if let Err(error) = sdl.restart(sdl::InputMode::Default) {
+                    secure_desktop::event(
+                        114,
+                        true,
+                        &format!("SDL could not restore defaults: {error}"),
+                    );
+                    break Err(error);
+                }
+                secure_desktop::event(114, false, "Restored default SDL controller discovery.");
+            }
         }
         seen_default |= normal;
         sdl.pump();
@@ -501,7 +579,7 @@ fn run_agent(
         {
             editor_capture = None;
         }
-        let output_ready = (output.winlogon.is_some() || normal)
+        let mut output_ready = (output.winlogon.is_some() || normal)
             && editor_capture.is_none()
             && capture.is_available();
         if !normal || !output_ready {
@@ -527,30 +605,18 @@ fn run_agent(
             );
         }
         let profile = &engine.profile;
-        let mut digital = gamepad_vk::Buttons::default();
+
         if let Some(pad) = device.as_ref() {
             pad.read(&mut down);
         }
-        // Keep SDL for pre-sign-in, UAC, the unlocked desktop and non-XInput devices.
-        let locked = secure && seen_default && tray.session_locked();
+        // DirectInput is the sole source of actions. VKs only suppress native navigation.
         if let Some(emitter) = output.winlogon.as_mut() {
-            let enabled = locked
-                && output_ready
-                && device
-                    .as_ref()
-                    .is_some_and(|p| p.name.starts_with("XInput Controller #"));
-            let exclusive = engine.desktop_on || vk_shift || profile.shift_active(&down);
-            let buttons = emitter.gamepad(enabled, exclusive);
-            if let Some(pad) = device.as_ref().filter(|_| enabled) {
-                digital = buttons;
-                for (i, (pressed, reader)) in down.iter_mut().zip(&pad.readers).enumerate() {
-                    if exclusive || profile.toggle.contains(&i) || profile.shift.contains(&i) {
-                        *pressed |= digital.matches(reader);
-                    }
-                }
+            let enabled = locked && lock_input.direct && output_ready && device.is_some();
+            let reserve = enabled && (engine.desktop_on || profile.shift_active(&down));
+            if !emitter.filter_navigation(enabled, reserve) && reserve {
+                output_ready = false;
             }
         }
-        vk_shift = locked && output_ready && device.is_some() && profile.shift_active(&down);
         if let Some(pad) = device.as_ref() {
             if output.diagnostics
                 && !locked
@@ -648,10 +714,7 @@ fn run_agent(
                 stick_outputs(desktop, shift, keyboard.is_open());
             if cursor_enabled {
                 if let Some(mapping) = &engine.profile.cursor {
-                    let ([x, y], active) = match digital.stick(mapping.horizontal_axis) {
-                        Some(axes) => cursor.advance(axes.map(|v| mapping.rate(v)), elapsed),
-                        None => cursor.read(pad, mapping, elapsed),
-                    };
+                    let ([x, y], active) = cursor.read(pad, mapping, elapsed);
                     moving |= active;
                     if x != 0 || y != 0 {
                         output.motion(MOUSEEVENTF_MOVE, x, y, 0);
@@ -662,10 +725,7 @@ fn run_agent(
             }
             if scroll_enabled {
                 if let Some(mapping) = &engine.profile.scroll {
-                    let ([x, y], active) = match digital.stick(mapping.horizontal_axis) {
-                        Some(axes) => scroll.wheel_delta(axes, mapping, elapsed),
-                        None => scroll.read_wheel(pad, mapping, elapsed),
-                    };
+                    let ([x, y], active) = scroll.read_wheel(pad, mapping, elapsed);
                     moving |= active;
                     if x != 0 {
                         output.motion(MOUSEEVENTF_HWHEEL, 0, 0, x);
@@ -1015,7 +1075,7 @@ impl WindowsOutput {
             && !self
                 .winlogon
                 .as_ref()
-                .is_some_and(|emitter| emitter.polling_gamepad)
+                .is_some_and(|emitter| emitter.filtering_gamepad)
             && !self.reported_result[usize::from(success)]
         {
             self.reported_result[usize::from(success)] = true;

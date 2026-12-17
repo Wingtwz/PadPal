@@ -1,10 +1,8 @@
-//! Digital gamepad fallback for an XInput device in a locked console session.
-//! Only gamepad VKs are eligible. No keyboard hooks, history or input logging.
-use super::sdl::Reader;
+//! Suppress native controller navigation only. Never read or translate key state.
 use std::ptr::null_mut;
 use windows_sys::Win32::UI::{
     Input::KeyboardAndMouse::{
-        GetAsyncKeyState, RegisterHotKey, UnregisterHotKey, MOD_NOREPEAT, VK_GAMEPAD_A,
+        RegisterHotKey, UnregisterHotKey, MOD_NOREPEAT, VK_GAMEPAD_A,
         VK_GAMEPAD_RIGHT_THUMBSTICK_LEFT,
     },
     WindowsAndMessaging::{PeekMessageW, MSG, PM_REMOVE, WM_HOTKEY},
@@ -15,55 +13,31 @@ const LAST: u16 = VK_GAMEPAD_RIGHT_THUMBSTICK_LEFT;
 const COUNT: u16 = LAST - FIRST + 1;
 const ID: i32 = 0x4700;
 
-#[derive(Default, Clone, Copy)]
-pub(super) struct Buttons(u32);
-
-impl Buttons {
-    pub(super) fn from_bytes(bytes: [u8; 3]) -> Self {
-        Self(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], 0]))
-    }
-
-    fn pressed(self, bit: u32) -> bool {
-        self.0 & (1 << bit) != 0
-    }
-
-    pub(super) fn stick(self, horizontal: i32) -> Option<[i16; 2]> {
-        let axes = [self.axis(horizontal), self.axis(horizontal + 1)];
-        (axes != [0, 0]).then_some(axes)
-    }
-
-    fn axis(self, index: i32) -> i16 {
-        let (negative, positive) = match index {
-            0 => (19, 18),
-            1 => (16, 17),
-            2 => (23, 22),
-            3 => (20, 21),
-            4 => return if self.pressed(6) { i16::MAX } else { 0 },
-            5 => return if self.pressed(7) { i16::MAX } else { 0 },
-            _ => return 0,
-        };
-        (i16::from(self.pressed(positive)) - i16::from(self.pressed(negative))) * i16::MAX
-    }
-
-    pub(super) fn matches(self, reader: &Reader) -> bool {
-        // SDL gamepad order. Guide and raw joystick controls have no VK equivalent.
-        let bit = match *reader {
-            Reader::PadButton(i @ 0..=3) => i,
-            Reader::PadButton(4) => 13,
-            Reader::PadButton(6) => 12,
-            Reader::PadButton(i @ 7..=8) => i + 7,
-            Reader::PadButton(9) => 5,
-            Reader::PadButton(10) => 4,
-            Reader::PadButton(i @ 11..=14) => i - 3,
-            Reader::PadAxis(i, sign) => return i32::from(self.axis(i)) * sign > 0,
-            _ => return false,
-        };
-        self.pressed(bit as u32)
-    }
+// Match the configurator: only an explicit zero disables native navigation.
+fn native_navigation_enabled() -> bool {
+    use windows_sys::{
+        core::w,
+        Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD},
+    };
+    let mut enabled = 1u32;
+    let mut size = 4;
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            w!("SOFTWARE\\Microsoft\\Input\\Settings\\ControllerProcessor\\ControllerToVKMapping"),
+            w!("Enabled"),
+            RRF_RT_REG_DWORD,
+            null_mut(),
+            (&mut enabled as *mut u32).cast(),
+            &mut size,
+        )
+    };
+    status != 0 || size != 4 || enabled != 0
 }
 
 #[derive(Default)]
 pub(super) struct Reservation {
+    native: Option<bool>,
     count: u16,
     failed: bool,
 }
@@ -105,40 +79,24 @@ impl Reservation {
         true
     }
 
-    fn drain_hotkeys(&self) -> u32 {
-        let mut bits = 0u32;
-        // The emitter owns this thread. Drain only the fixed gamepad registrations.
+    fn drain_hotkeys(&self) {
+        // This private emitter thread only registers the 24 gamepad hotkeys.
         let mut msg = MSG::default();
-        while unsafe { PeekMessageW(&mut msg, null_mut(), WM_HOTKEY, WM_HOTKEY, PM_REMOVE) } != 0 {
-            if let Some(i) = msg
-                .wParam
-                .checked_sub(ID as usize)
-                .filter(|&i| i < self.count as usize)
-            {
-                if (msg.lParam as u32 >> 16) == u32::from(FIRST) + i as u32 {
-                    bits |= 1 << i;
-                }
-            }
-        }
-        bits
+        while unsafe { PeekMessageW(&mut msg, null_mut(), WM_HOTKEY, WM_HOTKEY, PM_REMOVE) } != 0 {}
     }
 
-    pub(super) fn poll(&mut self, enabled: bool, exclusive: bool) -> [u8; 3] {
-        if !enabled || !exclusive {
+    pub(super) fn update(&mut self, active: bool) -> bool {
+        if !active {
             self.release();
             self.failed = false;
+            return true;
         }
-        if !enabled || (exclusive && !self.reserve()) {
-            return [0; 3];
+        if !*self.native.get_or_insert_with(native_navigation_enabled) {
+            return true;
         }
-        let mut bits = self.drain_hotkeys();
-        for key in FIRST..=LAST {
-            if unsafe { GetAsyncKeyState(i32::from(key)) } < 0 {
-                bits |= 1 << (key - FIRST);
-            }
-        }
-        let [a, b, c, _] = bits.to_le_bytes();
-        [a, b, c]
+        let reserved = self.reserve();
+        self.drain_hotkeys();
+        reserved
     }
 }
 
@@ -172,34 +130,10 @@ mod tests {
         unsafe { UnregisterHotKey(null_mut(), ID + 100) };
         assert_eq!((success, count), (false, 0));
         assert!(keys.reserve());
-        keys.poll(false, false);
+        assert!(keys.update(false));
         assert_eq!(keys.count, 0);
         assert!(keys.reserve());
-        keys.poll(true, false);
+        assert!(keys.update(false));
         assert_eq!(keys.count, 0);
-    }
-
-    #[test]
-    fn only_standard_gamepad_controls_are_mapped() {
-        assert_eq!(COUNT, 24);
-        for (index, bit) in [0, 1, 2, 3, 13, -1, 12, 14, 15, 5, 4, 8, 9, 10, 11]
-            .into_iter()
-            .enumerate()
-        {
-            for i in 0..24 {
-                assert_eq!(
-                    Buttons(1 << i).matches(&Reader::PadButton(index as i32)),
-                    i == bit
-                );
-            }
-        }
-        let all = Buttons::from_bytes([255; 3]);
-        assert!(!all.matches(&Reader::Button(0)));
-        assert!(!all.matches(&Reader::PadButton(15)));
-        assert_eq!(all.axis(0), 0);
-        assert!(all.matches(&Reader::PadAxis(4, 1)));
-        assert!(Buttons(1 << 23).matches(&Reader::PadAxis(2, -1)));
-        assert_eq!(Buttons(1 << 16).axis(1), -32767);
-        assert_eq!(Buttons(1 << 21).axis(3), 32767);
     }
 }

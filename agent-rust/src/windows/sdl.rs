@@ -29,7 +29,23 @@ impl Drop for Library {
 const SDL_INIT_GAMEPAD: u32 = 0x2000;
 type Pad = *mut c_void;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum InputMode {
+    #[default]
+    Default,
+    DirectInput,
+}
+
+// Windows exposes Xbox controllers to DirectInput with a shared Z trigger axis.
+// The IG_ interface and axis layout distinguish them from other HID devices.
+fn xbox_mapping(path: &[u8], axes: i32, buttons: i32, hats: i32) -> Option<&'static CStr> {
+    (axes == 5 && buttons >= 10 && hats == 1
+        && path.windows(4).any(|s| s.eq_ignore_ascii_case(b"&IG_")))
+        .then_some(c"*,*,a:b0,b:b1,x:b2,y:b3,leftshoulder:b4,rightshoulder:b5,back:b6,start:b7,leftstick:b8,rightstick:b9,dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,leftx:a0,lefty:a1,rightx:a3,righty:a4,lefttrigger:+a2,righttrigger:-a2,")
+}
+
 pub struct Sdl {
+    mode: Cell<InputMode>,
     prefer_xinput: bool,
     pub description: String,
     init: unsafe extern "C" fn(u32) -> bool,
@@ -104,6 +120,7 @@ impl Sdl {
             return Err("Expected SDL version 3.".into());
         }
         let sdl = Self {
+            mode: Cell::new(InputMode::Default),
             prefer_xinput: version >= 3_005_000,
             description: format!(
                 "SDL {}.{}.{} | {}",
@@ -184,14 +201,14 @@ impl Sdl {
             ),
             _library: library,
         };
-        sdl.initialize_gamepads()?;
+        sdl.initialize_gamepads(InputMode::Default)?;
         println!("{}", sdl.description);
         Ok(sdl)
     }
 
-    fn initialize_gamepads(&self) -> Result<(), String> {
+    fn initialize_gamepads(&self, mode: InputMode) -> Result<(), String> {
         // SDL 3.5 can lose the Xbox Guide button via GameInput. SDL_Quit clears hints.
-        if self.prefer_xinput {
+        if mode == InputMode::Default && self.prefer_xinput {
             for (hint, value) in [
                 (c"SDL_JOYSTICK_GAMEINPUT", c"0"),
                 (c"SDL_JOYSTICK_GAMEINPUT_RAW", c"0"),
@@ -214,9 +231,25 @@ impl Sdl {
         Ok(())
     }
 
-    pub fn reopen_gamepads(&self) -> Result<(), String> {
+    pub(super) fn restart(&self, mode: InputMode) -> Result<(), String> {
+        // SDL_Quit clears process-local hints and mappings. Default uses the
+        // same initialization as startup, including any environment overrides.
         unsafe { (self.quit)() };
-        self.initialize_gamepads()
+        if mode == InputMode::DirectInput {
+            for (hint, value) in [
+                (c"SDL_JOYSTICK_GAMEINPUT", c"0"),
+                (c"SDL_JOYSTICK_GAMEINPUT_RAW", c"0"),
+                (c"SDL_XINPUT_ENABLED", c"0"),
+                (c"SDL_JOYSTICK_DIRECTINPUT", c"1"),
+            ] {
+                if !unsafe { (self.set_hint)(hint.as_ptr(), value.as_ptr()) } {
+                    return Err(format!("SDL rejected {hint:?}"));
+                }
+            }
+        }
+        self.initialize_gamepads(mode)?;
+        self.mode.set(mode);
+        Ok(())
     }
 
     fn last_error(&self) -> String {
@@ -286,6 +319,44 @@ impl Sdl {
                 ));
                 return None;
             };
+            if self.mode.get() == InputMode::DirectInput {
+                let raw = joystick.as_ptr();
+                // Only resolve the additional SDL exports for the locked-session path.
+                let mapped = unsafe {
+                    let path_fn = GetProcAddress(
+                        self._library.0,
+                        c"SDL_GetJoystickPathForID".as_ptr().cast(),
+                    );
+                    let map_fn =
+                        GetProcAddress(self._library.0, c"SDL_SetGamepadMapping".as_ptr().cast());
+                    if let (Some(path_fn), Some(map_fn)) = (path_fn, map_fn) {
+                        let path_for_id: unsafe extern "C" fn(u32) -> *const c_char =
+                            std::mem::transmute(path_fn);
+                        let set_mapping: unsafe extern "C" fn(u32, *const c_char) -> bool =
+                            std::mem::transmute(map_fn);
+                        let path = path_for_id(id);
+                        let buttons = (self.num_buttons)(raw);
+                        let mapping = if path.is_null() {
+                            None
+                        } else {
+                            xbox_mapping(
+                                CStr::from_ptr(path).to_bytes(),
+                                (self.num_axes)(raw),
+                                buttons,
+                                (self.num_hats)(raw),
+                            )
+                        };
+                        mapping.is_some_and(|mapping| set_mapping(id, mapping.as_ptr()))
+                    } else {
+                        false
+                    }
+                };
+                if !mapped {
+                    unsafe { (self.close)(raw) };
+                    rejected.insert(id);
+                    return None;
+                }
+            }
             let mut device = Gamepad {
                 id,
                 name: name.clone(),
@@ -592,6 +663,64 @@ impl Drop for Gamepad<'_> {
                 (self.sdl.close_pad)(self.pad);
             }
             (self.sdl.close)(self.joystick.as_ptr());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_maps_xbox_interfaces_with_the_expected_layout() {
+        let path = b"hid#vid_045e&pid_02ff&ig_00";
+        for buttons in [10, 16] {
+            let mapping = xbox_mapping(path, 5, buttons, 1).unwrap().to_str().unwrap();
+            assert!(mapping.contains("back:b6,start:b7,"));
+            assert!(mapping.contains("lefttrigger:+a2,righttrigger:-a2,"));
+        }
+        assert!(xbox_mapping(b"hid#vid_045e&pid_02ff", 5, 10, 1).is_none());
+        assert!(xbox_mapping(path, 6, 10, 1).is_none());
+        assert!(xbox_mapping(path, 5, 8, 1).is_none());
+        assert!(xbox_mapping(path, 5, 10, 0).is_none());
+    }
+
+    #[test]
+    #[ignore = "set TEST_SDL_DLL to an existing SDL3.dll"]
+    fn installed_sdl_restores_hints() {
+        let path = std::env::var_os("TEST_SDL_DLL").unwrap();
+        let sdl = Sdl::load(Path::new(&path)).unwrap();
+        let get: unsafe extern "C" fn(*const c_char) -> *const c_char = unsafe {
+            std::mem::transmute(
+                GetProcAddress(sdl._library.0, c"SDL_GetHint".as_ptr().cast()).unwrap(),
+            )
+        };
+        let hints = || {
+            [
+                c"SDL_JOYSTICK_GAMEINPUT",
+                c"SDL_JOYSTICK_GAMEINPUT_RAW",
+                c"SDL_XINPUT_ENABLED",
+                c"SDL_JOYSTICK_DIRECTINPUT",
+            ]
+            .map(|key| unsafe {
+                let ptr = get(key.as_ptr());
+                (!ptr.is_null()).then(|| CStr::from_ptr(ptr).to_owned())
+            })
+        };
+        let original = hints();
+        let profile = Profile::parse(include_str!("../../../agent/Base.json")).unwrap();
+        for _ in 0..2 {
+            sdl.restart(InputMode::DirectInput).unwrap();
+            assert_eq!(
+                hints(),
+                [c"0", c"0", c"0", c"1"].map(|v| Some(v.to_owned()))
+            );
+            sdl.pump();
+            drop(
+                sdl.find_gamepad_with(&profile, "*", &mut HashSet::new(), |msg| println!("{msg}"))
+                    .unwrap(),
+            );
+            sdl.restart(InputMode::Default).unwrap();
+            assert_eq!(hints(), original);
         }
     }
 }
