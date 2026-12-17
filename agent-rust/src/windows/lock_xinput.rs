@@ -20,8 +20,11 @@ impl Drop for Library {
     }
 }
 
-// SDL's Windows XInput backend formats its name with the one-based XInput slot.
-pub(super) fn slot(name: &str) -> Option<u32> {
+// SDL keeps a zero-based path even when it replaces the display name with the model.
+pub(super) fn slot(path: Option<&str>, name: &str) -> Option<u32> {
+    if let Some(index) = path.and_then(|p| p.strip_prefix("XInput#")) {
+        return index.parse::<u32>().ok().filter(|i| *i < 4);
+    }
     let n: u32 = name.strip_prefix("XInput Controller #")?.parse().ok()?;
     n.checked_sub(1).filter(|i| *i < 4)
 }
@@ -202,14 +205,18 @@ mod tests {
 
     #[test]
     fn only_known_sdl_slots() {
-        assert_eq!(slot("XInput Controller #1"), Some(0));
-        assert_eq!(slot("XInput Controller #4"), Some(3));
+        assert_eq!(slot(Some("XInput#0"), "Xbox 360 Controller"), Some(0));
+        assert_eq!(slot(Some("XInput#3"), "Xbox One Controller"), Some(3));
+        assert_eq!(slot(Some("XInput#4"), "Xbox One Controller"), None);
+        assert_eq!(slot(Some("HID#foo"), "PS4 Controller"), None);
+        assert_eq!(slot(None, "XInput Controller #1"), Some(0));
+        assert_eq!(slot(None, "XInput Controller #4"), Some(3));
         for name in [
             "XInput Controller #0",
             "XInput Controller #5",
             "Generic Controller",
         ] {
-            assert_eq!(slot(name), None);
+            assert_eq!(slot(None, name), None);
         }
     }
 }

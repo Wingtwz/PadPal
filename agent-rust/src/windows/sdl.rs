@@ -263,6 +263,20 @@ impl Sdl {
         }
     }
 
+    fn joystick_path(&self, id: u32) -> Option<CString> {
+        unsafe {
+            let path_for_id: unsafe extern "C" fn(u32) -> *const c_char = std::mem::transmute(
+                GetProcAddress(self._library.0, c"SDL_GetJoystickPathForID".as_ptr().cast())?,
+            );
+            let path = path_for_id(id);
+            if path.is_null() {
+                None
+            } else {
+                Some(CStr::from_ptr(path).to_owned())
+            }
+        }
+    }
+
     pub fn pump(&self) {
         unsafe {
             (self.pump_events)();
@@ -323,29 +337,18 @@ impl Sdl {
                 let raw = joystick.as_ptr();
                 // Only resolve the additional SDL exports for the locked-session path.
                 let mapped = unsafe {
-                    let path_fn = GetProcAddress(
-                        self._library.0,
-                        c"SDL_GetJoystickPathForID".as_ptr().cast(),
-                    );
+                    let path = self.joystick_path(id);
                     let map_fn =
                         GetProcAddress(self._library.0, c"SDL_SetGamepadMapping".as_ptr().cast());
-                    if let (Some(path_fn), Some(map_fn)) = (path_fn, map_fn) {
-                        let path_for_id: unsafe extern "C" fn(u32) -> *const c_char =
-                            std::mem::transmute(path_fn);
+                    if let (Some(path), Some(map_fn)) = (path, map_fn) {
                         let set_mapping: unsafe extern "C" fn(u32, *const c_char) -> bool =
                             std::mem::transmute(map_fn);
-                        let path = path_for_id(id);
-                        let buttons = (self.num_buttons)(raw);
-                        let mapping = if path.is_null() {
-                            None
-                        } else {
-                            xbox_mapping(
-                                CStr::from_ptr(path).to_bytes(),
-                                (self.num_axes)(raw),
-                                buttons,
-                                (self.num_hats)(raw),
-                            )
-                        };
+                        let mapping = xbox_mapping(
+                            path.to_bytes(),
+                            (self.num_axes)(raw),
+                            (self.num_buttons)(raw),
+                            (self.num_hats)(raw),
+                        );
                         mapping.is_some_and(|mapping| set_mapping(id, mapping.as_ptr()))
                     } else {
                         false
@@ -441,6 +444,11 @@ pub(super) const OFF_MS: u32 = 100;
 pub(super) const GAP_MS: u32 = 100;
 
 impl Gamepad<'_> {
+    pub(super) fn xinput_slot(&self) -> Option<u32> {
+        let path = self.sdl.joystick_path(self.id);
+        super::lock_xinput::slot(path.as_deref().and_then(|p| p.to_str().ok()), &self.name)
+    }
+
     pub(super) fn prepare(
         &self,
         profile: &Profile,

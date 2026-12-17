@@ -273,6 +273,19 @@ fn skip_transient_winlogon_before_lock_app() {
     assert!(!mode.requested(false, true, now));
 }
 
+fn login_navigation(secure: bool, seen_default: bool, locked: bool) -> bool {
+    secure && (!seen_default || locked)
+}
+
+#[test]
+fn login_navigation_covers_boot_and_lock_only() {
+    assert!(login_navigation(true, false, false)); // first sign-in
+    assert!(login_navigation(true, true, true)); // locked session
+    assert!(!login_navigation(true, true, false)); // UAC or Ctrl+Alt+Del
+    assert!(!login_navigation(false, true, true)); // LockApp
+    assert!(!login_navigation(false, false, false));
+}
+
 fn lock_candidate(secure: bool, seen_default: bool, session_locked: bool) -> bool {
     secure && seen_default && session_locked
 }
@@ -456,8 +469,8 @@ fn run_agent(
         let locked = candidate && confirmed;
         let slot = device
             .as_ref()
-            .filter(|_| locked)
-            .and_then(|p| lock_xinput::slot(&p.name));
+            .filter(|_| locked && !lock_input.direct)
+            .and_then(Gamepad::xinput_slot);
         let xinput = slot.is_some();
         let next_direct = lock_input.requested(locked, xinput, now);
         let reopen = first_default || next_direct != lock_input.direct;
@@ -642,9 +655,11 @@ fn run_agent(
         if let Some(pad) = device.as_ref() {
             pad.read(&mut down);
         }
-        // DirectInput is the sole source of actions. VKs only suppress native navigation.
+        // Reserve native navigation for any active pad at sign-in or lock.
+        // The emitter also checks that LogonUI owns the foreground.
         if let Some(emitter) = output.winlogon.as_mut() {
-            let enabled = locked && lock_input.direct && output_ready && device.is_some();
+            let enabled =
+                login_navigation(secure, seen_default, locked) && output_ready && device.is_some();
             let reserve = enabled && (engine.desktop_on || profile.shift_active(&down));
             if !emitter.filter_navigation(enabled, reserve) && reserve {
                 output_ready = false;
