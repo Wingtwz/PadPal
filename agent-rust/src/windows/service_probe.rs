@@ -292,6 +292,31 @@ fn set_status(handle: SERVICE_STATUS_HANDLE, state: u32, controls: u32, error: u
     unsafe { SetServiceStatus(handle, &status) };
 }
 
+#[derive(Default)]
+struct AgentLaunches {
+    // Before sign-in there is no logon LUID. Each new console session needs
+    // its own attempt, even if the service has been running since boot.
+    prelogin_sessions: HashSet<u32>,
+    logons: HashSet<(i32, u32)>,
+}
+
+impl AgentLaunches {
+    fn should_launch(&self, session: u32, logon: Option<(i32, u32)>, automatic: bool) -> bool {
+        match logon {
+            Some(id) => !self.logons.contains(&id),
+            None => automatic && !self.prelogin_sessions.contains(&session),
+        }
+    }
+
+    fn record(&mut self, session: u32, logon: Option<(i32, u32)>) {
+        if let Some(id) = logon {
+            self.logons.insert(id);
+        } else {
+            self.prelogin_sessions.insert(session);
+        }
+    }
+}
+
 fn serve(status: SERVICE_STATUS_HANDLE, mode: &Mode) -> io::Result<()> {
     let token = own_system_token(TOKEN_QUERY | TOKEN_DUPLICATE | TOKEN_ADJUST_PRIVILEGES)?;
     if process_session()? != 0 {
@@ -306,8 +331,7 @@ fn serve(status: SERVICE_STATUS_HANDLE, mode: &Mode) -> io::Result<()> {
         NO_ERROR,
     );
     let mut verified = NO_SESSION;
-    let mut launched_logons = HashSet::new();
-    let mut prelogin_attempted = false;
+    let mut launches = AgentLaunches::default();
     let mut failed = None;
     let mut next_retry = Instant::now();
     let persistent = matches!(
@@ -324,22 +348,14 @@ fn serve(status: SERVICE_STATUS_HANDLE, mode: &Mode) -> io::Result<()> {
         let session = unsafe { WTSGetActiveConsoleSessionId() };
         if let Mode::Agent { owner, .. } = mode {
             if session != NO_SESSION && session != 0 && Instant::now() >= next_retry {
-                let launch = match console_logon(session, owner) {
-                    Ok(Some(logon)) if !launched_logons.contains(&logon) => Some(Some(logon)),
-                    Ok(None) if !prelogin_attempted && automatic => Some(None),
-                    _ => None,
-                };
+                let launch = console_logon(session, owner)
+                    .ok()
+                    .filter(|&logon| launches.should_launch(session, logon, automatic));
                 if let Some(logon) = launch {
                     let agent = executable.with_file_name("desktop-controller-agent.exe");
-                    if let Err(error) = launch_probe(
-                        &token,
-                        &agent,
-                        session,
-                        mode,
-                        logon,
-                        &mut launched_logons,
-                        &mut prelogin_attempted,
-                    ) {
+                    if let Err(error) =
+                        launch_probe(&token, &agent, session, mode, logon, &mut launches)
+                    {
                         let message = format!("Console agent at {}: {error}", agent.display());
                         if failed.as_ref() != Some(&message) {
                             event(101, true, &message);
@@ -362,15 +378,7 @@ fn serve(status: SERVICE_STATUS_HANDLE, mode: &Mode) -> io::Result<()> {
             } else {
                 executable.clone()
             };
-            match launch_probe(
-                &token,
-                &child,
-                session,
-                mode,
-                None,
-                &mut launched_logons,
-                &mut prelogin_attempted,
-            ) {
+            match launch_probe(&token, &child, session, mode, None, &mut launches) {
                 Ok(true) if persistent => {
                     next_retry = Instant::now() + Duration::from_secs(5);
                 }
@@ -406,8 +414,7 @@ fn launch_probe(
     session: u32,
     mode: &Mode,
     mut logon: Option<(i32, u32)>,
-    launched_logons: &mut HashSet<(i32, u32)>,
-    prelogin_attempted: &mut bool,
+    launches: &mut AgentLaunches,
 ) -> io::Result<bool> {
     let mut token = null_mut();
     check_call("DuplicateTokenEx", unsafe {
@@ -560,11 +567,7 @@ fn launch_probe(
     created?;
     let _thread = Handle(process.hThread);
     if matches!(mode, Mode::Agent { .. }) {
-        if let Some(logon) = logon {
-            launched_logons.insert(logon);
-        } else {
-            *prelogin_attempted = true;
-        }
+        launches.record(session, logon);
         event(
             106,
             false,
@@ -594,7 +597,7 @@ fn launch_probe(
             match console_logon(session, owner) {
                 Ok(current) if active == session && current == logon => transition = None,
                 Ok(Some(current)) if active == session && logon.is_none() => {
-                    launched_logons.insert(current);
+                    launches.record(session, Some(current));
                     logon = Some(current);
                     transition = None;
                     event(
@@ -827,5 +830,39 @@ fn event(id: u32, warning: bool, message: &str) {
             null(),
         );
         DeregisterEventSource(source);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AgentLaunches;
+
+    #[test]
+    fn prelogin_runs_once_per_console_session_across_repeated_sign_outs() {
+        let mut launches = AgentLaunches::default();
+        for session in [1, 2, 3] {
+            assert!(launches.should_launch(session, None, true));
+            launches.record(session, None);
+            assert!(!launches.should_launch(session, None, true));
+
+            // The same agent continues when the registered user signs in.
+            let user = Some((0, 100 + session));
+            launches.record(session, user);
+            assert!(!launches.should_launch(session, user, true));
+            assert!(!launches.should_launch(session, None, true));
+        }
+        assert!(!launches.should_launch(1, None, true));
+    }
+
+    #[test]
+    fn service_started_after_sign_in_respects_manual_mode_and_logon_identity() {
+        let mut launches = AgentLaunches::default();
+        let user = Some((0, 42));
+        assert!(launches.should_launch(1, user, false));
+        launches.record(1, user);
+        assert!(!launches.should_launch(1, user, false));
+        assert!(launches.should_launch(1, Some((0, 43)), true));
+        assert!(!launches.should_launch(2, None, false));
+        assert!(launches.should_launch(2, None, true));
     }
 }
