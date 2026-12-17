@@ -74,6 +74,7 @@ pub(crate) mod ipc;
 #[cfg(feature = "ipc-probe")]
 pub(crate) mod ipc_probe;
 mod keyboard;
+mod lock_xinput;
 mod sdl;
 mod secure_desktop;
 pub(crate) mod service_control;
@@ -238,6 +239,7 @@ pub fn run(
 
 #[derive(Default)]
 struct LockInput {
+    saw_lock_app: bool,
     since: Option<Instant>,
     attempted: bool,
     direct: bool,
@@ -250,10 +252,25 @@ impl LockInput {
             self.attempted = false;
             return false;
         }
-        // Win+L briefly visits Winlogon before LockApp. Skip that transition.
+        // Wait for LockApp on the first Winlogon hop. Some installations go straight to PIN.
         let elapsed = now.duration_since(*self.since.get_or_insert(now));
-        self.direct || (xinput && !self.attempted && elapsed >= Duration::from_millis(200))
+        self.direct
+            || (xinput
+                && !self.attempted
+                && (self.saw_lock_app || elapsed >= Duration::from_secs(1)))
     }
+}
+
+#[test]
+fn skip_transient_winlogon_before_lock_app() {
+    let now = Instant::now();
+    let mut mode = LockInput::default();
+    assert!(!mode.requested(true, true, now));
+    assert!(!mode.requested(true, true, now + Duration::from_millis(750)));
+    assert!(!mode.requested(false, true, now));
+    mode.saw_lock_app = true;
+    assert!(mode.requested(true, true, now));
+    assert!(!mode.requested(false, true, now));
 }
 
 fn lock_candidate(secure: bool, seen_default: bool, session_locked: bool) -> bool {
@@ -334,6 +351,7 @@ fn run_agent(
     let protected = service_stop.is_some() && service_control::automatic();
     let mut secure_requested = false;
     let mut lock_input = LockInput::default();
+    let mut companion: Option<lock_xinput::Companion> = None;
     let mut check_lock = start;
     let mut confirmed = false;
     let mut started_in_winlogon = false;
@@ -424,6 +442,9 @@ fn run_agent(
         let secure = protected && !normal && tray::input_desktop_is("Winlogon");
         started_in_winlogon |= secure;
         let first_default = normal && started_in_winlogon && !seen_default;
+        if normal || !tray.session_locked() {
+            lock_input.saw_lock_app = false;
+        }
         let candidate = lock_candidate(secure, seen_default, tray.session_locked());
         if !candidate {
             confirmed = false;
@@ -433,13 +454,16 @@ fn run_agent(
             check_lock = now + Duration::from_millis(250);
         }
         let locked = candidate && confirmed;
-        let xinput = device
+        let slot = device
             .as_ref()
-            .is_some_and(|p| p.name.starts_with("XInput Controller #"));
+            .filter(|_| locked)
+            .and_then(|p| lock_xinput::slot(&p.name));
+        let xinput = slot.is_some();
         let next_direct = lock_input.requested(locked, xinput, now);
         let reopen = first_default || next_direct != lock_input.direct;
         monitor.expire(now, normal && !reopen);
         if reopen {
+            companion = None;
             keyboard.close();
             lock_button = None;
             cursor.reset();
@@ -462,6 +486,11 @@ fn run_agent(
                         &format!("Locked DirectInput unavailable: {error}"),
                     );
                     lock_input.direct = false;
+                } else {
+                    companion = slot.and_then(lock_xinput::Companion::open);
+                    if companion.is_none() {
+                        secure_desktop::event(114, true, "Locked DirectInput: no unique XInput controller available for auxiliary features.");
+                    }
                 }
             }
             if !lock_input.direct {
@@ -479,6 +508,7 @@ fn run_agent(
         seen_default |= normal;
         sdl.pump();
         if device.as_ref().is_some_and(|pad| !pad.connected()) {
+            companion = None;
             keyboard.close();
             device = None;
             next_discovery = now;
@@ -573,6 +603,9 @@ fn run_agent(
             && !normal
             && tray::input_desktop_is_default()
             && exe_name(foreground_pid).as_deref() == Some("lockapp.exe");
+        if lock_screen && seen_default && tray.session_locked() {
+            lock_input.saw_lock_app = true;
+        }
         // Only the foreground pipe client can briefly suspend Default output.
         if !normal
             || editor_capture.is_some_and(|(pid, until)| pid != foreground_pid || now >= until)
@@ -615,6 +648,13 @@ fn run_agent(
             let reserve = enabled && (engine.desktop_on || profile.shift_active(&down));
             if !emitter.filter_navigation(enabled, reserve) && reserve {
                 output_ready = false;
+            }
+        }
+        if let Some(aux) = companion.as_mut() {
+            if locked && output_ready && device.is_some() {
+                aux.poll(Instant::now());
+            } else {
+                aux.stop();
             }
         }
         if let Some(pad) = device.as_ref() {
@@ -707,7 +747,11 @@ fn run_agent(
                     println!("Desktop: {}", if engine.desktop_on { "on" } else { "off" });
                 }
                 if engine.profile.vibrate_on_toggle {
-                    pad.toggle_rumble(engine.desktop_on);
+                    if let Some(aux) = companion.as_mut() {
+                        aux.toggle(engine.desktop_on);
+                    } else {
+                        pad.toggle_rumble(engine.desktop_on);
+                    }
                 }
             }
             let (cursor_enabled, scroll_enabled) =
@@ -863,6 +907,7 @@ fn run_agent(
             Err(error) => break Err(error),
         }
     };
+    drop(companion);
     if !engine.shutdown(&mut output) {
         return result.and(Err("Unable to release all inputs at shutdown.".into()));
     }

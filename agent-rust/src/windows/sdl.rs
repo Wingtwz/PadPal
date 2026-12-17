@@ -435,10 +435,10 @@ pub struct Gamepad<'a> {
     second_pulse: Cell<Option<Instant>>,
 }
 
-const TOGGLE_STRENGTH: u16 = u16::MAX;
-const ON_MS: u32 = 180;
-const OFF_MS: u32 = 100;
-const GAP_MS: u32 = 100;
+pub(super) const TOGGLE_STRENGTH: u16 = u16::MAX;
+pub(super) const ON_MS: u32 = 180;
+pub(super) const OFF_MS: u32 = 100;
+pub(super) const GAP_MS: u32 = 100;
 
 impl Gamepad<'_> {
     pub(super) fn prepare(
