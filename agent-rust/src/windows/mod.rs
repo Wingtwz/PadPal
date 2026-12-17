@@ -63,6 +63,7 @@ fn development_flag_matches_version() {
 mod admin_windows;
 mod editor;
 mod gamepad_filter;
+mod gamepad_vk;
 mod games;
 use games::Foreground;
 #[path = "handoff_probe.rs"]
@@ -285,6 +286,7 @@ fn run_agent(
     output.diagnostics = service_stop.is_some();
     let protected = service_stop.is_some() && service_control::automatic();
     let mut secure_requested = false;
+    let mut vk_shift = false;
     let mut started_in_winlogon = false;
     let mut seen_default = false;
     let mut discovery_reports = HashSet::new();
@@ -525,9 +527,33 @@ fn run_agent(
             );
         }
         let profile = &engine.profile;
+        let mut digital = gamepad_vk::Buttons::default();
         if let Some(pad) = device.as_ref() {
             pad.read(&mut down);
+        }
+        // Keep SDL for pre-sign-in, UAC, the unlocked desktop and non-XInput devices.
+        let locked = secure && seen_default && tray.session_locked();
+        if let Some(emitter) = output.winlogon.as_mut() {
+            let enabled = locked
+                && output_ready
+                && device
+                    .as_ref()
+                    .is_some_and(|p| p.name.starts_with("XInput Controller #"));
+            let exclusive = engine.desktop_on || vk_shift || profile.shift_active(&down);
+            let buttons = emitter.gamepad(enabled, exclusive);
+            if let Some(pad) = device.as_ref().filter(|_| enabled) {
+                digital = buttons;
+                for (i, (pressed, reader)) in down.iter_mut().zip(&pad.readers).enumerate() {
+                    if exclusive || profile.toggle.contains(&i) || profile.shift.contains(&i) {
+                        *pressed |= digital.matches(reader);
+                    }
+                }
+            }
+        }
+        vk_shift = locked && output_ready && device.is_some() && profile.shift_active(&down);
+        if let Some(pad) = device.as_ref() {
             if output.diagnostics
+                && !locked
                 && !saw_activity
                 && (down.iter().any(|pressed| *pressed)
                     || [profile.cursor.as_ref(), profile.scroll.as_ref()]
@@ -611,15 +637,21 @@ fn run_agent(
                 foreground.manual_change(engine.desktop_on);
                 fullscreen_paused = false;
                 tray.set_desktop_enabled(engine.desktop_on);
-                println!("Desktop: {}", if engine.desktop_on { "on" } else { "off" });
+                if !locked {
+                    println!("Desktop: {}", if engine.desktop_on { "on" } else { "off" });
+                }
                 if engine.profile.vibrate_on_toggle {
                     pad.toggle_rumble(engine.desktop_on);
                 }
             }
-            let (cursor_enabled, scroll_enabled) = stick_outputs(desktop, shift, keyboard.is_open());
+            let (cursor_enabled, scroll_enabled) =
+                stick_outputs(desktop, shift, keyboard.is_open());
             if cursor_enabled {
                 if let Some(mapping) = &engine.profile.cursor {
-                    let ([x, y], active) = cursor.read(pad, mapping, elapsed);
+                    let ([x, y], active) = match digital.stick(mapping.horizontal_axis) {
+                        Some(axes) => cursor.advance(axes.map(|v| mapping.rate(v)), elapsed),
+                        None => cursor.read(pad, mapping, elapsed),
+                    };
                     moving |= active;
                     if x != 0 || y != 0 {
                         output.motion(MOUSEEVENTF_MOVE, x, y, 0);
@@ -630,7 +662,10 @@ fn run_agent(
             }
             if scroll_enabled {
                 if let Some(mapping) = &engine.profile.scroll {
-                    let ([x, y], active) = scroll.read_wheel(pad, mapping, elapsed);
+                    let ([x, y], active) = match digital.stick(mapping.horizontal_axis) {
+                        Some(axes) => scroll.wheel_delta(axes, mapping, elapsed),
+                        None => scroll.read_wheel(pad, mapping, elapsed),
+                    };
                     moving |= active;
                     if x != 0 {
                         output.motion(MOUSEEVENTF_HWHEEL, 0, 0, x);
@@ -976,7 +1011,13 @@ impl WindowsOutput {
             }
         };
         let success = count == inputs.len() as u32;
-        if self.diagnostics && !self.reported_result[usize::from(success)] {
+        if self.diagnostics
+            && !self
+                .winlogon
+                .as_ref()
+                .is_some_and(|emitter| emitter.polling_gamepad)
+            && !self.reported_result[usize::from(success)]
+        {
             self.reported_result[usize::from(success)] = true;
             secure_desktop::event(
                 117,

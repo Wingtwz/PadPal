@@ -233,6 +233,10 @@ impl Tray {
         SESSION_UNLOCKED.load(Relaxed) && input_desktop_is_default()
     }
 
+    pub fn session_locked(&self) -> bool {
+        !SESSION_UNLOCKED.load(Relaxed)
+    }
+
     pub fn keep_running(&self) -> bool {
         // The agent still owns the SDL and on-screen keyboard message queue.
         pump_messages() && !EXIT_REQUESTED.load(Relaxed)

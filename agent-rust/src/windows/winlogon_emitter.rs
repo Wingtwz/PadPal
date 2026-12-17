@@ -36,6 +36,7 @@ use windows_sys::Win32::{
 };
 
 const PACKET_LEN: usize = 41;
+const GAMEPAD_POLL: u8 = 0xf0;
 
 struct Process(HANDLE);
 
@@ -64,6 +65,7 @@ pub(super) struct Emitter {
     completion: super::KernelHandle,
     process: Process,
     failed: bool,
+    pub(super) polling_gamepad: bool,
 }
 
 impl Emitter {
@@ -150,6 +152,7 @@ impl Emitter {
             completion,
             process: Process(process.hProcess),
             failed: false,
+            polling_gamepad: false,
         };
         if emitter.response(500)? != 0xff {
             return Err(io::Error::other("Unexpected Winlogon emitter handshake."));
@@ -179,14 +182,47 @@ impl Emitter {
         }
     }
 
+    pub(super) fn gamepad(&mut self, enabled: bool, exclusive: bool) -> super::gamepad_vk::Buttons {
+        if !enabled && !self.polling_gamepad {
+            return Default::default();
+        }
+        self.polling_gamepad = enabled;
+        let mut request = [0; PACKET_LEN];
+        request[0] = GAMEPAD_POLL;
+        request[1] = if !enabled {
+            0
+        } else if exclusive {
+            2
+        } else {
+            1
+        };
+        let mut bits = [0; 3];
+        let Some(pipe) = self.requests.as_mut() else {
+            return Default::default();
+        };
+        let result = pipe
+            .write_all(&request)
+            .and_then(|_| self.wait_response(100))
+            .and_then(|_| self.responses.read_exact(&mut bits));
+        if result.is_err() {
+            self.failed = true;
+            drop(self.requests.take());
+            return Default::default();
+        }
+        super::gamepad_vk::Buttons::from_bytes(bits)
+    }
+
     fn response(&mut self, timeout_ms: u32) -> io::Result<u8> {
+        self.wait_response(timeout_ms)?;
+        let mut byte = [0];
+        self.responses.read_exact(&mut byte)?;
+        Ok(byte[0])
+    }
+
+    fn wait_response(&self, timeout_ms: u32) -> io::Result<()> {
         let handles = [self.completion.0, self.process.0];
         match unsafe { WaitForMultipleObjects(2, handles.as_ptr(), 0, timeout_ms) } {
-            WAIT_OBJECT_0 => {
-                let mut byte = [0];
-                self.responses.read_exact(&mut byte)?;
-                Ok(byte[0])
-            }
+            WAIT_OBJECT_0 => Ok(()),
             WAIT_TIMEOUT => Err(io::Error::new(
                 io::ErrorKind::TimedOut,
                 "Winlogon emitter did not respond.",
@@ -230,6 +266,9 @@ fn serve(request: HANDLE, response: HANDLE, completion: HANDLE) -> io::Result<()
     let mut pid = None;
     let mut allowed = false;
     let mut reported = false;
+    let mut gamepad = super::gamepad_vk::Reservation::default();
+    let mut login_ui = false;
+    let mut polling_gamepad = false;
     let mut held = HeldInput::default();
     loop {
         match requests.read_exact(&mut packet) {
@@ -244,18 +283,29 @@ fn serve(request: HANDLE, response: HANDLE, completion: HANDLE) -> io::Result<()
             }
             Err(error) => return Err(error),
         }
-        let Some((inputs, len)) = decode(&packet) else {
-            return Err(io::Error::other("Invalid Winlogon input packet."));
-        };
+
         let current = foreground_pid();
         if pid != Some(current) {
             pid = Some(current);
+            let exe = exe_name(current);
+            login_ui = exe.as_deref() == Some("logonui.exe");
             allowed = matches!(
-                exe_name(current).as_deref(),
+                exe.as_deref(),
                 Some("consent.exe" | "logonui.exe" | "osk.exe")
             );
             reported = false;
         }
+        if packet[0] == GAMEPAD_POLL {
+            let enabled = matches!(packet[1], 1 | 2) && login_ui && input_desktop_is("Winlogon");
+            polling_gamepad = enabled;
+            let state = gamepad.poll(enabled, packet[1] == 2);
+            responses.write_all(&state)?;
+            check(unsafe { SetEvent(completion.0) })?;
+            continue;
+        }
+        let Some((inputs, len)) = decode(&packet) else {
+            return Err(io::Error::other("Invalid Winlogon input packet."));
+        };
         let sent = if allowed && input_desktop_is("Winlogon") {
             unsafe { SendInput(len as u32, inputs.as_ptr(), size_of::<INPUT>() as i32) }
         } else {
@@ -265,7 +315,7 @@ fn serve(request: HANDLE, response: HANDLE, completion: HANDLE) -> io::Result<()
             held.observe(*input);
         }
         respond(&mut responses, completion.0, sent as u8)?;
-        if sent > 0 && !reported {
+        if sent > 0 && !reported && !polling_gamepad {
             reported = true;
             event(
                 112,
