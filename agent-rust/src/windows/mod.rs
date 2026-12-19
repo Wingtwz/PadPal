@@ -63,7 +63,6 @@ fn development_flag_matches_version() {
 mod admin_windows;
 mod editor;
 mod gamepad_filter;
-mod gamepad_vk;
 mod games;
 use games::Foreground;
 #[path = "handoff_probe.rs"]
@@ -277,6 +276,91 @@ fn login_navigation(secure: bool, seen_default: bool, locked: bool) -> bool {
     secure && (!seen_default || locked)
 }
 
+// LockApp can lose foreground before the input desktop changes to Winlogon.
+// This grace period only preserves filtering. It never authorizes output.
+#[derive(Default)]
+struct LockAppTransition {
+    last_active: Option<Instant>,
+}
+
+impl LockAppTransition {
+    fn retain(&mut self, now: Instant, eligible: bool, lock_app: bool, unavailable: bool) -> bool {
+        if !eligible || (!lock_app && !unavailable) {
+            self.last_active = None;
+        } else if lock_app {
+            self.last_active = Some(now);
+        } else if let Some(last) = self.last_active {
+            // Observed gaps were 33-40 ms. Never renew the deadline in the gap.
+            if now.duration_since(last) < Duration::from_millis(150) {
+                return true;
+            }
+            self.last_active = None;
+        }
+        false
+    }
+}
+
+#[test]
+fn filter_bridges_only_the_gap_after_active_lock_app() {
+    let mut transition = LockAppTransition::default();
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    assert!(!transition.retain(start, true, false, true));
+    assert!(!transition.retain(start, true, true, false));
+    for ms in [16, 33, 40, 80, 149] {
+        assert!(transition.retain(at(ms), true, false, true));
+    }
+    assert!(!transition.retain(at(150), true, false, true));
+    assert!(!transition.retain(at(151), true, false, true));
+    // A recognized destination cancels the bridge, even if the emitter then fails.
+    assert!(!transition.retain(at(200), true, true, false));
+    assert!(!transition.retain(at(230), true, false, false));
+    assert!(!transition.retain(at(240), true, false, true));
+    // Layer off, unlock or disconnect must cancel immediately.
+    assert!(!transition.retain(at(300), true, true, false));
+    assert!(!transition.retain(at(310), false, false, true));
+    assert!(!transition.retain(at(320), true, false, true));
+    assert!(!transition.retain(at(330), false, true, false));
+    assert!(!transition.retain(at(340), true, false, true));
+}
+
+fn layer_filter(
+    normal: bool,
+    login: bool,
+    lock_screen: bool,
+    output_ready: bool,
+    desktop: bool,
+    layer: bool,
+) -> bool {
+    if lock_screen {
+        // LockApp uses the desktop layer to dismiss the curtain before the PIN.
+        desktop
+    } else {
+        output_ready && ((normal && layer) || (login && (desktop || layer)))
+    }
+}
+
+#[test]
+fn default_filter_follows_layers_on_every_lock() {
+    for initial in [false, true, true, false] {
+        assert_eq!(
+            layer_filter(false, false, true, false, initial, false),
+            initial
+        );
+        for desktop in [initial, !initial, initial] {
+            assert_eq!(
+                layer_filter(false, true, false, true, desktop, false),
+                desktop
+            );
+            assert!(layer_filter(false, true, false, true, desktop, true)); // Shift
+            assert!(!layer_filter(false, true, false, false, desktop, true));
+        }
+        assert!(!layer_filter(false, false, false, true, true, true)); // unrelated desktop
+        assert!(!layer_filter(true, false, false, true, true, false)); // paused
+        assert!(layer_filter(true, false, false, true, true, true));
+    }
+}
+
 #[test]
 fn login_navigation_covers_boot_and_lock_only() {
     assert!(login_navigation(true, false, false)); // first sign-in
@@ -360,7 +444,6 @@ fn run_agent(
     let mut keyboard = keyboard::Keyboard::default();
     let mut gamepad_filter = gamepad_filter::Filter::default();
     let mut output = WindowsOutput::default();
-    output.diagnostics = service_stop.is_some();
     let protected = service_stop.is_some() && service_control::automatic();
     let mut secure_requested = false;
     let mut lock_input = LockInput::default();
@@ -370,10 +453,9 @@ fn run_agent(
     let mut started_in_winlogon = false;
     let mut seen_default = false;
     let mut discovery_reports = HashSet::new();
-    let mut last_route = None;
-    let mut saw_activity = false;
     let mut retry_secure = start;
     let mut lock_button = None;
+    let mut lock_transition = LockAppTransition::default();
     let mut cursor = Motion::default();
     let mut scroll = Motion::default();
     let mut foreground = Foreground::default();
@@ -388,19 +470,6 @@ fn run_agent(
         &profile.source,
         &sdl.description,
     );
-    if output.diagnostics {
-        secure_desktop::event(
-            113,
-            false,
-            &format!(
-                "Agent PID {} loaded {}. Profile: {}. Desktop enabled: {}.",
-                unsafe { GetCurrentProcessId() },
-                sdl.description,
-                profile_path.display(),
-                profile.desktop_on_start,
-            ),
-        );
-    }
     let result = loop {
         if !tray.keep_running() {
             break Ok(());
@@ -485,7 +554,6 @@ fn run_agent(
             rejected.clear();
             discovery_reports.clear();
             next_discovery = now;
-            saw_activity = false;
             down.fill(false);
             engine.reset(&mut output);
             output.release_mouse();
@@ -501,9 +569,6 @@ fn run_agent(
                     lock_input.direct = false;
                 } else {
                     companion = slot.and_then(lock_xinput::Companion::open);
-                    if companion.is_none() {
-                        secure_desktop::event(114, true, "Locked DirectInput: no unique XInput controller available for auxiliary features.");
-                    }
                 }
             }
             if !lock_input.direct {
@@ -515,7 +580,6 @@ fn run_agent(
                     );
                     break Err(error);
                 }
-                secure_desktop::event(114, false, "Restored default SDL controller discovery.");
             }
         }
         seen_default |= normal;
@@ -526,7 +590,6 @@ fn run_agent(
             device = None;
             next_discovery = now;
             down.fill(false);
-            saw_activity = false;
             discovery_reports.clear();
             cursor.reset();
             scroll.reset();
@@ -539,7 +602,7 @@ fn run_agent(
                 retry_rejected = now + Duration::from_secs(8);
             }
             match sdl.find_gamepad_with(&engine.profile, "*", &mut rejected, |message| {
-                if output.diagnostics && discovery_reports.insert(message.to_owned()) {
+                if service_stop.is_some() && discovery_reports.insert(message.to_owned()) {
                     secure_desktop::event(114, false, message);
                 }
             }) {
@@ -586,14 +649,7 @@ fn run_agent(
         }
         if secure && output.winlogon.is_none() && now >= retry_secure {
             match winlogon_emitter::Emitter::start() {
-                Ok(emitter) => {
-                    secure_desktop::event(
-                        110,
-                        false,
-                        "The agent launched its emitter directly in Winlogon.",
-                    );
-                    output.winlogon = Some(emitter);
-                }
+                Ok(emitter) => output.winlogon = Some(emitter),
                 Err(error) => {
                     secure_desktop::event(
                         111,
@@ -625,45 +681,11 @@ fn run_agent(
         {
             editor_capture = None;
         }
-        let mut output_ready = (output.winlogon.is_some() || normal)
+        let output_ready = (output.winlogon.is_some() || normal)
             && editor_capture.is_none()
             && capture.is_available();
         if !normal || !output_ready {
             keyboard.close();
-        }
-        let route = if normal {
-            "Default"
-        } else if secure {
-            "Winlogon"
-        } else if lock_screen {
-            "LockApp"
-        } else {
-            "unavailable"
-        };
-        if output.diagnostics && last_route != Some((route, output_ready)) {
-            last_route = Some((route, output_ready));
-            saw_activity = false;
-            output.reported_result = [false; 2];
-            secure_desktop::event(
-                115,
-                false,
-                &format!("Input desktop: {route}. Profile output enabled: {output_ready}."),
-            );
-        }
-        let profile = &engine.profile;
-
-        if let Some(pad) = device.as_ref() {
-            pad.read(&mut down);
-        }
-        // Reserve native navigation for any active pad at sign-in or lock.
-        // The emitter also checks that LogonUI owns the foreground.
-        if let Some(emitter) = output.winlogon.as_mut() {
-            let enabled =
-                login_navigation(secure, seen_default, locked) && output_ready && device.is_some();
-            let reserve = enabled && (engine.desktop_on || profile.shift_active(&down));
-            if !emitter.filter_navigation(enabled, reserve) && reserve {
-                output_ready = false;
-            }
         }
         if let Some(aux) = companion.as_mut() {
             if locked && output_ready && device.is_some() {
@@ -673,26 +695,7 @@ fn run_agent(
             }
         }
         if let Some(pad) = device.as_ref() {
-            if output.diagnostics
-                && !locked
-                && !saw_activity
-                && (down.iter().any(|pressed| *pressed)
-                    || [profile.cursor.as_ref(), profile.scroll.as_ref()]
-                        .into_iter()
-                        .flatten()
-                        .any(|stick| {
-                            [stick.horizontal_axis, stick.horizontal_axis + 1]
-                                .into_iter()
-                                .any(|axis| pad.axis(axis).unsigned_abs() > 9000)
-                        }))
-            {
-                saw_activity = true;
-                secure_desktop::event(
-                    116,
-                    false,
-                    &format!("SDL reported controller activity on {route}."),
-                );
-            }
+            pad.read(&mut down);
         }
         if device.is_some() && lock_screen {
             engine.reset(&mut output);
@@ -895,10 +898,29 @@ fn run_agent(
                 )
             });
         }
-        gamepad_filter.update(
-            normal && output_ready && device.is_some() && editor_capture.is_none(),
-            effective || shift || keyboard.is_open(),
-        );
+        let layer = effective || shift || keyboard.is_open();
+        if protected {
+            let active = layer_filter(
+                normal,
+                login_navigation(secure, seen_default, locked),
+                lock_screen,
+                output_ready && editor_capture.is_none(),
+                engine.desktop_on,
+                layer,
+            );
+            let retain = lock_transition.retain(
+                Instant::now(),
+                seen_default && tray.session_locked() && engine.desktop_on && device.is_some(),
+                lock_screen,
+                !normal && !secure && !lock_screen,
+            );
+            gamepad_filter.update_persistent(device.is_some(), normal, active || retain);
+        } else {
+            gamepad_filter.update(
+                normal && output_ready && device.is_some() && editor_capture.is_none(),
+                layer,
+            );
+        }
         let wait = if moving {
             8
         } else if device.is_some() || monitor.active() {
@@ -1113,8 +1135,6 @@ struct WindowsOutput {
     blocked: bool,
     mouse_release: Option<u32>,
     winlogon: Option<winlogon_emitter::Emitter>,
-    diagnostics: bool,
-    reported_result: [bool; 2],
 }
 
 impl WindowsOutput {
@@ -1131,24 +1151,6 @@ impl WindowsOutput {
             }
         };
         let success = count == inputs.len() as u32;
-        if self.diagnostics
-            && !self
-                .winlogon
-                .as_ref()
-                .is_some_and(|emitter| emitter.filtering_gamepad)
-            && !self.reported_result[usize::from(success)]
-        {
-            self.reported_result[usize::from(success)] = true;
-            secure_desktop::event(
-                117,
-                !success,
-                if success {
-                    "Windows accepted controller output."
-                } else {
-                    "Windows did not accept the requested controller output."
-                },
-            );
-        }
         if !success && !self.blocked {
             eprintln!(
                 "Windows rejected an input event: {}",

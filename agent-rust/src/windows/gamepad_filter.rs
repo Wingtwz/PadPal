@@ -62,7 +62,11 @@ pub(super) struct Filter {
 
 impl Filter {
     pub(super) fn update(&mut self, available: bool, active: bool) {
-        if !available || !active {
+        self.configure(available, active, false);
+    }
+
+    fn configure(&mut self, available: bool, active: bool, persistent: bool) {
+        if !available || (!active && !persistent) {
             self.failed = false;
             let mut state = STATE.get();
             state.active = false;
@@ -103,9 +107,15 @@ impl Filter {
             }
         }
         STATE.set(State {
-            active: true,
+            active,
             ..STATE.get()
         });
+    }
+
+    // Keep an existing hook while SDL reopens the device on a desktop change.
+    pub(super) fn update_persistent(&mut self, connected: bool, normal: bool, active: bool) {
+        let available = connected || (!normal && self.hook.is_some());
+        self.configure(available, connected && active, true);
     }
 
     fn stop(&mut self) {

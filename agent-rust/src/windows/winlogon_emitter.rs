@@ -12,6 +12,7 @@ use std::{
         io::{AsRawHandle, FromRawHandle},
     },
     ptr::{null, null_mut},
+    time::{Duration, Instant},
 };
 use windows_sys::Win32::{
     Foundation::{
@@ -23,9 +24,9 @@ use windows_sys::Win32::{
         Threading::{
             CreateEventW, CreateProcessW, DeleteProcThreadAttributeList,
             InitializeProcThreadAttributeList, SetEvent, TerminateProcess,
-            UpdateProcThreadAttribute, WaitForMultipleObjects, WaitForSingleObject,
-            CREATE_NO_WINDOW, EXTENDED_STARTUPINFO_PRESENT, PROCESS_INFORMATION,
-            PROC_THREAD_ATTRIBUTE_HANDLE_LIST, STARTUPINFOEXW,
+            UpdateProcThreadAttribute, WaitForSingleObject, CREATE_NO_WINDOW,
+            EXTENDED_STARTUPINFO_PRESENT, PROCESS_INFORMATION, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+            STARTUPINFOEXW,
         },
     },
     UI::Input::KeyboardAndMouse::{
@@ -35,8 +36,12 @@ use windows_sys::Win32::{
     },
 };
 
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    MsgWaitForMultipleObjectsEx, PeekMessageW, MSG, MWMO_INPUTAVAILABLE, PM_NOREMOVE,
+    PM_QS_SENDMESSAGE, QS_SENDMESSAGE,
+};
+
 const PACKET_LEN: usize = 41;
-const GAMEPAD_FILTER: u8 = 0xf0;
 
 struct Process(HANDLE);
 
@@ -65,7 +70,6 @@ pub(super) struct Emitter {
     completion: super::KernelHandle,
     process: Process,
     failed: bool,
-    pub(super) filtering_gamepad: bool,
 }
 
 impl Emitter {
@@ -152,7 +156,6 @@ impl Emitter {
             completion,
             process: Process(process.hProcess),
             failed: false,
-            filtering_gamepad: false,
         };
         if emitter.response(500)? != 0xff {
             return Err(io::Error::other("Unexpected Winlogon emitter handshake."));
@@ -174,61 +177,66 @@ impl Emitter {
         let result = requests.write_all(&packet).and_then(|_| self.response(100));
         match result {
             Ok(count) if usize::from(count) <= inputs.len() => u32::from(count),
-            _ => {
+            result => {
                 self.failed = true;
                 drop(self.requests.take());
+                let reason = result
+                    .err()
+                    .map_or_else(|| "invalid response".into(), |e| e.to_string());
+                event(
+                    149,
+                    true,
+                    &format!("Winlogon emitter output failed: {reason}"),
+                );
                 0
             }
         }
     }
 
-    pub(super) fn filter_navigation(&mut self, enabled: bool, reserve: bool) -> bool {
-        if !enabled && !self.filtering_gamepad {
-            return true;
-        }
-        self.filtering_gamepad = enabled;
-        let mut packet = [0; PACKET_LEN];
-        packet[0] = GAMEPAD_FILTER;
-        packet[1] = if !enabled {
-            0
-        } else if reserve {
-            2
-        } else {
-            1
-        };
-        let Some(pipe) = self.requests.as_mut() else {
-            return false;
-        };
-        match pipe.write_all(&packet).and_then(|_| self.response(100)) {
-            Ok(1) => true,
-            Ok(0) => false,
-            _ => {
-                self.failed = true;
-                drop(self.requests.take());
-                false
-            }
-        }
-    }
-
     fn response(&mut self, timeout_ms: u32) -> io::Result<u8> {
-        self.wait_response(timeout_ms)?;
+        wait_for_reply(&[self.completion.0, self.process.0], timeout_ms)?;
         let mut byte = [0];
         self.responses.read_exact(&mut byte)?;
         Ok(byte[0])
     }
+}
 
-    fn wait_response(&self, timeout_ms: u32) -> io::Result<()> {
-        let handles = [self.completion.0, self.process.0];
-        match unsafe { WaitForMultipleObjects(2, handles.as_ptr(), 0, timeout_ms) } {
-            WAIT_OBJECT_0 => Ok(()),
-            WAIT_TIMEOUT => Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "Winlogon emitter did not respond.",
-            )),
+// SendInput may depend on a sent callback to the Default hook on this thread.
+// Service sent messages without consuming posted UI work or extending the deadline.
+fn wait_for_reply(handles: &[HANDLE; 2], timeout_ms: u32) -> io::Result<()> {
+    let deadline = Instant::now() + Duration::from_millis(timeout_ms.into());
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        let ms = remaining.as_nanos().div_ceil(1_000_000) as u32;
+        match unsafe {
+            MsgWaitForMultipleObjectsEx(
+                2,
+                handles.as_ptr(),
+                ms,
+                QS_SENDMESSAGE,
+                MWMO_INPUTAVAILABLE,
+            )
+        } {
+            WAIT_OBJECT_0 => return Ok(()),
             value if value == WAIT_OBJECT_0 + 1 => {
-                Err(io::Error::other("Winlogon emitter exited."))
+                return Err(io::Error::other("Winlogon emitter exited."));
             }
-            _ => Err(io::Error::last_os_error()),
+            value if value == WAIT_OBJECT_0 + 2 && ms > 0 => unsafe {
+                PeekMessageW(
+                    &mut MSG::default(),
+                    null_mut(),
+                    0,
+                    0,
+                    PM_NOREMOVE | PM_QS_SENDMESSAGE,
+                );
+            },
+            value if value == WAIT_TIMEOUT || value == WAIT_OBJECT_0 + 2 => {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    format!("Winlogon emitter did not respond in {timeout_ms} ms."),
+                ));
+            }
+            _ => return Err(io::Error::last_os_error()),
         }
     }
 }
@@ -263,10 +271,6 @@ fn serve(request: HANDLE, response: HANDLE, completion: HANDLE) -> io::Result<()
     let mut packet = [0; PACKET_LEN];
     let mut pid = None;
     let mut allowed = false;
-    let mut reported = false;
-    let mut gamepad = super::gamepad_vk::Reservation::default();
-    let mut login_ui = false;
-    let mut filtering_gamepad = false;
     let mut held = HeldInput::default();
     loop {
         match requests.read_exact(&mut packet) {
@@ -281,28 +285,17 @@ fn serve(request: HANDLE, response: HANDLE, completion: HANDLE) -> io::Result<()
             }
             Err(error) => return Err(error),
         }
-
-        let current = foreground_pid();
-        if pid != Some(current) {
-            pid = Some(current);
-            let exe = exe_name(current);
-            login_ui = exe.as_deref() == Some("logonui.exe");
-            allowed = matches!(
-                exe.as_deref(),
-                Some("consent.exe" | "logonui.exe" | "osk.exe")
-            );
-            reported = false;
-        }
-        if packet[0] == GAMEPAD_FILTER {
-            let enabled = matches!(packet[1], 1 | 2) && login_ui && input_desktop_is("Winlogon");
-            filtering_gamepad = enabled;
-            let ok = gamepad.update(enabled && packet[1] == 2);
-            respond(&mut responses, completion.0, u8::from(ok))?;
-            continue;
-        }
         let Some((inputs, len)) = decode(&packet) else {
             return Err(io::Error::other("Invalid Winlogon input packet."));
         };
+        let current = foreground_pid();
+        if pid != Some(current) {
+            pid = Some(current);
+            allowed = matches!(
+                exe_name(current).as_deref(),
+                Some("consent.exe" | "logonui.exe" | "osk.exe")
+            );
+        }
         let sent = if allowed && input_desktop_is("Winlogon") {
             unsafe { SendInput(len as u32, inputs.as_ptr(), size_of::<INPUT>() as i32) }
         } else {
@@ -312,14 +305,6 @@ fn serve(request: HANDLE, response: HANDLE, completion: HANDLE) -> io::Result<()
             held.observe(*input);
         }
         respond(&mut responses, completion.0, sent as u8)?;
-        if sent > 0 && !reported && !filtering_gamepad {
-            reported = true;
-            event(
-                112,
-                false,
-                "The directly launched Winlogon emitter sent controller input.",
-            );
-        }
     }
 }
 
@@ -478,6 +463,70 @@ fn check(result: i32) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reply_wait_services_sent_messages_and_preserves_posted_messages() {
+        use windows_sys::{
+            core::w,
+            Win32::UI::WindowsAndMessaging::{
+                CreateWindowExW, DestroyWindow, PostMessageW, SendMessageTimeoutW, HWND_MESSAGE,
+                PM_REMOVE, SMTO_ABORTIFHUNG, WM_APP, WM_NULL,
+            },
+        };
+        unsafe {
+            let hwnd = CreateWindowExW(
+                0,
+                w!("STATIC"),
+                null(),
+                0,
+                0,
+                0,
+                0,
+                0,
+                HWND_MESSAGE,
+                null_mut(),
+                null_mut(),
+                null(),
+            );
+            assert!(!hwnd.is_null());
+            let reply = super::super::KernelHandle(CreateEventW(null(), 0, 0, null()));
+            let exit = super::super::KernelHandle(CreateEventW(null(), 0, 0, null()));
+            let handles = [reply.0, exit.0];
+            assert!(!reply.0.is_null() && !exit.0.is_null());
+            assert_ne!(PostMessageW(hwnd, WM_APP, 0, 0), 0);
+            let target = hwnd as usize;
+            let completion = reply.0 as usize;
+            let sender = std::thread::spawn(move || {
+                let sent = SendMessageTimeoutW(
+                    target as _,
+                    WM_NULL,
+                    0,
+                    0,
+                    SMTO_ABORTIFHUNG,
+                    1000,
+                    null_mut(),
+                );
+                SetEvent(completion as _);
+                sent
+            });
+            let result = wait_for_reply(&handles, 2000);
+            let sent = sender.join().unwrap();
+            let posted = PeekMessageW(&mut MSG::default(), hwnd, WM_APP, WM_APP, PM_REMOVE);
+            DestroyWindow(hwnd);
+            result.unwrap();
+            assert_ne!(sent, 0);
+            assert_ne!(posted, 0);
+            assert_eq!(
+                wait_for_reply(&handles, 10).unwrap_err().kind(),
+                io::ErrorKind::TimedOut
+            );
+            SetEvent(exit.0);
+            assert!(wait_for_reply(&handles, 100)
+                .unwrap_err()
+                .to_string()
+                .contains("exited"));
+        }
+    }
 
     #[test]
     fn pipe_packets_preserve_input_values_and_reject_invalid_counts() {
