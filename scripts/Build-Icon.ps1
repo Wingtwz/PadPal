@@ -1,10 +1,11 @@
 # Render the vector artwork at each Windows icon size. Run with pwsh -STA.
+$manager = Join-Path (Split-Path $PSScriptRoot) 'src\manager'
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationCore, WindowsBase
 $ink = [Windows.Media.BrushConverter]::new().ConvertFromString('#191919')
 $light = [Windows.Media.Brushes]::White
 # Share the open contours with the WPF header. Keep both interiors transparent.
-[xml]$styles = Get-Content (Join-Path $PSScriptRoot '../Styles/Styles.xaml') -Raw
+[xml]$styles = Get-Content (Join-Path $manager 'Styles/Styles.xaml') -Raw
 $mark = $styles.SelectSingleNode("//*[local-name()='Geometry' and @*[local-name()='Key']='AppMark']")
 $geometry = [Windows.Media.Geometry]::Parse($mark.InnerText)
 # Align the cross and wheel to pixel centres and leave the mouse clear of the pad.
@@ -40,7 +41,7 @@ function Write-WindowIcon($name, $taskbarBrush) {
         $buffer.Dispose()
     }
 
-    $writer = [IO.BinaryWriter]::new([IO.File]::Create((Join-Path $PSScriptRoot $name)))
+    $writer = [IO.BinaryWriter]::new([IO.File]::Create((Join-Path "$manager\Assets" $name)))
     try {
         $writer.Write([uint16]0)
         $writer.Write([uint16]1)

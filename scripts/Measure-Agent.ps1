@@ -17,7 +17,7 @@ if (-not $AgentProcessId) {
     $log = Join-Path $runtime 'agente.log'
     $identity = Get-Content -LiteralPath $log -TotalCount 3 -ErrorAction SilentlyContinue |
         Select-String '^Agent PID: ([0-9]+) \| started ([0-9]+)$' | Select-Object -First 1
-    if (-not $identity) { throw 'Start the agent from the configurator, or specify -AgentProcessId.' }
+    if (-not $identity) { throw 'Start the agent from Desktop Controller, or specify -AgentProcessId.' }
     $AgentProcessId = [int]$identity.Matches[0].Groups[1].Value
     $expectedStart = [long]$identity.Matches[0].Groups[2].Value
 }
