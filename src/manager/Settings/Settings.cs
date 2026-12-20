@@ -98,7 +98,6 @@ public partial class MainWindow
             Row(T("Pause in full screen"), games, T("Shift remains available.")),
             browserRow));
         left.Children.Add(UpdateCard());
-        if (mode == null) left.Children.Insert(1, LibraryCard(false));
 
         var appearance = new StackPanel();
         appearance.Children.Add(Label(T("Theme")));
@@ -138,7 +137,7 @@ public partial class MainWindow
         languageRow.Margin = new Thickness(0, 14, 0, 0);
         appearance.Children.Add(languageRow);
         right.Children.Add(Card(T("Appearance"), appearance));
-        if (mode != null) right.Children.Add(LibraryCard(true));
+        if (mode != null) right.Children.Add(LibraryCard());
         right.Children.Add(Card("", Row(T("Advanced"), CommandButton(T("Options    ›"), Advanced), T("Local settings and diagnostics"))));
         return SettingsPage(grid);
     }

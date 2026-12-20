@@ -66,17 +66,11 @@ fn selected(path: &Path, expected: &OsStr) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn approve(path: &Path, sha: &OsStr, operation: &str) -> io::Result<()> {
-    let details = match operation {
-        "install" => localized(
-            "Instalar el servicio sin acceso a escritorios protegidos.",
-            "Install the service without access to protected desktops.",
-        ),
-        _ => localized(
-            "Sustituir SDL y reiniciar el servicio.",
-            "Replace SDL and restart the service.",
-        ),
-    };
+fn approve(path: &Path, sha: &OsStr) -> io::Result<()> {
+    let details = localized(
+        "Sustituir SDL y reiniciar el servicio.",
+        "Replace SDL and restart the service.",
+    );
     let message = wide(format!(
         "{details}\n\n{}\nSHA-256: {}\n\n{}",
         path.display(),
@@ -183,32 +177,25 @@ fn apply(args: &[OsString]) -> io::Result<()> {
     if args.len() == 1 && op.starts_with("upgrade-") {
         return upgrade::run(op);
     }
-    let installed = installed_editor()?;
-    let package = installed.parent().unwrap();
-    let default_dll = bundled(package);
+    let package = installed_root()?;
+    let default_dll = bundled(&package);
     let manifest: serde_json::Value =
         serde_json::from_str(include_str!("../../../manager/SDL3.json"))?;
     let hash = manifest["dllSha256"]
         .as_str()
         .ok_or(io::ErrorKind::InvalidData)?;
     if op == "setup" && args.len() == 1 {
-        if std::env::current_exe()? != package.join(AGENT_EXE) {
-            return Err(io::ErrorKind::PermissionDenied.into());
-        }
-        let bytes = selected(&default_dll, OsStr::new(hash))?;
-        return register(&default_dll, &bytes);
+        selected(&default_dll, OsStr::new(hash))?;
+        return register(&package);
     }
     let selection = match (op, args) {
-        ("install" | "sdl", [_, file, sha]) => {
+        ("sdl", [_, file, sha]) => {
             let path = Path::new(file);
             let bytes = selected(path, sha)?;
             if path != default_dll {
-                approve(path, sha, op)?;
+                approve(path, sha)?;
             } else if Some(hash) != sha.to_str() {
                 return Err(io::ErrorKind::InvalidData.into());
-            }
-            if op == "install" {
-                register(path, &bytes)?;
             }
             Some((path, bytes))
         }
@@ -239,12 +226,12 @@ fn apply(args: &[OsString]) -> io::Result<()> {
     {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
-    if matches!(op, "start" | "install") {
+    if op == "start" {
         return start(&service);
     }
     let restore_default = selection
         .as_ref()
-        .is_some_and(|(path, _)| root == package && *path == default_dll);
+        .is_some_and(|(path, _)| *path == default_dll);
     let data = storage::custom_dir(&root, selection.is_some() && !restore_default)?;
     let running = status(&service)?.dwCurrentState == SERVICE_RUNNING;
     let dll = data.join("SDL3.dll");

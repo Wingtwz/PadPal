@@ -55,10 +55,7 @@ public partial class MainWindow
     private Border ServiceCard(int? mode)
     {
         if (mode == null)
-            return Card(T("First run"), Label(File.Exists(SdlCheck.Bundled)
-                ? T("Install the service with the bundled SDL or select another trusted x64 SDL3.dll.")
-                : T("Select a trusted x64 SDL3.dll. Once verified, you can install the service with the default profile."), 14),
-                Label(T("The service can start with Windows even if Desktop starts disabled."), 13, false, true));
+            return Card(T("Service not installed"), Label(T("Run the PadPal installer to install or repair the Windows service."), 14));
         bool online = agent?.Mode == "service";
         var description = T("Start with Windows to use the gamepad on the lock screen, at sign-in and on UAC prompts. When off, the service starts when you open the app and only controls the desktop.");
         var auto = Setting(T("Start with Windows"), mode == 2, mode is 2 or 3 ?
@@ -73,7 +70,7 @@ public partial class MainWindow
         return Card(T("Startup and permissions"), rows.ToArray());
     }
 
-    private Border LibraryCard(bool installed)
+    private Border LibraryCard()
     {
         var rows = new List<UIElement>();
         rows.Add(Row(agent?.Sdl ?? T("No active version"), CommandButton(T("Select…"), SelectLibrary),
@@ -83,8 +80,8 @@ public partial class MainWindow
                 false => T("The bundled SDL is in use. You can choose another x64 SDL3.dll."),
                 null => T("Select a trusted x64 SDL3.dll.")
             }));
-        if (File.Exists(SdlCheck.Bundled) && (!installed || agent?.CustomSdl != false))
-            rows.Add(CommandButton(installed ? T("Use bundled SDL") : T("Install service"),
+        if (File.Exists(SdlCheck.Bundled) && agent?.CustomSdl != false)
+            rows.Add(CommandButton(T("Use bundled SDL"),
                 () => InspectLibrary(SdlCheck.Bundled)));
         if (!string.IsNullOrEmpty(notice)) rows.Add(Label(T(notice), 14));
         return Card("SDL3", rows.ToArray());
@@ -116,10 +113,8 @@ public partial class MainWindow
         finally { managing = false; if (!lifetime.IsCancellationRequested) UpdateChanges(); }
         if (lifetime.IsCancellationRequested) return;
 
-        bool installed = StartupMode != null;
-        Manage(installed ? "sdl" : "install", selected.Version + "\n\n" + (installed
-            ? T("The service will use a protected copy of the selected library and restart.")
-            : T("The service will be installed in manual mode with the default profile.")), selected);
+        Manage("sdl", selected.Version + "\n\n" +
+            T("The service will use a protected copy of the selected library and restart."), selected);
     }
 
     private async void Manage(string operation, string description, SdlCheck? sdl = null)
@@ -183,7 +178,7 @@ public partial class MainWindow
             SetFont(true);
             Navigate(0);
         }
-        if (action == "Restart service" && StartupMode == null) { Prompt(T("Service not installed"), T("Select SDL3.dll to install the service."), ["Close"]); return; }
+        if (action == "Restart service" && StartupMode == null) { Prompt(T("Service not installed"), T("Run the PadPal installer to install or repair the Windows service."), ["Close"]); return; }
         if (action == "Restart service") Manage("restart", T("The gamepad will stop responding during restart. Desktop will return to its startup state."));
     }
 }

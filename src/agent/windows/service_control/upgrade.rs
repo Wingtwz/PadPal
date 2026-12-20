@@ -476,6 +476,7 @@ mod tests {
         update("upgrade-activate-new", &parent, None).unwrap();
         validate_prepared(&root).unwrap();
         discard(&root).unwrap();
+        assert!(validate_prepared(&root).is_err());
         assert!(!root.join("Data").exists());
         assert!(!root.join("SDL/Custom").exists());
         assert!(storage::profile(&root, false).unwrap().is_file());

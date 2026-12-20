@@ -1,13 +1,8 @@
 //! Machine-wide data is writable only by administrators and SYSTEM.
-//! A development service keeps its own private directory and never shares live data.
 use super::*;
 
 pub(super) const CUSTOM: &str = "SDL/Custom/SDL3.dll";
 pub(super) const PROFILE: &str = "Profiles/Default.json";
-
-pub(super) fn installed(root: &Path) -> bool {
-    root.file_name() == Some(OsStr::new(APP_DIR))
-}
 
 pub(super) fn regular(path: &Path, directory: bool) -> io::Result<()> {
     let meta = fs::symlink_metadata(path)?;
@@ -91,7 +86,7 @@ fn check_acl(path: &Path) -> io::Result<()> {
 }
 
 fn storage_acl() -> io::Result<String> {
-    let acl = directory_acl(None);
+    let acl = String::from("O:BAD:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)");
     // Non-elevated tests use the same protected ACL with the test account as owner.
     #[cfg(test)]
     let acl = {
@@ -105,9 +100,6 @@ pub(super) fn protected(path: &Path) -> io::Result<()> {
 }
 
 pub(super) fn profile(root: &Path, create: bool) -> io::Result<PathBuf> {
-    if !installed(root) {
-        return Ok(root.join("Profile.json"));
-    }
     let base = program_data(root)?;
     for directory in [&base, &base.join("Profiles")] {
         if create && !exists(directory)? {
@@ -125,9 +117,6 @@ pub(super) fn profile(root: &Path, create: bool) -> io::Result<PathBuf> {
 
 pub(super) fn custom_dir(root: &Path, create: bool) -> io::Result<PathBuf> {
     regular(root, true)?;
-    if !installed(root) {
-        return Ok(root.to_owned());
-    }
     let sdl = root.join("SDL");
     regular(&sdl, true)?;
     let dir = sdl.join("Custom");
@@ -162,9 +151,6 @@ pub(super) fn remove_empty(path: &Path) -> io::Result<()> {
 }
 
 pub(super) fn uninstall(root: &Path, keep: bool) -> io::Result<()> {
-    if !installed(root) {
-        return clean_installation(root, keep);
-    }
     let dir = custom_dir(root, false)?;
     for name in ["SDL3.dll", "SDL3.previous", "SDL3.pending"] {
         let file = dir.join(name);

@@ -90,8 +90,7 @@ internal sealed partial class AgentClient : IDisposable
             @"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\PadPal", "ImagePath", null) as string;
         if (string.Equals(Path.GetDirectoryName(folder), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
                 StringComparison.OrdinalIgnoreCase)
-            && (Path.GetFileName(folder).Equals("PadPal", StringComparison.OrdinalIgnoreCase)
-                || Path.GetFileName(folder).StartsWith("PadPal-Service-", StringComparison.OrdinalIgnoreCase))
+            && Path.GetFileName(folder).Equals("PadPal", StringComparison.OrdinalIgnoreCase)
             && command?.StartsWith($"\"{Path.Combine(folder, "PadPal-Service.exe")}\" --launch-agent ",
                 StringComparison.OrdinalIgnoreCase) == true)
             return true;

@@ -642,7 +642,11 @@ pub fn run_from_service(nonce: &str, owner: String) -> Result<(), String> {
         return Err("Invalid service launch identifier.".into());
     }
     let exe = std::env::current_exe().map_err(|error| error.to_string())?;
-    let folder = exe.parent().ok_or("Missing service directory.")?;
+    let root = service_control::installed_root().map_err(|error| error.to_string())?;
+    if exe != root.join(padpal_shared::protocol::AGENT_EXE) {
+        return Err("Unexpected installed agent path.".into());
+    }
+    let folder = root.as_path();
     let event = stop_event_name(nonce);
     let handle = unsafe { OpenEventW(SYNCHRONIZATION_SYNCHRONIZE, 0, event.as_ptr()) };
     if handle.is_null() {
@@ -656,7 +660,7 @@ pub fn run_from_service(nonce: &str, owner: String) -> Result<(), String> {
         &profile,
         &settings,
         None,
-        service_control::managed_editor(&exe, nonce),
+        service_control::managed_editor(folder),
         None,
         Some((stop, owner)),
     )
