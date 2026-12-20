@@ -444,6 +444,16 @@ fn bundled(root: &Path) -> PathBuf {
     root.join("SDL").join("SDL3.dll")
 }
 
+pub(super) fn custom_sdl_loaded(dll: &Path) -> Option<bool> {
+    let agent = std::env::current_exe().ok()?;
+    let default = bundled(agent.parent()?);
+    match default.canonicalize() {
+        Ok(path) => Some(path != dll),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Some(true),
+        Err(_) => None,
+    }
+}
+
 pub(super) fn sdl_path(root: &Path) -> io::Result<PathBuf> {
     let custom = storage::custom_dir(root, false)?.join("SDL3.dll");
     Ok(if custom.is_file() {

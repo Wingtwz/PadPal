@@ -83,6 +83,7 @@ internal static class Localization
         "Start service" => "Iniciar",
         "The service will start or restart." => "Se iniciará o reiniciará el servicio.",
         "Startup and permissions" => "Inicio y permisos",
+        "Select a trusted x64 SDL3.dll." => "Selecciona una SDL3.dll x64 de confianza.",
         "No active version" => "Sin versión activa",
         "Select…" => "Seleccionar…",
         "External library for Windows x64. Use a trusted source." => "Biblioteca externa para Windows x64. Usa una fuente de confianza.",

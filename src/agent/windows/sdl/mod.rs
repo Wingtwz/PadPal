@@ -48,6 +48,7 @@ pub struct Sdl {
     mode: Cell<InputMode>,
     prefer_xinput: bool,
     pub description: String,
+    pub custom: Option<bool>,
     init: unsafe extern "C" fn(u32) -> bool,
     set_hint: unsafe extern "C" fn(*const c_char, *const c_char) -> bool,
     quit: unsafe extern "C" fn(),
@@ -122,6 +123,7 @@ impl Sdl {
         let sdl = Self {
             mode: Cell::new(InputMode::Default),
             prefer_xinput: version >= 3_005_000,
+            custom: super::service_control::custom_sdl_loaded(&path),
             description: format!(
                 "SDL {}.{}.{} | {}",
                 version / 1_000_000,

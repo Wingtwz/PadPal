@@ -5,7 +5,7 @@ using System.Text.Json;
 
 namespace PadPal;
 
-internal sealed record LocalSettings(string Theme = "Salvia", bool CustomFont = true, bool CustomSdl = false, string Language = "es",
+internal sealed record LocalSettings(string Theme = "Salvia", bool CustomFont = true, string Language = "es",
     bool AutoCheckUpdates = true)
 {
     // Only publish display flags. The service must not load files from a user's preferences.
@@ -29,13 +29,7 @@ internal sealed record LocalSettings(string Theme = "Salvia", bool CustomFont = 
         {
             if (!File.Exists(path)) return new();
             if (new FileInfo(path).Length > 65536) throw new InvalidDataException();
-            using var json = JsonDocument.Parse(File.ReadAllText(path));
-            var settings = json.RootElement.Deserialize<LocalSettings>() ?? throw new InvalidDataException();
-            // Older preferences stored the source path. Only retain whether a custom copy was installed.
-            if (!json.RootElement.TryGetProperty(nameof(CustomSdl), out _) &&
-                json.RootElement.TryGetProperty("SdlPath", out var legacy) && legacy.ValueKind == JsonValueKind.String)
-                return settings with { CustomSdl = true };
-            return settings;
+            return JsonSerializer.Deserialize<LocalSettings>(File.ReadAllText(path)) ?? throw new InvalidDataException();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
         {

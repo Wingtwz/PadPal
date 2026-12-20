@@ -77,10 +77,13 @@ public partial class MainWindow
     {
         var rows = new List<UIElement>();
         rows.Add(Row(agent?.Sdl ?? T("No active version"), CommandButton(T("Select…"), SelectLibrary),
-            installed && preferences.CustomSdl
-                ? T("An external SDL is in use. You can choose another x64 SDL3.dll.")
-                : T("The bundled SDL is in use. You can choose another x64 SDL3.dll.")));
-        if (File.Exists(SdlCheck.Bundled) && (!installed || preferences.CustomSdl))
+            agent?.CustomSdl switch
+            {
+                true => T("An external SDL is in use. You can choose another x64 SDL3.dll."),
+                false => T("The bundled SDL is in use. You can choose another x64 SDL3.dll."),
+                null => T("Select a trusted x64 SDL3.dll.")
+            }));
+        if (File.Exists(SdlCheck.Bundled) && (!installed || agent?.CustomSdl != false))
             rows.Add(CommandButton(installed ? T("Use bundled SDL") : T("Install service"),
                 () => InspectLibrary(SdlCheck.Bundled)));
         if (!string.IsNullOrEmpty(notice)) rows.Add(Label(T(notice), 14));
@@ -150,8 +153,6 @@ public partial class MainWindow
             if (child.ExitCode != 0) notice = "Operation cancelled or incomplete. Check the service status.";
             else
             {
-                if (sdl != null)
-                    SavePreferences(preferences with { CustomSdl = !string.Equals(sdl.FileName, SdlCheck.Bundled, StringComparison.OrdinalIgnoreCase) });
                 notice = operation is "auto" or "manual" ? "Startup updated." : "Service updated. Waiting for the agent…";
             }
         }

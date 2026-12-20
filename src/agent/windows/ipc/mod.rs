@@ -148,6 +148,7 @@ struct Server {
     instance: String,
     profile: String,
     sdl: String,
+    custom_sdl: Option<bool>,
     requests: SyncSender<Pending>,
     stop: Arc<AtomicBool>,
 }
@@ -158,19 +159,29 @@ pub(crate) fn listen(
     service_owner: Option<String>,
     profile: &str,
     sdl: &str,
+    custom_sdl: Option<bool>,
 ) -> Option<Queries> {
     let editor = if service_owner.is_some() {
         Editor::installed(manager)
     } else {
         Editor::default()
     };
-    start_listener(path, service_owner, profile, sdl, "Agent", editor)
+    start_listener(
+        path,
+        service_owner,
+        profile,
+        sdl,
+        custom_sdl,
+        "Agent",
+        editor,
+    )
 }
 
 #[cfg(feature = "ipc-probe")]
 pub(super) fn listen_test(
     profile: &str,
     nonce: &str,
+    custom_sdl: bool,
     path: Option<&Path>,
     editor: Editor,
 ) -> Option<Queries> {
@@ -182,6 +193,7 @@ pub(super) fn listen_test(
         None,
         profile,
         "Test SDL",
+        Some(custom_sdl),
         &format!("Test.{nonce}"),
         editor,
     )
@@ -192,6 +204,7 @@ fn start_listener(
     service_owner: Option<String>,
     profile: &str,
     sdl: &str,
+    custom_sdl: Option<bool>,
     namespace: &str,
     editor: Editor,
 ) -> Option<Queries> {
@@ -211,6 +224,7 @@ fn start_listener(
         service_owner,
         instance: service_control::nonce().ok()?,
         profile: profile.to_owned(),
+        custom_sdl,
         sdl: sdl.split(" | ").next()?.to_owned(),
         requests,
         stop: stop.clone(),
@@ -440,7 +454,7 @@ impl Server {
             let request: Value = serde_json::from_slice(&data)?;
             let can_apply = self.path.is_some() && self.editor.lock().unwrap().owns(pipe);
             let mut result = json!({"version":VERSION,"id":request["id"].as_u64(),"instance":self.instance,
-                "editor":true,"revision":self.revision,"apply":can_apply,"managedEditor":self.editor.lock().unwrap().available(),"protectedDesktops":self.protected,"pid":process::id(),"agent":super::APP_VERSION,"sdl":self.sdl,
+                "editor":true,"revision":self.revision,"apply":can_apply,"managedEditor":self.editor.lock().unwrap().available(),"protectedDesktops":self.protected,"pid":process::id(),"agent":super::APP_VERSION,"sdl":self.sdl,"customSdl":self.custom_sdl,
                 "mode":if self.service_owner.is_some(){"service"}else{"manual"},"result":"OK"});
             match operation(&request) {
                 Err(code) => result["result"] = json!(code),
@@ -635,6 +649,7 @@ mod tests {
             instance: instance.clone(),
             profile: profile.clone(),
             sdl: "SDL test".into(),
+            custom_sdl: None,
             requests,
             stop: stop.clone(),
         };

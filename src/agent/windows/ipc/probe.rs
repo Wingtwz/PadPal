@@ -24,10 +24,10 @@ pub(crate) fn read_probe(test_name: Option<&str>) -> Result<(), String> {
         include_str!("../../../../profiles/Base.json").trim_start_matches('\u{feff}'),
     )?;
     let queries = match test_name {
-        Some(name) => super::listen_test(&profile.source, name, None, Default::default()),
+        Some(name) => super::listen_test(&profile.source, name, false, None, Default::default()),
         None => {
             integrity::require_elevation()?;
-            super::listen(None, None, None, &profile.source, "Test SDL")
+            super::listen(None, None, None, &profile.source, "Test SDL", Some(false))
         }
     }
     .ok_or("IPC unavailable")?;
@@ -69,7 +69,7 @@ pub(crate) fn apply_probe(nonce: &str, pid: u32) -> Result<(), String> {
         .and_then(|mut f| f.write_all(base.source.as_bytes()))
         .map_err(|e| e.to_string())?;
     let result = (|| {
-        let queries = super::listen_test(&base.source, nonce, Some(&path), editor)
+        let queries = super::listen_test(&base.source, nonce, true, Some(&path), editor)
             .ok_or("IPC unavailable")?;
         let mut deadline = Instant::now() + Duration::from_secs(12);
         while Instant::now() < deadline {

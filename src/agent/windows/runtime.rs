@@ -142,6 +142,7 @@ fn run_agent(
         service_owner.clone(),
         &profile.source,
         &sdl.description,
+        sdl.custom,
     );
     let result = loop {
         if !tray.keep_running() {

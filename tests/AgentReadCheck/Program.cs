@@ -102,16 +102,13 @@ if (args is ["--settings", var dll])
         File.WriteAllText(preferences, "{");
         if (LocalSettings.Load(preferences, out warning) != new LocalSettings() || warning == null)
             throw new InvalidDataException("Damaged preferences");
-        File.WriteAllText(preferences, """{"SdlPath":null}""");
-        if (LocalSettings.Load(preferences, out warning).CustomSdl || warning != null)
-            throw new InvalidDataException("Legacy bundled SDL");
-        File.WriteAllText(preferences, """{"Theme":"Lavanda","CustomFont":false,"SdlPath":"old/SDL3.dll"}""");
-        var selection = new LocalSettings("Lavanda", false, CustomSdl: true);
+        File.WriteAllText(preferences, """{"Theme":"Lavanda","CustomFont":false,"SdlPath":"old/SDL3.dll","CustomSdl":true}""");
+        var selection = new LocalSettings("Lavanda", false);
         if (LocalSettings.Load(preferences, out warning) != selection || warning != null)
-            throw new InvalidDataException("Legacy custom SDL");
+            throw new InvalidDataException("Obsolete SDL preferences were not ignored");
         selection.Save(preferences);
-        if (File.ReadAllText(preferences).Contains("SdlPath"))
-            throw new InvalidDataException("SDL source path persisted");
+        if (File.ReadAllText(preferences).Contains("Sdl", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("SDL state persisted in user preferences");
         if (LocalSettings.Load(preferences, out warning) != selection || warning != null)
             throw new InvalidDataException("Preferences");
         using var stream = typeof(ProfileDraft).Assembly.GetManifestResourceStream("PadPal.Base.json")!;
@@ -211,7 +208,7 @@ if (args is ["--apply-temp"])
             await client.Watch(info =>
             {
                 instance ??= info.Instance;
-                if (instance != info.Instance || info.Status.Manual || !info.Apply) throw new InvalidDataException();
+                if (info.CustomSdl != true || instance != info.Instance || info.Status.Manual || !info.Apply) throw new InvalidDataException();
                 Console.WriteLine($"PID {info.Pid} rev {info.Revision} Desktop {info.Status.Manual} A {info.Profile.Actions[(1,"A")].Value}");
                 if (info.Revision == 0 && pass == 0)
                     request = new(info.Profile.Json.Replace("Enter","Esc"), (error, _) =>
@@ -253,7 +250,7 @@ for (int i = 0; i < 2; i++)
         await client.Watch(info =>
         {
             first ??= info;
-            if (info.Instance != first.Instance || info.Pid != first.Pid || info.Revision != 0 ||
+            if (info.CustomSdl != false || info.Instance != first.Instance || info.Pid != first.Pid || info.Revision != 0 ||
                 info.Status.Manual || !System.Text.Json.Nodes.JsonNode.DeepEquals(
                     System.Text.Json.Nodes.JsonNode.Parse(info.Profile.Json),
                     System.Text.Json.Nodes.JsonNode.Parse(AppliedProfile.Base.Json)) ||
