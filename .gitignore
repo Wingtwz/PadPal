@@ -1,4 +1,5 @@
 /.tools/
+/artifacts/
 /target/
 /src/manager/**/bin/
 /src/manager/**/obj/

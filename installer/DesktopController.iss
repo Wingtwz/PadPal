@@ -1,4 +1,4 @@
-; Compilar mediante Empaquetar.ps1.
+; Build with scripts/Package.ps1.
 [Setup]
 ; Keep the original identity so future updates can recognize existing installations.
 AppId=DesktopControllerAlpha
@@ -16,7 +16,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
 OutputBaseFilename=DesktopController-{#ReleaseVersion}-x64
-SetupIconFile=Assets\DesktopController.ico
+SetupIconFile=..\src\manager\Assets\DesktopController.ico
 UninstallDisplayIcon={app}\DesktopController.exe
 Compression=lzma2/fast
 SolidCompression=yes
