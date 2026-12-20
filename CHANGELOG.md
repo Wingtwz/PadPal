@@ -1,0 +1,59 @@
+# Changelog
+
+All notable changes to PadPal are documented here. Versions 0.1.0 through 0.1.2 used the name Desktop Controller.
+
+## [Unreleased]
+
+### Added
+
+- Toggle the Desktop and Shift layers independently from the system tray without changing the saved profile.
+- Choose one or two buttons for the Desktop shortcut and set how long to hold them.
+- Check for updates at startup, read release notes and verify downloaded installers before running them.
+- Repair an installation or reinstall a different version, with the option to keep the profile when uninstalling.
+
+### Changed
+
+- Renamed Desktop Controller to PadPal. Uninstall Desktop Controller manually before installing PadPal. Settings and profiles are not migrated automatically.
+- Moved the shared profile to `%ProgramData%\PadPal\Profiles`. Preferences remain per user.
+- The on-screen keyboard now supports eight-way navigation without returning the stick to the center between moves.
+- The default Desktop shortcut now takes 700 ms to trigger. Distinct vibration patterns indicate whether the layer is on or off.
+- In the default profile, Y now opens the Windows task switcher with Ctrl + Alt + Tab on both layers.
+
+### Fixed
+
+- Restored gamepad navigation and vibration on the lock screen and reduced duplicate input during sign-in and PIN entry.
+- Kept the pointer and scrolling available in Shift when Desktop is paused or disabled.
+- Kept the gamepad responsive while the system tray menu is open.
+- Fixed service registration when a different administrator approves installation for a standard user.
+- The service now retries after an unexpected agent exit and respects **Stop PadPal**.
+- The manager now reports the SDL library the agent actually loaded, even after switching users or resetting preferences.
+
+## [0.1.2] - 2026-12-14
+
+### Changed
+
+- On the on-screen keyboard, X now deletes the previous character and B inserts a space. The legend shows which stick moves the keyboard.
+
+### Fixed
+
+- Prevented the A button from also activating items in Windows Start or Search while typing with the on-screen keyboard.
+
+## [0.1.1] - 2026-12-14
+
+### Added
+
+- Control the Windows desktop with a gamepad, including pointer movement, high-resolution scrolling and an on-screen keyboard.
+- Customize Desktop and Shift actions on a gamepad diagram and pause Desktop automatically in full-screen applications.
+- Start with Windows to use the gamepad on the lock screen, at sign-in and on UAC prompts.
+- Install Desktop Controller with a bundled SDL library and apply updates manually.
+
+## [0.1.0] - 2026-12-07
+
+### Added
+
+- Created the Desktop Controller repository with its initial README.
+
+[Unreleased]: https://github.com/Wingtwz/PadPal/compare/f8b4628bd0f8bdaf001cc02cb92ae1f4fb85463c...HEAD
+[0.1.2]: https://github.com/Wingtwz/PadPal/compare/5a34cec45f56b426d2db7ff5828262a6deeae51c...f8b4628bd0f8bdaf001cc02cb92ae1f4fb85463c
+[0.1.1]: https://github.com/Wingtwz/PadPal/compare/511e0dbd60c03c4fd43ede4ae061e47f65c974a8...5a34cec45f56b426d2db7ff5828262a6deeae51c
+[0.1.0]: https://github.com/Wingtwz/PadPal/commit/511e0dbd60c03c4fd43ede4ae061e47f65c974a8

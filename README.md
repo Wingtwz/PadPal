@@ -33,3 +33,5 @@ Hold **Back + Start** for 0.7 seconds to pause or resume the **Desktop** layer. 
 Open **Desktop** or **Shift**, select a control on the gamepad diagram and choose an action. Select **Save and apply** or press **Ctrl + S**.
 
 To turn either layer on or off temporarily, right-click the PadPal icon in the system tray and select **Desktop layer** or **Shift layer**. This leaves your saved profile unchanged.
+
+[Changelog](CHANGELOG.md)

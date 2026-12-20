@@ -33,3 +33,5 @@ Mantén pulsados **Back + Start** durante 0,7 segundos para pausar o reanudar la
 Abre **Escritorio** o **Shift**, selecciona un control en el dibujo del mando y elige una acción. Pulsa **Guardar y aplicar** o **Ctrl + S**.
 
 Para activar o desactivar temporalmente una capa, haz clic derecho en el icono de PadPal de la bandeja del sistema y selecciona **Capa Escritorio** o **Capa Shift**. El perfil guardado se mantiene intacto.
+
+[Historial de cambios (en inglés)](CHANGELOG.md)
