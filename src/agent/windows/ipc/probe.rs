@@ -1,6 +1,6 @@
 //! Opt-in integration probe. Never opens SDL, the installed profile, the resident
 //! mutex or the Windows output path. Apply uses a disposable file.
-use super::integrity;
+use crate::windows::integrity;
 use crate::{
     engine::{Engine, Output},
     profile::{Control, Profile},
@@ -20,22 +20,23 @@ use windows_sys::Win32::{
 
 /// Exercise the production server without opening SDL, the service or Windows output.
 pub(crate) fn read_probe(test_name: Option<&str>) -> Result<(), String> {
-    let profile =
-        Profile::parse(include_str!("../../../profiles/Base.json").trim_start_matches('\u{feff}'))?;
+    let profile = Profile::parse(
+        include_str!("../../../../profiles/Base.json").trim_start_matches('\u{feff}'),
+    )?;
     let queries = match test_name {
-        Some(name) => super::ipc::listen_test(&profile.source, name, None, Default::default()),
+        Some(name) => super::listen_test(&profile.source, name, None, Default::default()),
         None => {
             integrity::require_elevation()?;
-            super::ipc::listen(None, None, &profile.source, "SDL de prueba")
+            super::listen(None, None, &profile.source, "SDL de prueba")
         }
     }
     .ok_or("IPC unavailable")?;
     let duration = if test_name.is_some() { 8 } else { 60 };
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(duration) {
-        use super::ipc::Query;
+        use super::Query;
         use serde_json::json;
-        queries.poll(|q| (super::ipc::Status {
+        queries.poll(|q| (super::Status {
             manual: false,
             effective: false,
             shift: false,
@@ -55,33 +56,33 @@ pub(crate) fn read_probe(test_name: Option<&str>) -> Result<(), String> {
 }
 
 pub(crate) fn apply_probe(nonce: &str, pid: u32) -> Result<(), String> {
-    let editor = super::editor::Editor::test_client(pid).map_err(|e| e.to_string())?;
+    let editor = crate::windows::editor::Editor::test_client(pid).map_err(|e| e.to_string())?;
     let base = candidate("Enter")?;
     let mut engine = Engine::new(&base);
     engine.desktop_on = false;
     let mut output = Recorder::default();
     let path = std::env::temp_dir().join(format!(
         "DesktopController-{}.json",
-        super::service_control::nonce().map_err(|e| e.to_string())?
+        crate::windows::service_control::nonce().map_err(|e| e.to_string())?
     ));
     File::create_new(&path)
         .and_then(|mut f| f.write_all(base.source.as_bytes()))
         .map_err(|e| e.to_string())?;
     let result = (|| {
-        let queries = super::ipc::listen_test(&base.source, nonce, Some(&path), editor)
+        let queries = super::listen_test(&base.source, nonce, Some(&path), editor)
             .ok_or("IPC unavailable")?;
         let mut deadline = Instant::now() + Duration::from_secs(12);
         while Instant::now() < deadline {
             queries.poll(|q| {
                 let mut data = serde_json::Value::Null;
-                if let super::ipc::Query::Apply(profile, staged) = q {
+                if let super::Query::Apply(profile, staged) = q {
                     let result =
                         engine.replace(Engine::new(&profile), &mut output, || staged.commit());
                     data = serde_json::json!(result.err().unwrap_or("OK"));
                     deadline = Instant::now() + Duration::from_secs(4);
                 }
                 (
-                    super::ipc::Status {
+                    super::Status {
                         manual: engine.desktop_on,
                         effective: false,
                         shift: false,
@@ -204,7 +205,7 @@ impl State {
                 ["1", "STATUS"] => writeln!(
                     reply,
                     "OK pid={} version={} rev={} desktop={} device=fixture controls=A,Back,Down A={}",
-                    process::id(), super::APP_VERSION, self.revision,
+                    process::id(), crate::windows::APP_VERSION, self.revision,
                     engine.desktop_on, self.key
                 )?,
                 ["1", "TEST_A"] => {

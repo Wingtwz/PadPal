@@ -1,4 +1,7 @@
 //! Resident protocol. No pipe I/O or serialization on the SDL thread.
+#[cfg(feature = "ipc-probe")]
+pub(crate) mod probe;
+
 use super::{editor::Editor, service_control, tray};
 use desktop_controller_shared::windows::session::SessionUser;
 use serde_json::{json, Value};
@@ -565,7 +568,7 @@ mod tests {
         use crate::profile::Profile;
         use std::os::windows::fs::OpenOptionsExt;
         let path = std::env::temp_dir().join(format!("{}.json", service_control::nonce().unwrap()));
-        let base = include_str!("../../../profiles/Base.json");
+        let base = include_str!("../../../../profiles/Base.json");
         let candidate = base.replace("Enter", "Esc");
         std::fs::write(&path, base).unwrap();
         let staged = Staged::prepare(&path, base, &candidate).unwrap();
@@ -684,8 +687,8 @@ mod tests {
             .enumerate()
             {
                 let draft = match id {
-                    2 | 7 => include_str!("../../../profiles/Base.json").replace("Enter", "Esc"),
-                    3 => include_str!("../../../profiles/Base.json").replace("Enter", "BadKey"),
+                    2 | 7 => include_str!("../../../../profiles/Base.json").replace("Enter", "Esc"),
+                    3 => include_str!("../../../../profiles/Base.json").replace("Enter", "BadKey"),
                     _ => " ".repeat(if id == 4 { MAX_PROFILE + 1 } else { 0 }),
                 };
                 let request =

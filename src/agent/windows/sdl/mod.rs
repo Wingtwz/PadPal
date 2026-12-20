@@ -710,7 +710,7 @@ mod tests {
             })
         };
         let original = hints();
-        let profile = Profile::parse(include_str!("../../../profiles/Base.json")).unwrap();
+        let profile = Profile::parse(include_str!("../../../../profiles/Base.json")).unwrap();
         for _ in 0..2 {
             sdl.restart(InputMode::DirectInput).unwrap();
             assert_eq!(

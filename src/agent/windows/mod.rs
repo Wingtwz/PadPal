@@ -9,8 +9,6 @@ mod games;
 mod handles;
 mod integrity;
 pub(crate) mod ipc;
-#[cfg(feature = "ipc-probe")]
-pub(crate) mod ipc_probe;
 mod keyboard;
 mod lock_state;
 mod lock_xinput;

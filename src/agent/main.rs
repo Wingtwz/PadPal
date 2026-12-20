@@ -34,10 +34,10 @@ fn run() -> Result<(), String> {
             return Ok(());
         }
         #[cfg(feature = "ipc-probe")]
-        (1, Some("--read-probe")) => return windows::ipc_probe::read_probe(None),
+        (1, Some("--read-probe")) => return windows::ipc::probe::read_probe(None),
         #[cfg(feature = "ipc-probe")]
         (3, Some("--local-apply-probe")) => {
-            return windows::ipc_probe::apply_probe(
+            return windows::ipc::probe::apply_probe(
                 &env::args().nth(2).ok_or(USAGE)?,
                 env::args()
                     .nth(3)
@@ -47,13 +47,13 @@ fn run() -> Result<(), String> {
         }
         #[cfg(feature = "ipc-probe")]
         (2, Some("--local-read-probe")) => {
-            return windows::ipc_probe::read_probe(Some(&env::args().nth(2).ok_or(USAGE)?))
+            return windows::ipc::probe::read_probe(Some(&env::args().nth(2).ok_or(USAGE)?))
         }
         #[cfg(feature = "ipc-probe")]
         (3, Some("--ipc-probe")) => {
             let mut args = env::args().skip(2);
             let pid = args.next().and_then(|s| s.parse().ok()).ok_or(USAGE)?;
-            return windows::ipc_probe::run(pid, &args.next().ok_or(USAGE)?);
+            return windows::ipc::probe::run(pid, &args.next().ok_or(USAGE)?);
         }
         (2, Some("--check-sdl")) => {
             return windows::check_sdl(&PathBuf::from(env::args_os().nth(2).ok_or(USAGE)?))
