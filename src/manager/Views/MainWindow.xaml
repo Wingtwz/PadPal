@@ -1,11 +1,11 @@
 <Window x:Class="DesktopController.MainWindow"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- Title="Desktop Controller" Icon="Assets/DesktopController.ico" Width="1280" Height="800" MinWidth="580" MinHeight="460"
+ Title="Desktop Controller" Icon="/Assets/DesktopController.ico" Width="1280" Height="800" MinWidth="580" MinHeight="460"
  WindowStartupLocation="CenterScreen" Background="{DynamicResource Bg}" Foreground="{DynamicResource Ink}"
  FontSize="15" UseLayoutRounding="True">
  <Window.Resources>
-  <ResourceDictionary Source="Styles.xaml"/>
+  <ResourceDictionary Source="/Styles/Styles.xaml"/>
  </Window.Resources>
  <Grid Background="{DynamicResource Bg}">
  <DockPanel x:Name="Layout">
