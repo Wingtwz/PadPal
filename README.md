@@ -4,6 +4,8 @@
 
 Control the Windows desktop with a gamepad. Move the pointer, click, scroll and open the on-screen keyboard without reaching for a mouse or keyboard.
 
+![PadPal’s Desktop layer showing the default gamepad controls with the A button mapped to Enter](docs/screenshots/desktop-en.png)
+
 ## Get started
 
 1. Download the Windows x64 installer (`PadPal-<version>-x64.exe`) from [Releases](https://github.com/Wingtwz/PadPal/releases).

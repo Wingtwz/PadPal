@@ -4,6 +4,8 @@
 
 Controla el escritorio de Windows con un mando. Puedes mover el puntero, hacer clic, desplazarte por una página y abrir el teclado en pantalla sin tener que recurrir al ratón ni al teclado físico.
 
+![Capa Escritorio de PadPal con los controles predeterminados del mando y el botón A asignado a Intro](docs/screenshots/desktop-es.png)
+
 ## Primeros pasos
 
 1. Descarga el instalador para Windows x64 (`PadPal-<versión>-x64.exe`) desde [Releases](https://github.com/Wingtwz/PadPal/releases).
