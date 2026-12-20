@@ -36,9 +36,9 @@ use windows_sys::{
             StationsAndDesktops::{GetThreadDesktop, GetUserObjectInformationW, UOI_NAME},
             Threading::{
                 CreateEventW, CreateProcessAsUserW, GetCurrentProcess, GetCurrentProcessId,
-                GetCurrentThreadId, GetExitCodeProcess, OpenEventW, OpenProcess, OpenProcessToken,
-                SetEvent, TerminateProcess, WaitForSingleObject, CREATE_NO_WINDOW,
-                PROCESS_INFORMATION, STARTUPINFOW, SYNCHRONIZATION_SYNCHRONIZE,
+                GetCurrentThreadId, GetExitCodeProcess, OpenProcessToken, SetEvent,
+                TerminateProcess, WaitForSingleObject, CREATE_NO_WINDOW, PROCESS_INFORMATION,
+                STARTUPINFOW,
             },
         },
     },
@@ -50,19 +50,8 @@ const NO_SESSION: u32 = u32::MAX;
 static STOP: AtomicBool = AtomicBool::new(false);
 static PERSISTENT: AtomicBool = AtomicBool::new(false);
 
-#[derive(Clone, Copy)]
-struct Target {
-    pid: u32,
-    window: usize,
-}
-
 enum Mode {
     Session,
-    Handoff(Target),
-    AdminWindows {
-        nonce: String,
-        persistent: bool,
-    },
     Agent {
         nonce: String,
         owner: String,
@@ -76,10 +65,7 @@ enum Mode {
 impl Mode {
     fn service_name(&self) -> windows_sys::core::PCWSTR {
         match self {
-            Self::AdminWindows {
-                persistent: true, ..
-            }
-            | Self::Agent { .. } => DESKTOP_SERVICE,
+            Self::Agent { .. } => DESKTOP_SERVICE,
             _ => SERVICE,
         }
     }
@@ -93,13 +79,6 @@ fn nonce(value: &OsString) -> Option<&str> {
 fn mode(args: &[OsString]) -> Option<Mode> {
     match args {
         [] => Some(Mode::Session),
-        [arg, pid, window] if arg == "--handoff" => Some(Mode::Handoff(target_args(pid, window)?)),
-        [arg, value] if arg == "--admin-windows" || arg == "--service" => {
-            Some(Mode::AdminWindows {
-                nonce: nonce(value)?.to_owned(),
-                persistent: arg == "--service",
-            })
-        }
         [arg, value, owner] if arg == "--launch-agent" => Some(Mode::Agent {
             nonce: nonce(value)?.to_owned(),
             owner: owner.to_str()?.to_owned(),
@@ -126,12 +105,6 @@ fn stop_event_name(value: &str) -> Vec<u16> {
         .collect()
 }
 
-fn target_args(pid: &OsString, window: &OsString) -> Option<Target> {
-    let pid = pid.to_str()?.parse().ok()?;
-    let window = window.to_str()?.parse().ok()?;
-    (pid != 0 && window != 0).then_some(Target { pid, window })
-}
-
 struct Handle(HANDLE);
 impl Drop for Handle {
     fn drop(&mut self) {
@@ -142,9 +115,7 @@ impl Drop for Handle {
 pub fn run() -> Result<(), String> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     PERSISTENT.store(
-        args.first().is_some_and(|arg| {
-            arg == "--service" || arg == "--console-auxiliary" || arg == "--launch-agent"
-        }),
+        args.first().is_some_and(|arg| arg == "--launch-agent"),
         Relaxed,
     );
     if let [mode, session] = args.as_slice() {
@@ -154,73 +125,6 @@ pub fn run() -> Result<(), String> {
                 .and_then(|value| value.parse::<u32>().ok())
                 .ok_or("Invalid console session.")?;
             return probe_default(session).map_err(|error| error.to_string());
-        }
-    }
-    if let [mode, session, pid, window] = args.as_slice() {
-        if mode == "--probe-handoff" {
-            let session = session
-                .to_str()
-                .and_then(|value| value.parse::<u32>().ok())
-                .ok_or("Invalid console session.")?;
-            let target = target_args(pid, window).ok_or("Invalid handoff test window.")?;
-            probe_default(session).map_err(|error| error.to_string())?;
-            let own = std::env::current_exe().map_err(|error| error.to_string())?;
-            let path = own.with_file_name("SDL3.dll");
-            return crate::windows::run_handoff_probe(&path, target.pid, target.window, || {
-                event(
-                    103,
-                    false,
-                    "Handoff probe ready for the elevated test window.",
-                );
-            })
-            .inspect_err(|error| event(104, true, error));
-        }
-    }
-    if let [arg, session, value, rest @ ..] = args.as_slice() {
-        if arg == "--probe-admin-windows" || arg == "--console-auxiliary" {
-            let session = session
-                .to_str()
-                .and_then(|value| value.parse::<u32>().ok())
-                .ok_or("Invalid console session.")?;
-            let value = nonce(value).ok_or("Invalid administrator-window test ID.")?;
-            probe_default(session).map_err(|error| error.to_string())?;
-            let service = match rest {
-                [] if arg == "--probe-admin-windows" => None,
-                [pid] if arg == "--console-auxiliary" => {
-                    let pid = pid
-                        .to_str()
-                        .and_then(|value| value.parse::<u32>().ok())
-                        .ok_or("Invalid service process ID.")?;
-                    let handle = unsafe { OpenProcess(SYNCHRONIZATION_SYNCHRONIZE, 0, pid) };
-                    if handle.is_null() {
-                        return Err(format!("OpenProcess: {}", io::Error::last_os_error()));
-                    }
-                    Some(Handle(handle))
-                }
-                _ => return Err("Unexpected auxiliary arguments.".into()),
-            };
-            let event_name = stop_event_name(value);
-            let handle = unsafe { OpenEventW(SYNCHRONIZATION_SYNCHRONIZE, 0, event_name.as_ptr()) };
-            if handle.is_null() {
-                return Err(format!("OpenEventW: {}", io::Error::last_os_error()));
-            }
-            let stop = Handle(handle);
-            let own = std::env::current_exe().map_err(|error| error.to_string())?;
-            let directory = own.parent().ok_or("Missing protected directory.")?;
-            return crate::windows::run_admin_windows(
-                directory,
-                stop.0,
-                session,
-                service.as_ref().map(|handle| handle.0),
-                || {
-                    event(
-                        105,
-                        false,
-                        "Administrator-window support ready in the console session.",
-                    );
-                },
-            )
-            .inspect_err(|error| event(104, true, error));
         }
     }
     let mode = mode(&args).ok_or("Unexpected service arguments.")?;
@@ -334,13 +238,6 @@ fn serve(status: SERVICE_STATUS_HANDLE, mode: &Mode) -> io::Result<()> {
     let mut launches = AgentLaunches::default();
     let mut failed = None;
     let mut next_retry = Instant::now();
-    let persistent = matches!(
-        mode,
-        Mode::AdminWindows {
-            persistent: true,
-            ..
-        }
-    );
     // Changing the startup mode restarts the service.
     let automatic =
         matches!(mode, Mode::Agent { .. }) && crate::windows::service_control::automatic();
@@ -379,9 +276,6 @@ fn serve(status: SERVICE_STATUS_HANDLE, mode: &Mode) -> io::Result<()> {
                 executable.clone()
             };
             match launch_probe(&token, &child, session, mode, None, &mut launches) {
-                Ok(true) if persistent => {
-                    next_retry = Instant::now() + Duration::from_secs(5);
-                }
                 Ok(true) => {
                     verified = session;
                     failed = None;
@@ -390,7 +284,6 @@ fn serve(status: SERVICE_STATUS_HANDLE, mode: &Mode) -> io::Result<()> {
                         break;
                     }
                 }
-                Ok(false) if persistent => {}
                 Ok(false) => break,
                 Err(error) => {
                     let message = format!("Console session {session}: {error}");
@@ -449,18 +342,8 @@ fn launch_probe(
         .chain([0])
         .collect();
     let (arguments, stop, seconds) = match mode {
-        Mode::Handoff(target) => (
-            format!(
-                " --probe-handoff {session} {} {}",
-                target.pid, target.window
-            ),
-            None,
-            Some(95),
-        ),
         Mode::Session => (format!(" --probe-default {session}"), None, Some(5)),
-        Mode::AdminWindows { nonce, .. }
-        | Mode::Agent { nonce, .. }
-        | Mode::WinlogonProbe { nonce, .. } => {
+        Mode::Agent { nonce, .. } | Mode::WinlogonProbe { nonce, .. } => {
             let name = stop_event_name(nonce);
             let (handle, error) = unsafe {
                 SetLastError(NO_ERROR);
@@ -480,19 +363,7 @@ fn launch_probe(
                     format!(" --probe-winlogon-output {variant}"),
                     Some(if *variant == "boot" { 130 } else { 70 }),
                 ),
-                Mode::AdminWindows {
-                    persistent: true, ..
-                } => {
-                    let pid = unsafe { GetCurrentProcessId() };
-                    (
-                        format!(" --console-auxiliary {session} {nonce} {pid}"),
-                        None,
-                    )
-                }
-                _ => (
-                    format!(" --probe-admin-windows {session} {nonce}"),
-                    Some(95),
-                ),
+                Mode::Session => unreachable!(),
             };
             (arguments, Some(stop), timeout)
         }

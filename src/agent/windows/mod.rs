@@ -60,18 +60,10 @@ fn development_flag_matches_version() {
     assert!(!is_dev_version("0.1.3-beta.1"));
 }
 
-#[allow(
-    dead_code,
-    reason = "Only the service calls this module through the shared Windows code"
-)]
-mod admin_windows;
 mod editor;
 mod gamepad_filter;
 mod games;
 use games::Foreground;
-#[path = "handoff_probe.rs"]
-#[allow(dead_code)]
-mod handoff_probe;
 mod integrity;
 pub(crate) mod ipc;
 #[cfg(feature = "ipc-probe")]
@@ -186,10 +178,6 @@ pub fn probe_winlogon_output(
     Ok(())
 }
 
-#[allow(unused_imports)]
-pub(crate) use admin_windows::run_admin_windows;
-#[allow(unused_imports)]
-pub(crate) use handoff_probe::run_handoff_probe;
 pub use integrity::diagnose_foreground;
 
 use crate::{

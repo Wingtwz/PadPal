@@ -104,15 +104,6 @@ pub(super) fn foreground_pid() -> u32 {
     pid
 }
 
-pub(super) fn process_integrity(pid: u32) -> io::Result<u32> {
-    let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
-    if process.is_null() {
-        return Err(io::Error::last_os_error());
-    }
-    let process = Handle(process);
-    token(process.0).and_then(|token| integrity(&token))
-}
-
 pub(super) fn require_elevation() -> Result<(), String> {
     let level = token(unsafe { GetCurrentProcess() })
         .and_then(|token| integrity(&token))
