@@ -1,3 +1,7 @@
+use desktop_controller_shared::protocol::{
+    stop_event_name, valid_nonce, AGENT_EXE, LAUNCH_AGENT, SESSION_AGENT,
+};
+use desktop_controller_shared::windows::{event_log::event, SERVICE_NAME};
 use std::{
     collections::HashSet,
     ffi::OsString,
@@ -38,7 +42,6 @@ use windows_sys::{
     },
 };
 
-use desktop_controller_shared::windows::{event_log::event, SERVICE_NAME};
 const NO_SESSION: u32 = u32::MAX;
 static STOP: AtomicBool = AtomicBool::new(false);
 struct LaunchConfig {
@@ -46,29 +49,18 @@ struct LaunchConfig {
     owner: String,
 }
 
-fn nonce(value: &OsString) -> Option<&str> {
-    let value = value.to_str()?;
-    (value.len() == 32 && value.bytes().all(|byte| byte.is_ascii_hexdigit())).then_some(value)
-}
-
 fn launch_config(args: &[OsString]) -> Option<LaunchConfig> {
     let [arg, value, owner] = args else {
         return None;
     };
-    if arg != "--launch-agent" {
+    let nonce = value.to_str()?;
+    if arg != LAUNCH_AGENT || !valid_nonce(nonce) {
         return None;
     }
     Some(LaunchConfig {
-        nonce: nonce(value)?.to_owned(),
+        nonce: nonce.to_owned(),
         owner: owner.to_str()?.to_owned(),
     })
-}
-
-fn stop_event_name(value: &str) -> Vec<u16> {
-    format!(r"Global\DesktopControllerAdminProbe-{value}")
-        .encode_utf16()
-        .chain([0])
-        .collect()
 }
 
 struct Handle(HANDLE);
@@ -200,7 +192,7 @@ fn serve(status: SERVICE_STATUS_HANDLE, config: &LaunchConfig) -> io::Result<()>
                 .ok()
                 .filter(|&logon| launches.should_launch(session, logon, automatic));
             if let Some(logon) = launch {
-                let agent = executable.with_file_name("desktop-controller-agent.exe");
+                let agent = executable.with_file_name(AGENT_EXE);
                 if let Err(error) =
                     launch_agent(&token, &agent, session, config, logon, &mut launches)
                 {
@@ -278,7 +270,7 @@ fn launch_agent(
     if error == ERROR_ALREADY_EXISTS {
         return Err(io::Error::other("The stop event already exists."));
     }
-    let arguments = format!(" --session-agent {nonce} {owner}");
+    let arguments = format!(" {SESSION_AGENT} {nonce} {owner}");
     let mut args: Vec<u16> = "\""
         .encode_utf16()
         .chain(executable.as_os_str().encode_wide())

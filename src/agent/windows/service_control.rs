@@ -1,4 +1,6 @@
 use super::{integrity, session_user::SessionUser};
+use desktop_controller_shared::protocol::{valid_nonce, AGENT_EXE, LAUNCH_AGENT};
+use desktop_controller_shared::windows::SERVICE_NAME as NAME;
 use std::{
     ffi::{OsStr, OsString},
     fs, io,
@@ -38,10 +40,8 @@ use windows_sys::{
     },
 };
 
-use desktop_controller_shared::windows::SERVICE_NAME as NAME;
 const INSTALL_PREFIX: &str = "DesktopController-Service";
 const SERVICE_EXE: &str = "desktop-controller-service.exe";
-const AGENT_EXE: &str = "desktop-controller-agent.exe";
 const INSTALLED_FILES: &[&str] = &[
     SERVICE_EXE,
     AGENT_EXE,
@@ -261,7 +261,7 @@ pub(crate) fn start_installed() -> Result<(), String> {
             .ok_or(io::ErrorKind::PermissionDenied)?;
         let owner = SessionUser::current_sid()?;
         if command.split_ascii_whitespace().last() != Some(owner.as_str())
-            || !command.contains("\" --launch-agent ")
+            || !command.contains(&format!("\" {LAUNCH_AGENT} "))
             || !matches!(mode, SERVICE_AUTO_START | SERVICE_DEMAND_START)
             || !root.join(SERVICE_EXE).is_file()
         {
@@ -351,14 +351,10 @@ fn owned_installation(command: &str, program_files: &Path) -> Option<PathBuf> {
     let name = directory.file_name()?.to_str()?;
     let fields: Vec<_> = args.split_ascii_whitespace().collect();
     let launch_nonce = match fields.as_slice() {
-        ["--service", nonce] | ["--launch-agent", nonce, _]
-            if nonce.len() == 32 && nonce.bytes().all(|byte| byte.is_ascii_hexdigit()) =>
-        {
-            nonce
-        }
+        ["--service", nonce] | [LAUNCH_AGENT, nonce, _] if valid_nonce(nonce) => nonce,
         _ => return None,
     };
-    ((name == APP_DIR && matches!(fields.as_slice(), ["--launch-agent", _, _]))
+    ((name == APP_DIR && matches!(fields.as_slice(), [LAUNCH_AGENT, _, _]))
         || name.eq_ignore_ascii_case(INSTALL_PREFIX)
         || name.eq_ignore_ascii_case(&format!("{INSTALL_PREFIX}-{launch_nonce}")))
     .then(|| directory.to_owned())
@@ -544,7 +540,7 @@ pub(super) fn nonce() -> io::Result<String> {
 fn service_command(binary: &Path, nonce: &str, owner: &str) -> Vec<u16> {
     std::iter::once(b'"' as u16)
         .chain(binary.as_os_str().encode_wide())
-        .chain(format!("\" --launch-agent {nonce} {owner}").encode_utf16())
+        .chain(format!("\" {LAUNCH_AGENT} {nonce} {owner}").encode_utf16())
         .chain([0])
         .collect()
 }

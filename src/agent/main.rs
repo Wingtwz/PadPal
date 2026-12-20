@@ -77,7 +77,7 @@ fn run() -> Result<(), String> {
                     .ok_or("Invalid completion handle.")?,
             );
         }
-        (3, Some("--session-agent")) => {
+        (3, Some(desktop_controller_shared::protocol::SESSION_AGENT)) => {
             let nonce = env::args()
                 .nth(2)
                 .ok_or("Missing service launch identifier.")?;

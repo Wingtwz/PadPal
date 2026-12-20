@@ -855,15 +855,13 @@ fn run_agent(
 
 #[allow(dead_code)]
 pub fn run_from_service(nonce: &str, owner: String) -> Result<(), String> {
-    if nonce.len() != 32 || !nonce.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+    use desktop_controller_shared::protocol::{stop_event_name, valid_nonce};
+    if !valid_nonce(nonce) {
         return Err("Invalid service launch identifier.".into());
     }
     let exe = std::env::current_exe().map_err(|error| error.to_string())?;
     let folder = exe.parent().ok_or("Missing service directory.")?;
-    let event: Vec<u16> = format!(r"Global\DesktopControllerAdminProbe-{nonce}")
-        .encode_utf16()
-        .chain([0])
-        .collect();
+    let event = stop_event_name(nonce);
     let handle = unsafe { OpenEventW(SYNCHRONIZATION_SYNCHRONIZE, 0, event.as_ptr()) };
     if handle.is_null() {
         return Err(std::io::Error::last_os_error().to_string());
