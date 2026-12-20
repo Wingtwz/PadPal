@@ -1,0 +1,33 @@
+# PadPal
+
+**English** · [Español](README.es.md)
+
+Control the Windows desktop with a gamepad. Move the pointer, click, scroll and open the on-screen keyboard without reaching for a mouse or keyboard.
+
+## Get started
+
+1. Download the Windows x64 installer (`PadPal-<version>-x64.exe`) from [Releases](https://github.com/Wingtwz/PadPal/releases).
+2. Run the installer and approve the Windows administrator prompt.
+3. Connect your gamepad and open **PadPal** from the Start menu. Move the left stick to try it out.
+
+To use your gamepad at the sign-in screen, enable **General → Start with Windows**.
+
+## Default controls
+
+| Gamepad | Action |
+| --- | --- |
+| Left stick | Move the pointer |
+| Press the left stick | Open the on-screen keyboard |
+| Right stick | Scroll |
+| RT / LT | Left-click / right-click |
+| D-pad | Arrow keys |
+| A / B | Enter / Escape |
+| Hold Guide and press A | Play or pause media |
+
+Hold **Back + Start** for 0.7 seconds to pause or resume the **Desktop** layer. The **Shift** shortcuts still work while Desktop is paused. By default, PadPal also pauses Desktop when it detects a full-screen application.
+
+## Customize your controls
+
+Open **Desktop** or **Shift**, select a control on the gamepad diagram and choose an action. Select **Save and apply** or press **Ctrl + S**.
+
+To turn either layer on or off temporarily, right-click the PadPal icon in the system tray and select **Desktop layer** or **Shift layer**. This leaves your saved profile unchanged.
