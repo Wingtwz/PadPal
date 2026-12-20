@@ -169,6 +169,13 @@ pub(super) fn set_start_mode(service: &ScHandle, mode: u32) -> io::Result<()> {
     })
 }
 
+fn validate_startup_profile(root: &Path) -> io::Result<()> {
+    let path = storage::profile(root, false)?;
+    crate::profile::Profile::load(&path)
+        .map(|_| ())
+        .map_err(io::Error::other)
+}
+
 fn apply(args: &[OsString]) -> io::Result<()> {
     let op = args.first().and_then(|v| v.to_str()).unwrap_or("");
     if args.len() == 1 && op == "uninstall-keep-profile" {
@@ -226,6 +233,8 @@ fn apply(args: &[OsString]) -> io::Result<()> {
     {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
+    // Do not stop a working agent if its replacement cannot load the profile.
+    validate_startup_profile(&root)?;
     if op == "start" {
         return start(&service);
     }
@@ -293,6 +302,19 @@ fn apply(args: &[OsString]) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn restart_checks_the_profile_before_stopping_the_service() {
+        let temp = std::env::temp_dir().join(nonce().unwrap());
+        let root = temp.join(APP_DIR);
+        let path = storage::profile(&root, true).unwrap();
+        assert!(validate_startup_profile(&root).is_err());
+        fs::write(&path, b"broken").unwrap();
+        assert!(validate_startup_profile(&root).is_err());
+        fs::write(&path, include_bytes!("../../../../profiles/Base.json")).unwrap();
+        validate_startup_profile(&root).unwrap();
+        fs::remove_dir_all(temp).unwrap();
+    }
+
     #[test]
     fn verifies_selection_before_service_changes() {
         assert_eq!(

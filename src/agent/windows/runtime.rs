@@ -653,7 +653,10 @@ pub fn run_from_service(nonce: &str, owner: String) -> Result<(), String> {
         return Err(std::io::Error::last_os_error().to_string());
     }
     let stop = KernelHandle(handle);
-    let profile = service_control::profile_path(folder).map_err(|e| e.to_string())?;
+    let profile = service_control::profile_path(folder).map_err(|e| {
+        event_log::event(115, true, &format!("Cannot access the PadPal profile: {e}"));
+        e.to_string()
+    })?;
     let settings = Profile::load(&profile)?;
     run_agent(
         &service_control::sdl_path(folder).map_err(|e| e.to_string())?,

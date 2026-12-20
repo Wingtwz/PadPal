@@ -65,7 +65,24 @@ pub(super) fn validate_prepared(root: &Path) -> io::Result<()> {
     validate_profile(root)
 }
 
-fn prepare_dirs(root: &Path) -> io::Result<()> {
+fn confirm_profile_backup(directory: &Path, backup: &Path) -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MB_DEFBUTTON2, MB_ICONWARNING, MB_YESNO};
+    let text = if english() {
+        format!("Unexpected permissions on {}.\n\nMove the existing PadPal data folder to the following location and create a new default profile?\n\n{}\n\nThe previous profile will not be loaded automatically.", directory.display(), backup.display())
+    } else {
+        format!("Permisos inesperados en {}.\n\n¿Mover la carpeta de datos actual de PadPal a la siguiente ubicación y crear un perfil predeterminado nuevo?\n\n{}\n\nEl perfil anterior no se cargará automáticamente.", directory.display(), backup.display())
+    };
+    unsafe {
+        MessageBoxW(
+            null_mut(),
+            wide(text).as_ptr(),
+            wide(APP_DIR).as_ptr(),
+            MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING,
+        ) == IDYES
+    }
+}
+
+fn prepare_dirs(root: &Path, interactive: bool) -> io::Result<()> {
     if !exists(root)? {
         fs::create_dir(root)?;
     }
@@ -77,7 +94,9 @@ fn prepare_dirs(root: &Path) -> io::Result<()> {
         }
         regular(&path, true)?;
     }
-    storage::profile(root, true)?;
+    storage::prepare_profiles(root, |directory, backup| {
+        interactive && confirm_profile_backup(directory, backup)
+    })?;
     for (_, name) in files() {
         let path = target(root, name)?;
         if exists(&path)? {
@@ -325,11 +344,16 @@ fn update(op: &str, parent: &Path, service: Option<&dyn Resident>) -> io::Result
         "new".to_owned()
     };
     let backup = root.join(SNAPSHOT);
+    let (op, interactive) = match op {
+        "upgrade-prepare-interactive" => ("upgrade-prepare", true),
+        "upgrade-prepare-new-interactive" => ("upgrade-prepare-new", true),
+        _ => (op, false),
+    };
     if matches!(op, "upgrade-prepare" | "upgrade-prepare-new") {
         if service.is_none() != (op == "upgrade-prepare-new") {
             return Err(invalid());
         }
-        prepare_dirs(&root)?;
+        prepare_dirs(&root, interactive)?;
         if exists(&backup)? {
             regular(&backup, true)?;
             fs::rename(&backup, root.join(format!("UpgradeBackup-{}", nonce()?)))?;
@@ -622,6 +646,23 @@ mod tests {
             .file_name()
             .to_string_lossy()
             .starts_with("UpgradeBackup-")));
+        fs::remove_dir_all(parent).unwrap();
+    }
+
+    #[test]
+    fn unattended_repair_leaves_the_service_and_unprotected_data_alone() {
+        let (parent, service) = fixture(true);
+        let root = parent.join(APP_DIR);
+        let profile = storage::profile(&root, false).unwrap();
+        let data = parent.join("ProgramData/PadPal");
+        fs::rename(&data, parent.join("saved")).unwrap();
+        fs::create_dir_all(profile.parent().unwrap()).unwrap();
+        fs::write(&profile, b"keep").unwrap();
+        let err = update("upgrade-prepare", &parent, Some(&service)).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
+        assert!(service.active.get());
+        assert_eq!(fs::read(profile).unwrap(), b"keep");
+        assert!(!root.join(SNAPSHOT).exists());
         fs::remove_dir_all(parent).unwrap();
     }
 

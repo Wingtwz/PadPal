@@ -87,6 +87,8 @@ function UpdateHelper(Action: String): Boolean;
 var
   Code: Integer;
 begin
+  if not WizardSilent and ((Action = 'prepare') or (Action = 'prepare-new')) then
+    Action := Action + '-interactive';
   Result := Exec(ExpandConstant('{tmp}\PadPal-UpdateHelper.exe'), '--manage-editor upgrade-' + Action,
     ExpandConstant('{sys}'), SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
 end;

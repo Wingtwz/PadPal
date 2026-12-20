@@ -21,6 +21,7 @@ All notable changes to PadPal are documented here. Versions 0.1.0 through 0.1.2 
 
 ### Fixed
 
+- Check the profile before restarting the service. If profile folder permissions have changed, interactive Setup can back up the old data and start with a new profile.
 - Restored gamepad navigation and vibration on the lock screen and reduced duplicate input during sign-in and PIN entry.
 - Kept the pointer and scrolling available in Shift when Desktop is paused or disabled.
 - Kept the gamepad responsive while the system tray menu is open.

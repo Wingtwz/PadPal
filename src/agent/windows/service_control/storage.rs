@@ -79,7 +79,9 @@ fn check_acl(path: &Path) -> io::Result<()> {
         let acl = from_wide(text);
         LocalFree(text.cast());
         if acl != OsStr::new(&storage_acl()?) {
-            return Err(io::ErrorKind::PermissionDenied.into());
+            return Err(io::Error::new(io::ErrorKind::PermissionDenied, format!("{}: {}", path.display(),
+                localized("Permisos inesperados. Ejecuta el instalador de PadPal para reparar la instalación.",
+                "Unexpected permissions. Run PadPal Setup to repair the installation."))));
         }
     }
     Ok(())
@@ -97,6 +99,39 @@ fn storage_acl() -> io::Result<String> {
 }
 pub(super) fn protected(path: &Path) -> io::Result<()> {
     create_with_acl(path, &storage_acl()?)
+}
+
+// Only interactive Setup may offer recovery. Never load a profile from a
+// directory that a non-administrator could have modified.
+pub(super) fn prepare_profiles(
+    root: &Path,
+    confirm: impl FnOnce(&Path, &Path) -> bool,
+) -> io::Result<()> {
+    let base = program_data(root)?;
+    for directory in [&base, &base.join("Profiles")] {
+        if !exists(directory)? {
+            break;
+        }
+        regular(directory, true)?;
+        if let Err(error) = check_acl(directory) {
+            if error.kind() != io::ErrorKind::PermissionDenied {
+                return Err(error);
+            }
+            let backup = base.with_file_name(format!("{APP_DIR}-backup-{}", nonce()?));
+            if !confirm(directory, &backup) {
+                return Err(error);
+            }
+            // Same-volume rename, without replacing an existing destination.
+            check(unsafe {
+                windows_sys::Win32::Storage::FileSystem::MoveFileW(
+                    wide(&base).as_ptr(),
+                    wide(&backup).as_ptr(),
+                )
+            })?;
+            break;
+        }
+    }
+    profile(root, true).map(|_| ())
 }
 
 pub(super) fn profile(root: &Path, create: bool) -> io::Result<PathBuf> {
@@ -196,6 +231,39 @@ mod tests {
         uninstall(&root, false).unwrap();
         assert_eq!(fs::read(unrelated).unwrap(), b"keep");
         fs::remove_dir_all(temp).unwrap();
+    }
+
+    #[test]
+    fn recovery_requires_consent_and_preserves_untrusted_profiles_without_loading_them() {
+        for bad_parent in [true, false] {
+            let temp = std::env::temp_dir().join(nonce().unwrap());
+            let root = temp.join(APP_DIR);
+            let base = program_data(&root).unwrap();
+            let profiles = base.join("Profiles");
+            if bad_parent {
+                fs::create_dir(&base).unwrap();
+            } else {
+                protected(&base).unwrap();
+            }
+            fs::create_dir(&profiles).unwrap();
+            let old = base.join(PROFILE);
+            fs::write(&old, b"private settings").unwrap();
+            let denied = prepare_profiles(&root, |_, _| false).unwrap_err();
+            assert_eq!(denied.kind(), io::ErrorKind::PermissionDenied);
+            assert_eq!(fs::read(&old).unwrap(), b"private settings");
+
+            let mut saved = PathBuf::new();
+            prepare_profiles(&root, |dir, backup| {
+                assert_eq!(dir, if bad_parent { &base } else { &profiles });
+                saved = backup.to_owned();
+                true
+            })
+            .unwrap();
+            assert_eq!(fs::read(saved.join(PROFILE)).unwrap(), b"private settings");
+            assert!(!profile(&root, false).unwrap().exists());
+            prepare_profiles(&root, |_, _| panic!("Unexpected second prompt")).unwrap();
+            fs::remove_dir_all(temp).unwrap();
+        }
     }
 
     #[test]
