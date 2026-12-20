@@ -17,7 +17,5 @@
     <Resource Include="Assets/PadPal.ico" />
     <Resource Include="Assets/PadPal.Dark.ico" />
     <Resource Include="Fonts/Geom.ttf" />
-    <EmbeddedResource Include="Fonts/OFL.txt" LogicalName="PadPal.OFL.txt" />
-    <EmbeddedResource Include="../../LICENSE" LogicalName="PadPal.LICENSE" />
   </ItemGroup>
 </Project>

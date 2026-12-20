@@ -350,7 +350,6 @@ internal static class Localization
         "Open licenses folder" => "Abrir carpeta de licencias",
         "Could not open the link or folder." => "No se pudo abrir el enlace o la carpeta.",
         "You may redistribute PadPal under the GNU GPL version 3. PadPal comes without warranty." => "Puedes redistribuir PadPal bajo la GNU GPL versión 3. PadPal se distribuye sin garantía.",
-        "Geom license" => "Licencia de Geom",
         "Read only" => "Solo consulta",
         "active" => "activo",
         "inactive" => "inactivo",

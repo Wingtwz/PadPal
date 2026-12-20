@@ -194,26 +194,23 @@ public partial class MainWindow
               $"{T("Instance")} {agent.Instance}")));
         var licenses = System.IO.Path.Combine(AppContext.BaseDirectory, "Licenses");
         var links = new WrapPanel();
-        links.Children.Add(CommandButton("PadPal license", () => ShowLicense("PadPal", "PadPal.LICENSE")));
-        links.Children.Add(CommandButton("Source code on GitHub",
-            () => OpenAboutLink($"https://github.com/{InstallerRelease.Repository}")));
+        string repository = $"https://github.com/{InstallerRelease.Repository}";
+        var license = CommandButton("PadPal license", () => OpenAboutLink($"{repository}/blob/main/LICENSE"));
+        license.Margin = new Thickness(0, 0, 8, 4);
+        links.Children.Add(license);
+        links.Children.Add(CommandButton("Source code on GitHub", () => OpenAboutLink(repository)));
         stack.Children.Add(Card(T("License"), Label("GNU General Public License v3.0 · GPL-3.0-only"),
             Label(T("You may redistribute PadPal under the GNU GPL version 3. PadPal comes without warranty.")), links));
 
-        var notices = new WrapPanel();
-        notices.Children.Add(CommandButton("Geom license", () => ShowLicense("Geom", "PadPal.OFL.txt")));
+        var components = new List<UIElement>
+        {
+            Label(T("SDL3 · External library · zlib license")),
+            Label("Geom · SIL Open Font License 1.1")
+        };
         if (System.IO.Directory.Exists(licenses))
-            notices.Children.Add(CommandButton("Open licenses folder", () => OpenAboutLink(licenses)));
-        stack.Children.Add(Card(T("Components"), Label(T("SDL3 · External library · zlib license")),
-            Label("Geom · SIL Open Font License 1.1"), notices));
+            components.Add(CommandButton("Open licenses folder", () => OpenAboutLink(licenses)));
+        stack.Children.Add(Card(T("Components"), components.ToArray()));
         return SettingsPage(stack);
-    }
-
-    private void ShowLicense(string title, string resource)
-    {
-        using var stream = typeof(MainWindow).Assembly.GetManifestResourceStream(resource)!;
-        using var reader = new System.IO.StreamReader(stream);
-        Prompt(title, reader.ReadToEnd(), ["Close"]);
     }
 
     private void OpenAboutLink(string target)
