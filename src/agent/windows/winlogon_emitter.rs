@@ -529,7 +529,7 @@ mod tests {
     #[test]
     fn pipe_packets_preserve_input_values_and_reject_invalid_counts() {
         let inputs = [
-            super::super::mouse(1, -27, 8, 0),
+            super::super::output::mouse(1, -27, 8, 0),
             INPUT {
                 r#type: INPUT_KEYBOARD,
                 Anonymous: windows_sys::Win32::UI::Input::KeyboardAndMouse::INPUT_0 {
