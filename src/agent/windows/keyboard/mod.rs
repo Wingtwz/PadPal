@@ -92,7 +92,7 @@ fn rows(english: bool, symbols: bool, upper: bool) -> &'static [&'static str; 5]
 pub(super) enum Keyboard {
     #[default]
     Idle,
-    Open(Overlay),
+    Open(Box<Overlay>),
     AwaitRelease,
 }
 
@@ -138,7 +138,7 @@ impl Keyboard {
                     return false;
                 };
                 match Overlay::open(index, buttons, position_axis) {
-                    Ok(overlay) => *self = Self::Open(overlay),
+                    Ok(overlay) => *self = Self::Open(Box::new(overlay)),
                     Err(error) => eprintln!("Could not open keyboard: {error}"),
                 }
             }
@@ -499,7 +499,7 @@ fn keyboard_window_cycles() {
         // Test builds keep the real window hidden. Never send input to the foreground app.
         let overlay = Overlay::open(0, [false; 8], 2).unwrap();
         let hwnd = overlay.window;
-        let mut keyboard = Keyboard::Open(overlay);
+        let mut keyboard = Keyboard::Open(Box::new(overlay));
         unsafe {
             assert_ne!(IsWindow(hwnd), 0);
             assert_eq!(IsWindowVisible(hwnd), 0);

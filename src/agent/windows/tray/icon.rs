@@ -16,13 +16,11 @@ fn dark_taskbar() -> bool {
 // frame at fractional scales so the shell never has to enlarge a tiny icon.
 fn frame(ico: &[u8], size: i32) -> Option<&[u8]> {
     let count = u16::from_le_bytes(ico.get(4..6)?.try_into().ok()?) as usize;
-    let entry = ico
-        .get(6..6 + count * 16)?
-        .chunks_exact(16)
-        .min_by_key(|e| {
-            let width = if e[0] == 0 { 256 } else { e[0] as i32 };
-            (width < size, (width - size).abs())
-        })?;
+    let (entries, _) = ico.get(6..6 + count * 16)?.as_chunks::<16>();
+    let entry = entries.iter().min_by_key(|e| {
+        let width = if e[0] == 0 { 256 } else { e[0] as i32 };
+        (width < size, (width - size).abs())
+    })?;
     let len = u32::from_le_bytes(entry[8..12].try_into().ok()?) as usize;
     let offset = u32::from_le_bytes(entry[12..16].try_into().ok()?) as usize;
     ico.get(offset..offset.checked_add(len)?)

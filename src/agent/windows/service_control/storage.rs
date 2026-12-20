@@ -34,7 +34,7 @@ fn program_data(_root: &Path) -> io::Result<PathBuf> {
     {
         let dir = _root.parent().unwrap().join("ProgramData");
         fs::create_dir_all(&dir)?;
-        return Ok(dir.join(APP_DIR));
+        Ok(dir.join(APP_DIR))
     }
     #[cfg(not(test))]
     Ok(known_folder(&windows_sys::Win32::UI::Shell::FOLDERID_ProgramData)?.join(APP_DIR))

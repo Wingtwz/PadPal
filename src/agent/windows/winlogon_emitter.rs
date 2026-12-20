@@ -39,7 +39,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     PM_QS_SENDMESSAGE, QS_SENDMESSAGE,
 };
 
-const PACKET_LEN: usize = 41;
+const FRAME_LEN: usize = 5 * size_of::<u32>();
+const PACKET_LEN: usize = 1 + 2 * FRAME_LEN;
 
 struct Process(HANDLE);
 
@@ -373,7 +374,8 @@ fn encode(inputs: &[INPUT]) -> Option<[u8; PACKET_LEN]> {
     }
     let mut packet = [0; PACKET_LEN];
     packet[0] = inputs.len() as u8;
-    for (input, frame) in inputs.iter().zip(packet[1..].chunks_exact_mut(20)) {
+    let (frames, _) = packet[1..].as_chunks_mut::<FRAME_LEN>();
+    for (input, frame) in inputs.iter().zip(frames) {
         let words = match input.r#type {
             INPUT_MOUSE => {
                 let data = unsafe { input.Anonymous.mi };
@@ -397,8 +399,9 @@ fn encode(inputs: &[INPUT]) -> Option<[u8; PACKET_LEN]> {
             }
             _ => return None,
         };
-        for (field, word) in frame.chunks_exact_mut(4).zip(words) {
-            field.copy_from_slice(&word.to_le_bytes());
+        let (fields, _) = frame.as_chunks_mut::<4>();
+        for (field, word) in fields.iter_mut().zip(words) {
+            *field = word.to_le_bytes();
         }
     }
     Some(packet)
@@ -410,9 +413,10 @@ fn decode(packet: &[u8; PACKET_LEN]) -> Option<([INPUT; 2], usize)> {
         return None;
     }
     let mut inputs = [INPUT::default(); 2];
-    for (input, frame) in inputs[..len].iter_mut().zip(packet[1..].chunks_exact(20)) {
-        let word =
-            |index: usize| u32::from_le_bytes(frame[index * 4..index * 4 + 4].try_into().unwrap());
+    let (frames, _) = packet[1..].as_chunks::<FRAME_LEN>();
+    for (input, frame) in inputs[..len].iter_mut().zip(frames) {
+        let (fields, _) = frame.as_chunks::<4>();
+        let word = |index: usize| u32::from_le_bytes(fields[index]);
         input.r#type = word(0);
         match input.r#type {
             INPUT_MOUSE => {
@@ -542,6 +546,16 @@ mod tests {
             },
         ];
         let packet = encode(&inputs).unwrap();
+        // Pin the wire layout independently of the decoder: count, mouse, keyboard.
+        let mut expected = [0u8; 41];
+        expected[0] = 2;
+        expected[5] = 1;
+        expected[9..13].copy_from_slice(&(-27i32).to_le_bytes());
+        expected[13] = 8;
+        expected[21] = 1;
+        expected[25] = 2;
+        expected[29] = 0x1b;
+        assert_eq!(packet, expected);
         let (decoded, count) = decode(&packet).unwrap();
         assert_eq!(count, 2);
         assert_eq!(encode(&decoded).unwrap(), packet);

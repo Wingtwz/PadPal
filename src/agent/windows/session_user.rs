@@ -161,24 +161,6 @@ fn user_directory(key: &str) -> bool {
     )
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn editor_imports_data_paths_only() {
-        for name in ["LOCALAPPDATA", "USERPROFILE", "APPDATA", "TEMP", "TMP"] {
-            assert!(super::user_directory(name));
-        }
-        for name in [
-            "PATH",
-            "DOTNET_STARTUP_HOOKS",
-            "COR_ENABLE_PROFILING",
-            "SYSTEMROOT",
-        ] {
-            assert!(!super::user_directory(name));
-        }
-    }
-}
-
 pub(super) fn console_dword(key: &str, name: &str) -> Option<u32> {
     use windows_sys::Win32::System::{Registry::*, RemoteDesktop::WTSGetActiveConsoleSessionId};
     let sid = unsafe { SessionUser::query(WTSGetActiveConsoleSessionId()) }
@@ -201,4 +183,22 @@ pub(super) fn console_dword(key: &str, name: &str) -> Option<u32> {
         )
     };
     (result == 0 && bytes == 4).then_some(value)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn editor_imports_data_paths_only() {
+        for name in ["LOCALAPPDATA", "USERPROFILE", "APPDATA", "TEMP", "TMP"] {
+            assert!(super::user_directory(name));
+        }
+        for name in [
+            "PATH",
+            "DOTNET_STARTUP_HOOKS",
+            "COR_ENABLE_PROFILING",
+            "SYSTEMROOT",
+        ] {
+            assert!(!super::user_directory(name));
+        }
+    }
 }

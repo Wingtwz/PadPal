@@ -124,14 +124,12 @@ impl Companion {
             }
             return;
         };
-        match pulse.phase(now) {
-            None => self.stop(),
-            Some(active) if active != self.running => {
-                if !self.motor(active) {
-                    self.stop();
-                }
-            }
-            _ => {}
+        let Some(active) = pulse.phase(now) else {
+            self.stop();
+            return;
+        };
+        if active != self.running && !self.motor(active) {
+            self.stop();
         }
     }
 

@@ -196,10 +196,10 @@ fn unregister(keep_profile: bool) -> io::Result<()> {
         let mut state = SERVICE_STATUS::default();
         if unsafe { ControlService(service.as_raw(), SERVICE_CONTROL_STOP, &mut state) } == 0 {
             let error = io::Error::last_os_error();
-            if error.raw_os_error() != Some(ERROR_SERVICE_NOT_ACTIVE as i32) {
-                if status(&service)?.dwCurrentState != SERVICE_STOP_PENDING {
-                    return Err(error);
-                }
+            if error.raw_os_error() != Some(ERROR_SERVICE_NOT_ACTIVE as i32)
+                && status(&service)?.dwCurrentState != SERVICE_STOP_PENDING
+            {
+                return Err(error);
             }
         }
         let until = Instant::now() + Duration::from_secs(12);

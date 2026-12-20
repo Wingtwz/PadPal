@@ -20,7 +20,12 @@ impl Appearance {
         let mut count = 0;
         let font = if flags & 4 == 0 {
             unsafe {
-                AddFontMemResourceEx(GEOM.as_ptr().cast(), GEOM.len() as u32, null(), &mut count)
+                AddFontMemResourceEx(
+                    GEOM.as_ptr().cast(),
+                    GEOM.len() as u32,
+                    null(),
+                    &raw mut count,
+                )
             }
         } else {
             null_mut()
