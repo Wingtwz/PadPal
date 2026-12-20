@@ -63,8 +63,8 @@ fn development_flag_matches_version() {
 mod editor;
 mod gamepad_filter;
 mod games;
+use desktop_controller_shared::windows::event_log;
 use games::Foreground;
-mod event_log;
 mod integrity;
 pub(crate) mod ipc;
 #[cfg(feature = "ipc-probe")]

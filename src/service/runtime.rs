@@ -27,10 +27,6 @@ use windows_sys::{
             TOKEN_PRIVILEGES, TOKEN_QUERY, TOKEN_USER,
         },
         System::{
-            EventLog::{
-                DeregisterEventSource, RegisterEventSourceW, ReportEventW,
-                EVENTLOG_INFORMATION_TYPE, EVENTLOG_WARNING_TYPE,
-            },
             RemoteDesktop::{ProcessIdToSessionId, WTSGetActiveConsoleSessionId},
             Services::*,
             Threading::{
@@ -42,7 +38,7 @@ use windows_sys::{
     },
 };
 
-const DESKTOP_SERVICE: windows_sys::core::PCWSTR = w!("DesktopController");
+use desktop_controller_shared::windows::{event_log::event, SERVICE_NAME};
 const NO_SESSION: u32 = u32::MAX;
 static STOP: AtomicBool = AtomicBool::new(false);
 struct LaunchConfig {
@@ -87,7 +83,7 @@ pub fn run() -> Result<(), String> {
     launch_config(&args).ok_or("Unexpected service arguments.")?;
     let entries = [
         SERVICE_TABLE_ENTRYW {
-            lpServiceName: DESKTOP_SERVICE as *mut u16,
+            lpServiceName: SERVICE_NAME as *mut u16,
             lpServiceProc: Some(service_main),
         },
         SERVICE_TABLE_ENTRYW {
@@ -121,7 +117,7 @@ unsafe extern "system" fn service_main(_: u32, _: *mut *mut u16) {
     let Some(config) = launch_config(&args) else {
         return;
     };
-    let status = unsafe { RegisterServiceCtrlHandlerExW(DESKTOP_SERVICE, Some(control), null()) };
+    let status = unsafe { RegisterServiceCtrlHandlerExW(SERVICE_NAME, Some(control), null()) };
     if status.is_null() {
         return;
     }
@@ -518,32 +514,6 @@ fn check(result: i32) -> io::Result<()> {
         Err(io::Error::last_os_error())
     } else {
         Ok(())
-    }
-}
-
-fn event(id: u32, warning: bool, message: &str) {
-    let message: Vec<u16> = message.encode_utf16().chain([0]).collect();
-    let source = unsafe { RegisterEventSourceW(null(), DESKTOP_SERVICE) };
-    if source.is_null() {
-        return;
-    }
-    unsafe {
-        ReportEventW(
-            source,
-            if warning {
-                EVENTLOG_WARNING_TYPE
-            } else {
-                EVENTLOG_INFORMATION_TYPE
-            },
-            0,
-            id,
-            null_mut(),
-            1,
-            0,
-            &message.as_ptr(),
-            null(),
-        );
-        DeregisterEventSource(source);
     }
 }
 

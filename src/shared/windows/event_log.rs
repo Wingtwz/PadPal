@@ -1,16 +1,13 @@
 use std::ptr::{null, null_mut};
-use windows_sys::{
-    core::w,
-    Win32::System::EventLog::{
-        DeregisterEventSource, RegisterEventSourceW, ReportEventW, EVENTLOG_INFORMATION_TYPE,
-        EVENTLOG_WARNING_TYPE,
-    },
+use windows_sys::Win32::System::EventLog::{
+    DeregisterEventSource, RegisterEventSourceW, ReportEventW, EVENTLOG_INFORMATION_TYPE,
+    EVENTLOG_WARNING_TYPE,
 };
 
-pub(super) fn event(id: u32, warning: bool, message: &str) {
+pub fn event(id: u32, warning: bool, message: &str) {
     let message: Vec<u16> = message.encode_utf16().chain([0]).collect();
     unsafe {
-        let source = RegisterEventSourceW(null(), w!("DesktopController"));
+        let source = RegisterEventSourceW(null(), super::SERVICE_NAME);
         if !source.is_null() {
             let kind = if warning {
                 EVENTLOG_WARNING_TYPE

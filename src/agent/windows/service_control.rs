@@ -15,7 +15,7 @@ use std::{
     time::{Duration, Instant},
 };
 use windows_sys::{
-    core::{w, GUID, PCWSTR},
+    core::{w, GUID},
     Win32::{
         Foundation::{LocalFree, ERROR_SERVICE_DOES_NOT_EXIST, ERROR_SERVICE_NOT_ACTIVE},
         Security::{
@@ -38,7 +38,7 @@ use windows_sys::{
     },
 };
 
-const NAME: PCWSTR = w!("DesktopController");
+use desktop_controller_shared::windows::SERVICE_NAME as NAME;
 const INSTALL_PREFIX: &str = "DesktopController-Service";
 const SERVICE_EXE: &str = "desktop-controller-service.exe";
 const AGENT_EXE: &str = "desktop-controller-agent.exe";

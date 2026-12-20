@@ -5,6 +5,10 @@ edition = "2021"
 publish = false
 autobins = false
 
+[lib]
+name = "desktop_controller_shared"
+path = "src/shared/lib.rs"
+
 [[bin]]
 name = "desktop-controller-agent"
 path = "src/agent/main.rs"
