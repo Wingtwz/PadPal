@@ -1,0 +1,742 @@
+use super::output::WindowsOutput;
+use super::sdl::{self, Gamepad, Sdl};
+use super::tray::Tray;
+use super::{
+    editor, event_log, exe_name, gamepad_filter,
+    games::{self, Foreground},
+    integrity, ipc, keyboard,
+    lock_state::{layer_filter, lock_candidate, login_navigation, LockAppTransition, LockInput},
+    lock_xinput, service_control, tray, winlogon_emitter, KernelHandle, DEV,
+};
+use crate::{
+    engine::{Engine, Output},
+    motion::Motion,
+    profile::Profile,
+};
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+    process::Command,
+    time::{Duration, Instant},
+};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    MOUSEEVENTF_HWHEEL, MOUSEEVENTF_MOVE, MOUSEEVENTF_WHEEL,
+};
+use windows_sys::{
+    core::w,
+    Win32::{
+        Foundation::{FILETIME, WAIT_OBJECT_0},
+        System::{
+            Console::{SetConsoleCtrlHandler, CTRL_BREAK_EVENT, CTRL_C_EVENT},
+            RemoteDesktop::{ProcessIdToSessionId, WTSGetActiveConsoleSessionId},
+            Threading::{
+                GetCurrentProcess, GetCurrentProcessId, GetProcessTimes, OpenEventW, ReleaseMutex,
+                SYNCHRONIZATION_SYNCHRONIZE,
+            },
+        },
+    },
+};
+
+// Shift shares the Desktop stick settings even when Desktop is paused.
+// The on-screen keyboard keeps the cursor and reserves the scroll stick.
+fn stick_outputs(desktop: bool, shift: bool, keyboard_open: bool) -> (bool, bool) {
+    let active = desktop || shift;
+    (active || keyboard_open, active && !keyboard_open)
+}
+
+#[cfg(test)]
+#[test]
+fn shift_keeps_both_sticks_available_while_desktop_is_off() {
+    assert_eq!(stick_outputs(false, false, false), (false, false));
+    assert_eq!(stick_outputs(false, true, false), (true, true));
+    assert_eq!(stick_outputs(true, false, false), (true, true));
+    assert_eq!(stick_outputs(false, true, true), (true, false));
+    assert_eq!(stick_outputs(false, false, true), (true, false));
+}
+
+pub fn run(
+    dll: &Path,
+    profile_path: &Path,
+    profile: &Profile,
+    limit: Option<Duration>,
+    configurator: Option<PathBuf>,
+    log: Option<&Path>,
+) -> Result<(), String> {
+    run_agent(dll, profile_path, profile, limit, configurator, log, None)
+}
+
+fn run_agent(
+    dll: &Path,
+    profile_path: &Path,
+    profile: &Profile,
+    limit: Option<Duration>,
+    configurator: Option<PathBuf>,
+    log: Option<&Path>,
+    service: Option<(KernelHandle, String)>,
+) -> Result<(), String> {
+    let (service_stop, service_owner) = service.unzip();
+    integrity::require_elevation()?;
+    let _resident = ResidentGuard::acquire()?;
+    let sdl = Sdl::load(dll)?;
+    let identity = agent_identity()?;
+    let mut tray = Tray::new(profile.desktop_on_start, configurator.is_some())?;
+    let stop = KernelHandle::event(w!(r"Local\DesktopController.ManagedStop"), true)?;
+    let vibration = KernelHandle::event(w!(r"Local\DesktopController.VibrationTest"), false)?;
+    let capture = KernelHandle::mutex(w!(r"Local\DesktopController.ControlCapture"))?;
+    let _console = ConsoleHandler::install();
+    print!("{identity}");
+    if let Some(log) = log {
+        std::fs::write(log, format!("{}\n{identity}", sdl.description))
+            .map_err(|error| error.to_string())?;
+    }
+    println!(
+        "Rust agent running. Desktop: {}",
+        if profile.desktop_on_start {
+            "on"
+        } else {
+            "off"
+        }
+    );
+
+    let start = Instant::now();
+    println!("Waiting for a compatible SDL controller.");
+    let mut previous = start;
+    let mut next_discovery = start;
+    let mut retry_rejected = start;
+    let mut device: Option<Gamepad<'_>> = None;
+    let mut rejected = HashSet::new();
+    let mut down = vec![false; profile.controls.len()];
+    let mut desktop_down = down.clone();
+    let mut keyboard_reserved = Vec::new();
+    let mut engine = Engine::new(profile);
+    let mut keyboard = keyboard::Keyboard::default();
+    let mut gamepad_filter = gamepad_filter::Filter::default();
+    let mut output = WindowsOutput::default();
+    let protected =
+        service_stop.is_some() && desktop_controller_shared::windows::service_config::automatic();
+    let mut secure_requested = false;
+    let mut lock_input = LockInput::default();
+    let mut companion: Option<lock_xinput::Companion> = None;
+    let mut check_lock = start;
+    let mut confirmed = false;
+    let mut started_in_winlogon = false;
+    let mut seen_default = false;
+    let mut discovery_reports = HashSet::new();
+    let mut retry_secure = start;
+    let mut lock_button = None;
+    let mut lock_transition = LockAppTransition::default();
+    let mut cursor = Motion::default();
+    let mut scroll = Motion::default();
+    let mut foreground = Foreground::default();
+    let mut test_rumble = false;
+    let mut monitor = sdl::Monitor::default();
+    let mut update_owner = service_owner.clone().filter(|_| !DEV);
+    let mut next_update_check = start + Duration::from_secs(30);
+    let mut editor_capture: Option<(u32, Instant)> = None;
+    let queries = ipc::listen(
+        Some(profile_path),
+        service_owner.clone(),
+        &profile.source,
+        &sdl.description,
+    );
+    let result = loop {
+        if !tray.keep_running() {
+            break Ok(());
+        }
+        let now = Instant::now();
+        if limit.is_some_and(|duration| now.duration_since(start) >= duration) {
+            break Ok(());
+        }
+        if tray.take_open_request() {
+            if let Some(image) = configurator.as_ref() {
+                let result = if let Some(owner) = service_owner.as_deref() {
+                    let mut session = 0;
+                    if unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &mut session) } == 0
+                        || unsafe { WTSGetActiveConsoleSessionId() } != session
+                    {
+                        Err(std::io::Error::other(
+                            "The agent is outside the active console session.",
+                        ))
+                    } else {
+                        queries
+                            .as_ref()
+                            .ok_or_else(|| std::io::Error::other("Editor unavailable"))
+                            .and_then(|q| q.open_editor(session, owner))
+                    }
+                } else {
+                    Command::new(image).spawn().map(|_| ())
+                };
+                if let Err(error) = result {
+                    eprintln!("Notification area: {error}");
+                }
+            }
+        }
+        let elapsed = now.duration_since(previous).as_secs_f64().min(0.016);
+        previous = now;
+        let normal = tray.can_move(now);
+        if normal && update_owner.is_some() && now >= next_update_check {
+            next_update_check = now + Duration::from_secs(3);
+            let mut session = 0;
+            if unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &mut session) } != 0
+                && unsafe { WTSGetActiveConsoleSessionId() } == session
+                && !games::foreground_fullscreen()
+            {
+                let profile_path = profile_path.to_owned();
+                let owner = update_owner.take().unwrap();
+                let _ = std::thread::Builder::new()
+                    .name("update-check".into())
+                    .spawn(move || {
+                        let _ = editor::Editor::check_updates(&profile_path, session, &owner);
+                    });
+            }
+        }
+        let secure = protected && !normal && tray::input_desktop_is("Winlogon");
+        started_in_winlogon |= secure;
+        let first_default = normal && started_in_winlogon && !seen_default;
+        if normal || !tray.session_locked() {
+            lock_input.saw_lock_app = false;
+        }
+        let candidate = lock_candidate(secure, seen_default, tray.session_locked());
+        if !candidate {
+            confirmed = false;
+            check_lock = now;
+        } else if now >= check_lock {
+            confirmed = tray::confirmed_user_lock();
+            check_lock = now + Duration::from_millis(250);
+        }
+        let locked = candidate && confirmed;
+        let slot = device
+            .as_ref()
+            .filter(|_| locked && !lock_input.direct)
+            .and_then(Gamepad::xinput_slot);
+        let xinput = slot.is_some();
+        let next_direct = lock_input.requested(locked, xinput, now);
+        let reopen = first_default || next_direct != lock_input.direct;
+        monitor.expire(now, normal && !reopen);
+        if reopen {
+            companion = None;
+            keyboard.close();
+            lock_button = None;
+            cursor.reset();
+            scroll.reset();
+            device = None;
+            rejected.clear();
+            discovery_reports.clear();
+            next_discovery = now;
+            down.fill(false);
+            engine.reset(&mut output);
+            output.release_mouse();
+            lock_input.direct = next_direct;
+            if lock_input.direct {
+                lock_input.attempted = true;
+                if let Err(error) = sdl.restart(sdl::InputMode::DirectInput) {
+                    event_log::event(
+                        114,
+                        true,
+                        &format!("Locked DirectInput unavailable: {error}"),
+                    );
+                    lock_input.direct = false;
+                } else {
+                    companion = slot.and_then(lock_xinput::Companion::open);
+                }
+            }
+            if !lock_input.direct {
+                if let Err(error) = sdl.restart(sdl::InputMode::Default) {
+                    event_log::event(
+                        114,
+                        true,
+                        &format!("SDL could not restore defaults: {error}"),
+                    );
+                    break Err(error);
+                }
+            }
+        }
+        seen_default |= normal;
+        sdl.pump();
+        if device.as_ref().is_some_and(|pad| !pad.connected()) {
+            companion = None;
+            keyboard.close();
+            device = None;
+            next_discovery = now;
+            down.fill(false);
+            discovery_reports.clear();
+            cursor.reset();
+            scroll.reset();
+            engine.reset(&mut output);
+            println!("Controller disconnected.");
+        }
+        if device.is_none() && now >= next_discovery {
+            if now >= retry_rejected {
+                rejected.clear();
+                retry_rejected = now + Duration::from_secs(8);
+            }
+            match sdl.find_gamepad_with(&engine.profile, "*", &mut rejected, |message| {
+                if service_stop.is_some() && discovery_reports.insert(message.to_owned()) {
+                    event_log::event(114, false, message);
+                }
+            }) {
+                Ok(found) => device = found,
+                Err(error) => break Err(error),
+            }
+            next_discovery = now + Duration::from_secs(1);
+        }
+        if let Some(pad) = &device {
+            pad.poll_rumble();
+        }
+        if test_rumble {
+            test_rumble = false;
+            if let Some(pad) = device.as_ref() {
+                pad.rumble();
+            } else {
+                println!("Rumble | No active controller");
+            }
+        }
+
+        let desktop_enabled = tray.desktop_enabled();
+        let manual_change = engine.desktop_on != desktop_enabled;
+        engine.desktop_on = desktop_enabled;
+        if manual_change {
+            foreground.manual_change(engine.desktop_on);
+        }
+        if secure != secure_requested {
+            engine.reset(&mut output);
+            output.release_mouse();
+            output.winlogon = None;
+            secure_requested = secure;
+            retry_secure = now;
+            cursor.reset();
+            scroll.reset();
+        }
+        if output
+            .winlogon
+            .as_ref()
+            .is_some_and(|emitter| !emitter.is_alive())
+        {
+            engine.reset(&mut output);
+            output.winlogon = None;
+            retry_secure = now + Duration::from_secs(2);
+        }
+        if secure && output.winlogon.is_none() && now >= retry_secure {
+            match winlogon_emitter::Emitter::start() {
+                Ok(emitter) => output.winlogon = Some(emitter),
+                Err(error) => {
+                    event_log::event(
+                        111,
+                        true,
+                        &format!("Winlogon emitter could not start: {error}"),
+                    );
+                    retry_secure = now + Duration::from_secs(2);
+                }
+            }
+        }
+        let mut moving = false;
+        output.release_mouse();
+        let foreground_pid = if device.is_some() {
+            integrity::foreground_pid()
+        } else {
+            0
+        };
+        let lock_screen = protected
+            && !secure
+            && !normal
+            && tray::input_desktop_is_default()
+            && exe_name(foreground_pid).as_deref() == Some("lockapp.exe");
+        if lock_screen && seen_default && tray.session_locked() {
+            lock_input.saw_lock_app = true;
+        }
+        // Only the foreground pipe client can briefly suspend Default output.
+        if !normal
+            || editor_capture.is_some_and(|(pid, until)| pid != foreground_pid || now >= until)
+        {
+            editor_capture = None;
+        }
+        let output_ready = (output.winlogon.is_some() || normal)
+            && editor_capture.is_none()
+            && capture.is_available();
+        if !normal || !output_ready {
+            keyboard.close();
+        }
+        if let Some(aux) = companion.as_mut() {
+            if locked && output_ready && device.is_some() {
+                aux.poll(Instant::now());
+            } else {
+                aux.stop();
+            }
+        }
+        if let Some(pad) = device.as_ref() {
+            pad.read(&mut down);
+        }
+        if device.is_some() && lock_screen {
+            engine.reset(&mut output);
+            let pressed = down.iter().any(|button| *button);
+            if engine.desktop_on
+                && pressed
+                && lock_button == Some(false)
+                && tray::input_desktop_is_default()
+                && integrity::foreground_pid() == foreground_pid
+            {
+                output.key(0x20, true);
+                output.key(0x20, false);
+            }
+            lock_button = Some(pressed);
+        } else {
+            lock_button = None;
+        }
+        let mut effective = false;
+        let mut paused = false;
+        let mut fullscreen_paused = false;
+        let mut shift = false;
+        if let Some(pad) = device.as_ref().filter(|_| output_ready) {
+            if normal {
+                foreground.refresh(foreground_pid, &engine.profile, now);
+            }
+            let suspended = normal && foreground.legacy;
+            fullscreen_paused = normal && foreground.paused(engine.desktop_on);
+            let trigger = if normal {
+                engine.keyboard_trigger(&down, suspended || fullscreen_paused)
+            } else {
+                None
+            };
+            let was_open = keyboard.is_open();
+            let intercepted = keyboard.consume(pad, &engine.profile, &down, trigger);
+            let (desktop, changed) = if let Some(opening_control) = keyboard.opening_control() {
+                if !was_open {
+                    keyboard_reserved = pad.keyboard_reserved();
+                }
+                for (i, state) in desktop_down.iter_mut().enumerate() {
+                    *state = down[i] && !keyboard_reserved[i] && i != opening_control;
+                }
+                engine.update_with_fullscreen(
+                    &desktop_down,
+                    suspended,
+                    fullscreen_paused,
+                    now,
+                    &mut output,
+                )
+            } else if intercepted {
+                engine.reset(&mut output);
+                (false, false)
+            } else {
+                engine.update_with_fullscreen(&down, suspended, fullscreen_paused, now, &mut output)
+            };
+            effective = desktop;
+            paused = suspended;
+            shift = if keyboard.opening_control().is_some() {
+                engine.profile.shift_active(&desktop_down)
+            } else {
+                !intercepted && engine.profile.shift_active(&down)
+            };
+            if changed {
+                foreground.manual_change(engine.desktop_on);
+                fullscreen_paused = false;
+                tray.set_desktop_enabled(engine.desktop_on);
+                if !locked {
+                    println!("Desktop: {}", if engine.desktop_on { "on" } else { "off" });
+                }
+                if engine.profile.vibrate_on_toggle {
+                    if let Some(aux) = companion.as_mut() {
+                        aux.toggle(engine.desktop_on);
+                    } else {
+                        pad.toggle_rumble(engine.desktop_on);
+                    }
+                }
+            }
+            let (cursor_enabled, scroll_enabled) =
+                stick_outputs(desktop, shift, keyboard.is_open());
+            if cursor_enabled {
+                if let Some(mapping) = &engine.profile.cursor {
+                    let ([x, y], active) = cursor.cursor_delta(
+                        pad.stick_axes(mapping.horizontal_axis),
+                        mapping,
+                        elapsed,
+                    );
+                    moving |= active;
+                    if x != 0 || y != 0 {
+                        output.motion(MOUSEEVENTF_MOVE, x, y, 0);
+                    }
+                }
+            } else {
+                cursor.reset();
+            }
+            if scroll_enabled {
+                if let Some(mapping) = &engine.profile.scroll {
+                    let ([x, y], active) = scroll.wheel_delta(
+                        pad.stick_axes(mapping.horizontal_axis),
+                        mapping,
+                        elapsed,
+                    );
+                    moving |= active;
+                    if x != 0 {
+                        output.motion(MOUSEEVENTF_HWHEEL, 0, 0, x);
+                    }
+                    if y != 0 {
+                        output.motion(MOUSEEVENTF_WHEEL, 0, 0, -y);
+                    }
+                }
+            } else {
+                scroll.reset();
+            }
+        } else {
+            cursor.reset();
+            scroll.reset();
+            engine.reset(&mut output);
+        }
+
+        if let Some(queries) = &queries {
+            queries.poll(|query| {
+                if let ipc::Query::Apply(candidate, staged) = query {
+                    let result = (|| {
+                        if !normal
+                            || !tray::session_is_unlocked()
+                            || !tray::input_desktop_is_default()
+                        {
+                            return Err("ERR_SESSION");
+                        }
+                        let readers = device
+                            .as_ref()
+                            .map(|pad| pad.prepare(&candidate, |_| {}))
+                            .transpose()
+                            .map_err(|_| "ERR_DEVICE")?;
+                        let next = Engine::new(&candidate);
+                        let buttons = vec![false; candidate.controls.len()];
+                        let desktop_buttons = buttons.clone();
+                        editor_capture = None;
+                        keyboard.close();
+                        cursor.reset();
+                        scroll.reset();
+                        engine.replace(next, &mut output, || staged.commit())?;
+                        if let (Some(pad), Some(readers)) = (&mut device, readers) {
+                            pad.readers = readers;
+                        }
+                        down = buttons;
+                        desktop_down = desktop_buttons;
+                        foreground.profile_changed(engine.profile.pause_on_fullscreen);
+                        rejected.clear();
+                        next_discovery = now;
+                        Ok("OK")
+                    })();
+                    return (
+                        ipc::Status {
+                            manual: engine.desktop_on,
+                            effective: false,
+                            shift: false,
+                            device: device.as_ref().map(|p| p.name.clone()),
+                            reason: None,
+                        },
+                        serde_json::json!(result.unwrap_or_else(|e| e)),
+                    );
+                }
+                if let ipc::Query::Capture(id, pid) = &query {
+                    if normal
+                        && *pid == foreground_pid
+                        && device.as_ref().is_some_and(|pad| pad.id == *id)
+                    {
+                        editor_capture = Some((*pid, now + Duration::from_millis(500)));
+                    }
+                } else if matches!(query, ipc::Query::Status | ipc::Query::Monitor(_)) {
+                    editor_capture = None;
+                }
+                (
+                    ipc::Status {
+                        manual: engine.desktop_on,
+                        effective,
+                        shift,
+                        device: device.as_ref().map(|pad| pad.name.clone()),
+                        reason: if !normal {
+                            Some("desktop")
+                        } else if !output_ready {
+                            Some("capture")
+                        } else if paused {
+                            Some("foreground")
+                        } else if fullscreen_paused {
+                            Some("fullscreen")
+                        } else {
+                            None
+                        },
+                    },
+                    if let ipc::Query::Validate(candidate) = query {
+                        device
+                            .as_ref()
+                            .filter(|_| normal)
+                            .map_or(serde_json::Value::Null, |pad| {
+                                serde_json::json!(pad.missing(&candidate))
+                            })
+                    } else if normal {
+                        monitor.query(
+                            query,
+                            &sdl,
+                            &engine.profile,
+                            device.as_ref().map(|p| p.id),
+                            now,
+                        )
+                    } else {
+                        serde_json::Value::Null
+                    },
+                )
+            });
+        }
+        let layer = effective || shift || keyboard.is_open();
+        if protected {
+            let active = layer_filter(
+                normal,
+                login_navigation(secure, seen_default, locked),
+                lock_screen,
+                output_ready && editor_capture.is_none(),
+                engine.desktop_on,
+                layer,
+            );
+            let retain = lock_transition.retain(
+                Instant::now(),
+                seen_default && tray.session_locked() && engine.desktop_on && device.is_some(),
+                lock_screen,
+                !normal && !secure && !lock_screen,
+            );
+            gamepad_filter.update_persistent(device.is_some(), normal, active || retain);
+        } else {
+            gamepad_filter.update(
+                normal && output_ready && device.is_some() && editor_capture.is_none(),
+                layer,
+            );
+        }
+        let wait = if moving {
+            8
+        } else if device.is_some() || monitor.active() {
+            16
+        } else {
+            250
+        };
+        let wait = device.as_ref().map_or(wait, |pad| pad.rumble_wait(wait));
+        let handles = [
+            stop.0,
+            vibration.0,
+            service_stop
+                .as_ref()
+                .map_or(std::ptr::null_mut(), |stop| stop.0),
+        ];
+        match tray.wait(wait, &handles[..if service_stop.is_some() { 3 } else { 2 }]) {
+            Ok(WAIT_OBJECT_0) => break Ok(()),
+            Ok(1) => test_rumble = true,
+            Ok(2) if service_stop.is_some() => break Ok(()),
+            Ok(_) => {}
+            Err(error) => break Err(error),
+        }
+    };
+    drop(companion);
+    if !engine.shutdown(&mut output) {
+        return result.and(Err("Unable to release all inputs at shutdown.".into()));
+    }
+    result
+}
+
+pub fn run_from_service(nonce: &str, owner: String) -> Result<(), String> {
+    use desktop_controller_shared::protocol::{stop_event_name, valid_nonce};
+    if !valid_nonce(nonce) {
+        return Err("Invalid service launch identifier.".into());
+    }
+    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+    let folder = exe.parent().ok_or("Missing service directory.")?;
+    let event = stop_event_name(nonce);
+    let handle = unsafe { OpenEventW(SYNCHRONIZATION_SYNCHRONIZE, 0, event.as_ptr()) };
+    if handle.is_null() {
+        return Err(std::io::Error::last_os_error().to_string());
+    }
+    let stop = KernelHandle(handle);
+    let data = service_control::data_dir(folder);
+    let image = std::fs::read_to_string(data.join("ConfiguratorPath.txt"))
+        .map_err(|error| error.to_string())?;
+    let profile = data.join("Profile.json");
+    let settings = Profile::load(&profile)?;
+    run_agent(
+        &service_control::sdl_path(folder),
+        &profile,
+        &settings,
+        None,
+        Some(PathBuf::from(image.trim())),
+        None,
+        Some((stop, owner)),
+    )
+}
+
+pub fn run_saved() -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+    let editor = exe.with_file_name("DesktopController.exe");
+    if editor.is_file() {
+        return Command::new(editor)
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| error.to_string());
+    }
+    Err("Missing DesktopController.exe.".into())
+}
+
+fn agent_identity() -> Result<String, String> {
+    let mut created = FILETIME::default();
+    let mut exited = FILETIME::default();
+    let mut kernel = FILETIME::default();
+    let mut user = FILETIME::default();
+    if unsafe {
+        GetProcessTimes(
+            GetCurrentProcess(),
+            &mut created,
+            &mut exited,
+            &mut kernel,
+            &mut user,
+        )
+    } == 0
+    {
+        return Err(format!(
+            "GetProcessTimes: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    let ticks = (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime);
+    // FILETIME starts in 1601. DateTime.Ticks in the PowerShell launcher starts in year 1.
+    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+    Ok(format!(
+        "Agent PID: {} | started {}\nAgent launcher: {}\n",
+        unsafe { GetCurrentProcessId() },
+        ticks + 504_911_232_000_000_000,
+        exe.display()
+    ))
+}
+
+struct ConsoleHandler(bool);
+impl ConsoleHandler {
+    fn install() -> Self {
+        Self(unsafe { SetConsoleCtrlHandler(Some(console_control), 1) != 0 })
+    }
+}
+impl Drop for ConsoleHandler {
+    fn drop(&mut self) {
+        if self.0 {
+            unsafe { SetConsoleCtrlHandler(Some(console_control), 0) };
+        }
+    }
+}
+unsafe extern "system" fn console_control(event: u32) -> i32 {
+    if matches!(event, CTRL_C_EVENT | CTRL_BREAK_EVENT) {
+        Tray::request_exit();
+        1
+    } else {
+        0
+    }
+}
+
+struct ResidentGuard(KernelHandle);
+
+impl ResidentGuard {
+    fn acquire() -> Result<Self, String> {
+        let mutex = KernelHandle::mutex(w!(r"Local\DesktopController.ResidentAgent"))?;
+        if mutex.try_acquire() {
+            Ok(Self(mutex))
+        } else {
+            Err("Stop the current Desktop Controller agent first.".into())
+        }
+    }
+}
+
+impl Drop for ResidentGuard {
+    fn drop(&mut self) {
+        unsafe { ReleaseMutex(self.0 .0) };
+    }
+}
