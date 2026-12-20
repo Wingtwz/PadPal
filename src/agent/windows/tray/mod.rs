@@ -386,9 +386,9 @@ fn show_menu(window: HWND) {
                 MF_STRING,
                 OPEN_MANAGER as usize,
                 if english {
-                    w!("Open manager")
+                    w!("Open PadPal")
                 } else {
-                    w!("Abrir manager")
+                    w!("Abrir PadPal")
                 },
             );
         }
@@ -399,9 +399,9 @@ fn show_menu(window: HWND) {
             MF_STRING,
             EXIT as usize,
             if english {
-                w!("Stop agent")
+                w!("Stop PadPal")
             } else {
-                w!("Detener agente")
+                w!("Detener PadPal")
             },
         );
         GetCursorPos(&mut point);

@@ -29,8 +29,8 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 [CustomMessages]
 es.Existing=Comprueba la ruta de instalación y que no haya otra copia de {#ProductName} instalada.
 en.Existing=Check the installation path and make sure no other copy of {#ProductName} is installed.
-es.AgentRunning=El agente de {#ProductName} sigue activo. Haz clic derecho en su icono del área de notificación, selecciona «Detener agente» y vuelve a intentarlo.
-en.AgentRunning=The {#ProductName} agent is still running. Right-click its notification area icon, select “Stop agent”, then try again.
+es.AgentRunning=El agente de {#ProductName} sigue activo. Haz clic derecho en su icono del área de notificación, selecciona «Detener {#ProductName}» y vuelve a intentarlo.
+en.AgentRunning=The {#ProductName} agent is still running. Right-click its notification area icon, select “Stop {#ProductName}”, then try again.
 es.UpgradeError=No se pudo completar la actualización de {#ProductName}.
 en.UpgradeError={#ProductName} could not be updated.
 es.RecoveryError=No se pudo completar la recuperación. Conserva la carpeta Data y su copia UpgradeBackup.

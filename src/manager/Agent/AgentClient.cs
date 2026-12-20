@@ -207,7 +207,7 @@ internal sealed partial class AgentClient : IDisposable
                         "OK" => null,
                         "ERR_OPERATION" => T("Update the installed agent."),
                         "ERR_CONFLICT" => T("Profile changed. Draft retained."),
-                        "ERR_EDITOR" => T("Open the manager from the agent tray icon."),
+                        "ERR_EDITOR" => T("Select “Open PadPal” from the tray menu."),
                         "ERR_DEVICE" => T("The active gamepad does not support the selected shortcut or sticks."),
                         "ERR_SESSION" => T("Return to the unlocked desktop."),
                         "ERR_SAVE" => T("Could not replace the file. The previous profile is still active."),

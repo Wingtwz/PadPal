@@ -119,7 +119,7 @@ internal static class Localization
         "Profile exceeds 256 KiB." => "El perfil supera los 256 KiB.",
         "Update the installed agent." => "Actualiza el agente instalado.",
         "Profile changed. Draft retained." => "El perfil ha cambiado. Se conserva el borrador.",
-        "Open the manager from the agent tray icon." => "Abre el manager desde la bandeja del agente.",
+        "Select “Open PadPal” from the tray menu." => "Selecciona «Abrir PadPal» en el menú del área de notificación.",
         "The active gamepad does not support the selected shortcut or sticks." => "El mando activo no admite el atajo o los sticks elegidos.",
         "Return to the unlocked desktop." => "Vuelve al escritorio desbloqueado.",
         "Could not replace the file. The previous profile is still active." => "No se pudo sustituir el archivo. Se mantiene el perfil anterior.",
