@@ -52,7 +52,7 @@ public partial class MainWindow
         Body.IsEnabled = !managing && (!saving || agent == null);
         DiscardButton.Content = Conflict ? T("Reload") : T("Discard");
         if (agent is { Apply: false } && draft?.Dirty == true)
-            ChangeState.Text = T("Open the installed editor from the tray to save");
+            ChangeState.Text = agent.ProfileFallback ? T("Repair the profile in General to save changes.") : T("Open the installed editor from the tray to save");
         if (Conflict)
             ChangeState.Text = T("Active profile changed · Draft retained");
     }

@@ -66,6 +66,11 @@ public partial class MainWindow
         {
             Row(T("Start with Windows"), auto, mode switch { 2 or 3 => description, 4 => T("Service disabled in Windows"), _ => T("Could not read startup settings") })
         };
+        if (agent?.ProfileFallback == true)
+            rows.Add(Row(T("Built-in profile · Read only"),
+                CommandButton("Repair profile", () => Manage("repair-profile",
+                    T("PadPal will restore folder permissions, keep the previous file as Default-<id>.json in Profiles and create a new default profile. The service will restart.")), mode is 2 or 3),
+                T("The saved profile is missing, invalid or has unsafe permissions. PadPal is using the built-in profile. Saving is disabled.")));
         if (!online) rows.Add(Row(T("Windows service"), CommandButton(T("Start service"), () => Manage("restart", T("The service will start or restart.")), mode is 2 or 3)));
         return Card(T("Startup and permissions"), rows.ToArray());
     }

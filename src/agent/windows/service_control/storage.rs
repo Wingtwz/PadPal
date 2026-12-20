@@ -1,5 +1,6 @@
 //! Machine-wide data is writable only by administrators and SYSTEM.
 use super::*;
+mod profile_acl;
 
 pub(super) const CUSTOM: &str = "SDL/Custom/SDL3.dll";
 pub(super) const PROFILE: &str = "Profiles/Default.json";
@@ -40,8 +41,7 @@ fn program_data(_root: &Path) -> io::Result<PathBuf> {
     Ok(known_folder(&windows_sys::Win32::UI::Shell::FOLDERID_ProgramData)?.join(APP_DIR))
 }
 
-// ProgramData allows users to create directories. Reject a pre-existing directory
-// unless its owner and protected DACL match the ones we create.
+// Keep the exact installer ACL for custom executable code.
 fn check_acl(path: &Path) -> io::Result<()> {
     use windows_sys::Win32::Security::{
         Authorization::{
@@ -79,9 +79,7 @@ fn check_acl(path: &Path) -> io::Result<()> {
         let acl = from_wide(text);
         LocalFree(text.cast());
         if acl != OsStr::new(&storage_acl()?) {
-            return Err(io::Error::new(io::ErrorKind::PermissionDenied, format!("{}: {}", path.display(),
-                localized("Permisos inesperados. Ejecuta el instalador de PadPal para reparar la instalación.",
-                "Unexpected permissions. Run PadPal Setup to repair the installation."))));
+            return Err(io::ErrorKind::PermissionDenied.into());
         }
     }
     Ok(())
@@ -101,51 +99,49 @@ pub(super) fn protected(path: &Path) -> io::Result<()> {
     create_with_acl(path, &storage_acl()?)
 }
 
-// Only interactive Setup may offer recovery. Never load a profile from a
-// directory that a non-administrator could have modified.
-pub(super) fn prepare_profiles(
-    root: &Path,
-    confirm: impl FnOnce(&Path, &Path) -> bool,
-) -> io::Result<()> {
-    let base = program_data(root)?;
-    for directory in [&base, &base.join("Profiles")] {
-        if !exists(directory)? {
-            break;
-        }
-        regular(directory, true)?;
-        if let Err(error) = check_acl(directory) {
-            if error.kind() != io::ErrorKind::PermissionDenied {
-                return Err(error);
-            }
-            let backup = base.with_file_name(format!("{APP_DIR}-backup-{}", nonce()?));
-            if !confirm(directory, &backup) {
-                return Err(error);
-            }
-            // Same-volume rename, without replacing an existing destination.
-            check(unsafe {
-                windows_sys::Win32::Storage::FileSystem::MoveFileW(
-                    wide(&base).as_ptr(),
-                    wide(&backup).as_ptr(),
-                )
-            })?;
-            break;
-        }
+// Explicit elevated repair only. Keep both directory handles open until the
+// new file is in place and preserve the original bytes without parsing them.
+pub(super) fn repair_profile(root: &Path) -> io::Result<()> {
+    use std::io::Write;
+    if profile(root, false).is_ok_and(|p| crate::profile::Profile::load(&p).is_ok()) {
+        return Ok(());
     }
-    profile(root, true).map(|_| ())
+    let base = program_data(root)?;
+    let profiles = base.join("Profiles");
+    let mut guards = Vec::new();
+    for dir in [&base, &profiles] {
+        if !exists(dir)? {
+            create_with_acl(dir, &profile_acl::permissions()?)?;
+        }
+        guards.push(profile_acl::repair_directory(dir)?);
+    }
+    let path = base.join(PROFILE);
+    if exists(&path)? {
+        regular(&path, false)?;
+        let backup = profiles.join(format!("Default-{}.json", nonce()?));
+        check(unsafe {
+            windows_sys::Win32::Storage::FileSystem::MoveFileW(
+                wide(&path).as_ptr(),
+                wide(&backup).as_ptr(),
+            )
+        })?;
+    }
+    fs::File::create_new(&path)?.write_all(include_bytes!("../../../../profiles/Base.json"))?;
+    profile(root, false).map(|_| ())
 }
 
 pub(super) fn profile(root: &Path, create: bool) -> io::Result<PathBuf> {
     let base = program_data(root)?;
     for directory in [&base, &base.join("Profiles")] {
         if create && !exists(directory)? {
-            protected(directory)?;
+            create_with_acl(directory, &profile_acl::permissions()?)?;
         }
         regular(directory, true)?;
-        check_acl(directory)?;
+        profile_acl::check_path(directory, true)?;
     }
     let path = base.join(PROFILE);
     if exists(&path)? {
-        regular(&path, false)?;
+        profile_acl::check_path(&path, false)?;
     }
     Ok(path)
 }
@@ -165,6 +161,7 @@ pub(super) fn custom_dir(root: &Path, create: bool) -> io::Result<PathBuf> {
             let path = dir.join(name);
             if exists(&path)? {
                 regular(&path, false)?;
+                profile_acl::check_path(&path, false)?;
             }
         }
     }
@@ -200,10 +197,14 @@ pub(super) fn uninstall(root: &Path, keep: bool) -> io::Result<()> {
             return Ok(());
         }
         regular(&base, true)?;
-        check_acl(&base)?;
+        if profile_acl::check_path(&base, true).is_err() {
+            return Ok(());
+        }
         let profiles = base.join("Profiles");
         if exists(&profiles)? {
-            let profile = profile(root, false)?;
+            let Ok(profile) = profile(root, false) else {
+                return Ok(());
+            };
             if exists(&profile)? {
                 fs::remove_file(&profile)?;
             }
@@ -219,6 +220,71 @@ mod tests {
     use super::*;
 
     #[test]
+    fn untrusted_custom_dll_cannot_fall_back_to_an_unverified_binary() {
+        let temp = std::env::temp_dir().join(nonce().unwrap());
+        let root = temp.join(APP_DIR);
+        fs::create_dir_all(root.join("SDL/Custom")).unwrap();
+        fs::write(root.join(CUSTOM), b"invalid").unwrap();
+        fs::write(bundled(&root), b"MZinvalid").unwrap();
+        assert!(sdl_path(&root).is_err());
+        fs::remove_dir_all(temp).unwrap();
+    }
+
+    #[test]
+    fn read_permissions_and_reordered_grants_are_accepted() {
+        let temp = std::env::temp_dir().join(nonce().unwrap());
+        let root = temp.join(APP_DIR);
+        let base = program_data(&root).unwrap();
+        let acl = storage_acl().unwrap().replace(
+            "(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)",
+            "(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FR;;;BU)",
+        );
+        create_with_acl(&base, &acl).unwrap();
+        let path = profile(&root, true).unwrap();
+        fs::write(&path, include_bytes!("../../../../profiles/Base.json")).unwrap();
+        assert_eq!(startup_profile(&root).unwrap().0.as_ref(), Some(&path));
+        fs::remove_dir_all(temp).unwrap();
+    }
+
+    #[test]
+    fn unsafe_profile_uses_defaults_until_explicit_repair() {
+        let temp = std::env::temp_dir().join(nonce().unwrap());
+        let root = temp.join(APP_DIR);
+        let base = program_data(&root).unwrap();
+        let acl = storage_acl().unwrap() + "(A;OICI;FA;;;BU)";
+        create_with_acl(&base, &acl).unwrap();
+        let profiles = base.join("Profiles");
+        create_with_acl(&profiles, &acl).unwrap();
+        let old = base.join(PROFILE);
+        fs::write(&old, b"preserve").unwrap();
+        fs::write(base.join("other.txt"), b"keep").unwrap();
+        assert!(profile(&root, false).is_err());
+        assert!(startup_profile(&root).unwrap().0.is_none());
+        repair_profile(&root).unwrap();
+        assert_eq!(startup_profile(&root).unwrap().0, Some(old));
+        assert_eq!(fs::read(base.join("other.txt")).unwrap(), b"keep");
+        assert!(fs::read_dir(profiles)
+            .unwrap()
+            .flatten()
+            .any(|entry| fs::read(entry.path()).unwrap() == b"preserve"));
+        fs::remove_dir_all(temp).unwrap();
+    }
+
+    #[test]
+    fn missing_and_malformed_profiles_are_read_only_until_repaired() {
+        let temp = std::env::temp_dir().join(nonce().unwrap());
+        let root = temp.join(APP_DIR);
+        let path = profile(&root, true).unwrap();
+        assert!(startup_profile(&root).unwrap().0.is_none());
+        fs::write(&path, b"broken").unwrap();
+        assert!(startup_profile(&root).unwrap().0.is_none());
+        assert_eq!(fs::read(&path).unwrap(), b"broken");
+        repair_profile(&root).unwrap();
+        assert!(startup_profile(&root).unwrap().0.is_some());
+        fs::remove_dir_all(temp).unwrap();
+    }
+
+    #[test]
     fn uninstall_can_retry_after_the_profile_directory_was_removed() {
         let temp = std::env::temp_dir().join(nonce().unwrap());
         let root = temp.join(APP_DIR);
@@ -231,39 +297,6 @@ mod tests {
         uninstall(&root, false).unwrap();
         assert_eq!(fs::read(unrelated).unwrap(), b"keep");
         fs::remove_dir_all(temp).unwrap();
-    }
-
-    #[test]
-    fn recovery_requires_consent_and_preserves_untrusted_profiles_without_loading_them() {
-        for bad_parent in [true, false] {
-            let temp = std::env::temp_dir().join(nonce().unwrap());
-            let root = temp.join(APP_DIR);
-            let base = program_data(&root).unwrap();
-            let profiles = base.join("Profiles");
-            if bad_parent {
-                fs::create_dir(&base).unwrap();
-            } else {
-                protected(&base).unwrap();
-            }
-            fs::create_dir(&profiles).unwrap();
-            let old = base.join(PROFILE);
-            fs::write(&old, b"private settings").unwrap();
-            let denied = prepare_profiles(&root, |_, _| false).unwrap_err();
-            assert_eq!(denied.kind(), io::ErrorKind::PermissionDenied);
-            assert_eq!(fs::read(&old).unwrap(), b"private settings");
-
-            let mut saved = PathBuf::new();
-            prepare_profiles(&root, |dir, backup| {
-                assert_eq!(dir, if bad_parent { &base } else { &profiles });
-                saved = backup.to_owned();
-                true
-            })
-            .unwrap();
-            assert_eq!(fs::read(saved.join(PROFILE)).unwrap(), b"private settings");
-            assert!(!profile(&root, false).unwrap().exists());
-            prepare_profiles(&root, |_, _| panic!("Unexpected second prompt")).unwrap();
-            fs::remove_dir_all(temp).unwrap();
-        }
     }
 
     #[test]

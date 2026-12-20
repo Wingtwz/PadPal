@@ -269,8 +269,29 @@ pub(super) fn managed_editor(root: &Path) -> Option<PathBuf> {
     (meta.is_file() && meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0).then_some(image)
 }
 
-pub(super) fn profile_path(root: &Path) -> io::Result<PathBuf> {
-    storage::profile(root, false)
+pub(super) fn startup_profile(
+    root: &Path,
+) -> Result<(Option<PathBuf>, crate::profile::Profile), String> {
+    let saved = storage::profile(root, false)
+        .map_err(|e| e.to_string())
+        .and_then(|path| crate::profile::Profile::load(&path).map(|p| (Some(path), p)));
+    saved.or_else(|_| {
+        #[cfg(not(test))]
+        super::event_log::event(
+            115,
+            true,
+            "Saved profile unavailable or unsafe. Using the built-in profile read-only.",
+        );
+        crate::profile::Profile::parse(include_str!("../../../../profiles/Base.json"))
+            .map(|p| (None, p))
+    })
+}
+
+pub(super) fn check_save_path(path: &Path) -> io::Result<()> {
+    if storage::profile(&installed_root()?, false)? != path {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    Ok(())
 }
 
 fn bundled(root: &Path) -> PathBuf {
@@ -288,12 +309,23 @@ pub(super) fn custom_sdl_loaded(dll: &Path) -> Option<bool> {
 }
 
 pub(super) fn sdl_path(root: &Path) -> io::Result<PathBuf> {
-    let custom = storage::custom_dir(root, false)?.join("SDL3.dll");
-    Ok(if custom.is_file() {
-        custom
-    } else {
-        bundled(root)
-    })
+    match storage::custom_dir(root, false) {
+        Ok(dir) if dir.join("SDL3.dll").is_file() => return Ok(dir.join("SDL3.dll")),
+        Ok(_) => (),
+        Err(_) => {
+            storage::regular(root, true)?;
+            storage::regular(&root.join("SDL"), true)?;
+            storage::regular(&bundled(root), false)?;
+            administration::verify_bundled(root)?;
+            #[cfg(not(test))]
+            super::event_log::event(
+                116,
+                true,
+                "Unsafe custom SDL ignored. Using the verified bundled library.",
+            );
+        }
+    }
+    Ok(bundled(root))
 }
 
 fn create_with_acl(path: &Path, acl: &str) -> io::Result<()> {

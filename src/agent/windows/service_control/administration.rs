@@ -169,11 +169,17 @@ pub(super) fn set_start_mode(service: &ScHandle, mode: u32) -> io::Result<()> {
     })
 }
 
-fn validate_startup_profile(root: &Path) -> io::Result<()> {
-    let path = storage::profile(root, false)?;
-    crate::profile::Profile::load(&path)
-        .map(|_| ())
-        .map_err(io::Error::other)
+fn bundled_hash() -> io::Result<String> {
+    let manifest: serde_json::Value =
+        serde_json::from_str(include_str!("../../../manager/SDL3.json"))?;
+    let hash = manifest["dllSha256"]
+        .as_str()
+        .ok_or(io::ErrorKind::InvalidData)?;
+    Ok(hash.to_owned())
+}
+
+pub(super) fn verify_bundled(root: &Path) -> io::Result<()> {
+    selected(&bundled(root), OsStr::new(&bundled_hash()?)).map(|_| ())
 }
 
 fn apply(args: &[OsString]) -> io::Result<()> {
@@ -186,13 +192,8 @@ fn apply(args: &[OsString]) -> io::Result<()> {
     }
     let package = installed_root()?;
     let default_dll = bundled(&package);
-    let manifest: serde_json::Value =
-        serde_json::from_str(include_str!("../../../manager/SDL3.json"))?;
-    let hash = manifest["dllSha256"]
-        .as_str()
-        .ok_or(io::ErrorKind::InvalidData)?;
     if op == "setup" && args.len() == 1 {
-        selected(&default_dll, OsStr::new(hash))?;
+        verify_bundled(&package)?;
         return register(&package);
     }
     let selection = match (op, args) {
@@ -201,12 +202,12 @@ fn apply(args: &[OsString]) -> io::Result<()> {
             let bytes = selected(path, sha)?;
             if path != default_dll {
                 approve(path, sha)?;
-            } else if Some(hash) != sha.to_str() {
+            } else if Some(bundled_hash()?.as_str()) != sha.to_str() {
                 return Err(io::ErrorKind::InvalidData.into());
             }
             Some((path, bytes))
         }
-        ("auto" | "manual" | "start" | "restart", [_]) => None,
+        ("auto" | "manual" | "start" | "restart" | "repair-profile", [_]) => None,
         _ => return Err(io::ErrorKind::InvalidInput.into()),
     };
     let manager = manager(SC_MANAGER_CONNECT)?;
@@ -233,20 +234,22 @@ fn apply(args: &[OsString]) -> io::Result<()> {
     {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
-    // Do not stop a working agent if its replacement cannot load the profile.
-    validate_startup_profile(&root)?;
     if op == "start" {
         return start(&service);
     }
     let restore_default = selection
         .as_ref()
         .is_some_and(|(path, _)| *path == default_dll);
-    let data = storage::custom_dir(&root, selection.is_some() && !restore_default)?;
+    let data = if selection.is_some() {
+        storage::custom_dir(&root, !restore_default)?
+    } else {
+        root.join("SDL/Custom")
+    };
     let running = status(&service)?.dwCurrentState == SERVICE_RUNNING;
     let dll = data.join("SDL3.dll");
     let pending = data.join("SDL3.pending");
     let backup = data.join("SDL3.previous");
-    let had_custom = dll.is_file();
+    let had_custom = selection.is_some() && dll.is_file();
     if let Some((_, bytes)) = selection {
         if restore_default {
             check_copy(&root, &default_dll)?;
@@ -265,6 +268,7 @@ fn apply(args: &[OsString]) -> io::Result<()> {
     stop(&service)?;
     let result = (|| {
         match op {
+            "repair-profile" => storage::repair_profile(&root)?,
             "auto" => set_mode(SERVICE_AUTO_START)?,
             "manual" => set_mode(SERVICE_DEMAND_START)?,
             "sdl" if !restore_default => fs::rename(&pending, &dll)?,
@@ -302,19 +306,6 @@ fn apply(args: &[OsString]) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn restart_checks_the_profile_before_stopping_the_service() {
-        let temp = std::env::temp_dir().join(nonce().unwrap());
-        let root = temp.join(APP_DIR);
-        let path = storage::profile(&root, true).unwrap();
-        assert!(validate_startup_profile(&root).is_err());
-        fs::write(&path, b"broken").unwrap();
-        assert!(validate_startup_profile(&root).is_err());
-        fs::write(&path, include_bytes!("../../../../profiles/Base.json")).unwrap();
-        validate_startup_profile(&root).unwrap();
-        fs::remove_dir_all(temp).unwrap();
-    }
-
     #[test]
     fn verifies_selection_before_service_changes() {
         assert_eq!(

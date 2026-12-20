@@ -4,6 +4,8 @@ use super::*;
 use storage::{exists, regular, CUSTOM, PROFILE};
 
 const SNAPSHOT: &str = "UpgradeBackup";
+// A skipped path must never be restored or deleted, even if its ACL changes later.
+const SKIPPED: u8 = 0x80;
 const PAYLOAD: &[&str] = &[
     AGENT_EXE,
     SERVICE_EXE,
@@ -35,11 +37,11 @@ fn check_dirs(root: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn target(root: &Path, name: &str) -> io::Result<PathBuf> {
+fn target(root: &Path, name: &str) -> Option<PathBuf> {
     match name {
-        PROFILE => storage::profile(root, false),
-        CUSTOM => Ok(storage::custom_dir(root, false)?.join("SDL3.dll")),
-        _ => Ok(root.join(name)),
+        PROFILE => storage::profile(root, false).ok(),
+        CUSTOM => Some(storage::custom_dir(root, false).ok()?.join("SDL3.dll")),
+        _ => Some(root.join(name)),
     }
 }
 
@@ -57,32 +59,20 @@ pub(super) fn validate_prepared(root: &Path) -> io::Result<()> {
         return Err(invalid());
     }
     for file in DATA {
-        let path = target(root, file)?;
+        let Some(path) = target(root, file) else {
+            continue;
+        };
         if *file != CUSTOM || exists(&path)? {
             regular(&path, false)?;
         }
     }
-    validate_profile(root)
-}
-
-fn confirm_profile_backup(directory: &Path, backup: &Path) -> bool {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{MB_DEFBUTTON2, MB_ICONWARNING, MB_YESNO};
-    let text = if english() {
-        format!("Unexpected permissions on {}.\n\nMove the existing PadPal data folder to the following location and create a new default profile?\n\n{}\n\nThe previous profile will not be loaded automatically.", directory.display(), backup.display())
-    } else {
-        format!("Permisos inesperados en {}.\n\n¿Mover la carpeta de datos actual de PadPal a la siguiente ubicación y crear un perfil predeterminado nuevo?\n\n{}\n\nEl perfil anterior no se cargará automáticamente.", directory.display(), backup.display())
-    };
-    unsafe {
-        MessageBoxW(
-            null_mut(),
-            wide(text).as_ptr(),
-            wide(APP_DIR).as_ptr(),
-            MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING,
-        ) == IDYES
+    if target(root, PROFILE).is_some() {
+        validate_profile(root)?;
     }
+    Ok(())
 }
 
-fn prepare_dirs(root: &Path, interactive: bool) -> io::Result<()> {
+fn prepare_dirs(root: &Path) -> io::Result<()> {
     if !exists(root)? {
         fs::create_dir(root)?;
     }
@@ -94,11 +84,19 @@ fn prepare_dirs(root: &Path, interactive: bool) -> io::Result<()> {
         }
         regular(&path, true)?;
     }
-    storage::prepare_profiles(root, |directory, backup| {
-        interactive && confirm_profile_backup(directory, backup)
-    })?;
+    // Untrusted data stays outside the installer transaction. The agent can
+    // use its embedded profile until the user explicitly requests repair.
+    if storage::profile(root, true).is_err() {
+        super::super::event_log::event(
+            117,
+            true,
+            "Setup left inaccessible or unsafe profile data untouched.",
+        );
+    }
     for (_, name) in files() {
-        let path = target(root, name)?;
+        let Some(path) = target(root, name) else {
+            continue;
+        };
         if exists(&path)? {
             regular(&path, false)?;
         }
@@ -107,7 +105,9 @@ fn prepare_dirs(root: &Path, interactive: bool) -> io::Result<()> {
 }
 
 fn repair_data(root: &Path) -> io::Result<()> {
-    let profile = storage::profile(root, false)?;
+    let Some(profile) = target(root, PROFILE) else {
+        return Ok(());
+    };
     if exists(&profile)? {
         regular(&profile, false)?;
         // Never discard an unreadable or incompatible user profile.
@@ -143,7 +143,12 @@ fn verify_user_data(root: &Path) -> io::Result<()> {
         if !DATA.contains(&name) {
             continue;
         }
-        let current = target(root, name)?;
+        let Some(current) = target(root, name) else {
+            if exists(&root.join(SNAPSHOT).join(i.to_string()))? {
+                return Err(invalid());
+            }
+            continue;
+        };
         let saved = root.join(SNAPSHOT).join(i.to_string());
         if !exists(&saved)? && !exists(&current)? {
             continue;
@@ -195,7 +200,10 @@ fn snapshot(root: &Path, state: &str) -> io::Result<()> {
     let result = (|| {
         let mut missing = Vec::new();
         for (i, name) in files() {
-            let from = target(root, name)?;
+            let Some(from) = target(root, name) else {
+                missing.push(i as u8 | SKIPPED);
+                continue;
+            };
             if exists(&from)? {
                 copy_checked(&from, &backup.join(i.to_string()))?;
             } else {
@@ -218,7 +226,10 @@ fn restore(root: &Path) -> io::Result<()> {
     let missing = fs::read(backup.join("missing"))?;
     for (i, name) in files() {
         let from = backup.join(i.to_string());
-        let target = target(root, name)?;
+        if missing.contains(&(i as u8 | SKIPPED)) {
+            continue;
+        }
+        let target = target(root, name).ok_or_else(invalid)?;
         if !missing.contains(&(i as u8)) {
             regular(&from, false)?;
             if !exists(&target)? || fs::read(&target)? != fs::read(&from)? {
@@ -344,16 +355,11 @@ fn update(op: &str, parent: &Path, service: Option<&dyn Resident>) -> io::Result
         "new".to_owned()
     };
     let backup = root.join(SNAPSHOT);
-    let (op, interactive) = match op {
-        "upgrade-prepare-interactive" => ("upgrade-prepare", true),
-        "upgrade-prepare-new-interactive" => ("upgrade-prepare-new", true),
-        _ => (op, false),
-    };
     if matches!(op, "upgrade-prepare" | "upgrade-prepare-new") {
         if service.is_none() != (op == "upgrade-prepare-new") {
             return Err(invalid());
         }
-        prepare_dirs(&root, interactive)?;
+        prepare_dirs(&root)?;
         if exists(&backup)? {
             regular(&backup, true)?;
             fs::rename(&backup, root.join(format!("UpgradeBackup-{}", nonce()?)))?;
@@ -650,19 +656,20 @@ mod tests {
     }
 
     #[test]
-    fn unattended_repair_leaves_the_service_and_unprotected_data_alone() {
-        let (parent, service) = fixture(true);
+    fn reinstall_and_rollback_skip_untrusted_data_without_moving_it() {
+        let (parent, _) = fixture(false);
         let root = parent.join(APP_DIR);
-        let profile = storage::profile(&root, false).unwrap();
-        let data = parent.join("ProgramData/PadPal");
-        fs::rename(&data, parent.join("saved")).unwrap();
-        fs::create_dir_all(profile.parent().unwrap()).unwrap();
-        fs::write(&profile, b"keep").unwrap();
-        let err = update("upgrade-prepare", &parent, Some(&service)).unwrap_err();
-        assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
-        assert!(service.active.get());
-        assert_eq!(fs::read(profile).unwrap(), b"keep");
-        assert!(!root.join(SNAPSHOT).exists());
+        let base = parent.join("ProgramData/PadPal");
+        fs::rename(&base, parent.join("saved")).unwrap();
+        fs::create_dir_all(base.join("Profiles")).unwrap();
+        let path = base.join(PROFILE);
+        fs::write(&path, b"keep").unwrap();
+        update("upgrade-prepare-new", &parent, None).unwrap();
+        update("upgrade-activate-new", &parent, None).unwrap();
+        validate_prepared(&root).unwrap();
+        assert!(startup_profile(&root).unwrap().0.is_none());
+        update("upgrade-rollback", &parent, None).unwrap();
+        assert_eq!(fs::read(path).unwrap(), b"keep");
         fs::remove_dir_all(parent).unwrap();
     }
 

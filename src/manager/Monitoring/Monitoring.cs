@@ -132,7 +132,7 @@ public partial class MainWindow
                 string access = next.Apply ? T("Direct editing") : next.Editor ? T("Local draft") : T("Update the agent to capture and validate");
                 SetConnection("Connected", $"{mode}\n{T("Agent")} {next.Agent} · {next.Sdl}\nPID {next.Pid} · {T("Revision")} {next.Revision}\n{access}");
             }
-            AgentBadge.Text = $"{T("Agent")} {next.Agent} · {next.Sdl}";
+            AgentBadge.Text = next.ProfileFallback ? T("Built-in profile · Read only") : $"{T("Agent")} {next.Agent} · {next.Sdl}";
             if (Environment.TickCount64 < savedUntil) AgentBadge.Text = $"{T("Saved and applied")} · {T("Revision")} {next.Revision}";
             AgentState.Text = $"{T("Desktop")} {desktop} · Shift {(status.Shift ? T("active") : T("inactive"))}";
             DeviceState.Text = status.Device ?? T("No gamepad");

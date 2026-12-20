@@ -62,12 +62,12 @@ pub fn run(
     manager: Option<PathBuf>,
     log: Option<&Path>,
 ) -> Result<(), String> {
-    run_agent(dll, profile_path, profile, limit, manager, log, None)
+    run_agent(dll, Some(profile_path), profile, limit, manager, log, None)
 }
 
 fn run_agent(
     dll: &Path,
-    profile_path: &Path,
+    profile_path: Option<&Path>,
     profile: &Profile,
     limit: Option<Duration>,
     manager: Option<PathBuf>,
@@ -138,7 +138,7 @@ fn run_agent(
     let mut editor_capture: Option<(u32, Instant)> = None;
     let queries = ipc::listen(
         manager.as_deref(),
-        Some(profile_path),
+        profile_path,
         service_owner.clone(),
         &profile.source,
         &sdl.description,
@@ -653,14 +653,10 @@ pub fn run_from_service(nonce: &str, owner: String) -> Result<(), String> {
         return Err(std::io::Error::last_os_error().to_string());
     }
     let stop = KernelHandle(handle);
-    let profile = service_control::profile_path(folder).map_err(|e| {
-        event_log::event(115, true, &format!("Cannot access the PadPal profile: {e}"));
-        e.to_string()
-    })?;
-    let settings = Profile::load(&profile)?;
+    let (profile, settings) = service_control::startup_profile(folder)?;
     run_agent(
         &service_control::sdl_path(folder).map_err(|e| e.to_string())?,
-        &profile,
+        profile.as_deref(),
         &settings,
         None,
         service_control::managed_editor(folder),

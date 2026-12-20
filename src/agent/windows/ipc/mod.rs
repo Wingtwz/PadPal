@@ -454,7 +454,7 @@ impl Server {
             let request: Value = serde_json::from_slice(&data)?;
             let can_apply = self.path.is_some() && self.editor.lock().unwrap().owns(pipe);
             let mut result = json!({"version":VERSION,"id":request["id"].as_u64(),"instance":self.instance,
-                "editor":true,"revision":self.revision,"apply":can_apply,"managedEditor":self.editor.lock().unwrap().available(),"protectedDesktops":self.protected,"pid":process::id(),"agent":super::APP_VERSION,"sdl":self.sdl,"customSdl":self.custom_sdl,
+                "profileFallback":self.service_owner.is_some() && self.path.is_none(),"editor":true,"revision":self.revision,"apply":can_apply,"managedEditor":self.editor.lock().unwrap().available(),"protectedDesktops":self.protected,"pid":process::id(),"agent":super::APP_VERSION,"sdl":self.sdl,"customSdl":self.custom_sdl,
                 "mode":if self.service_owner.is_some(){"service"}else{"manual"},"result":"OK"});
             match operation(&request) {
                 Err(code) => result["result"] = json!(code),
@@ -487,6 +487,12 @@ impl Server {
                     {
                         Ok(profile) if op == "Apply" => match self.path.as_deref() {
                             None => Err("ERR_OPERATION"),
+                            Some(path)
+                                if self.service_owner.is_some()
+                                    && service_control::check_save_path(path).is_err() =>
+                            {
+                                Err("ERR_SAVE")
+                            }
                             Some(path) => Staged::prepare(path, &self.profile, &profile.source)
                                 .map(|file| Query::Apply(Box::new(profile), file)),
                         },
