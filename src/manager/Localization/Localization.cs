@@ -229,6 +229,8 @@ internal static class Localization
         "About" => "Acerca de",
         "Discard changes" => "Descartar cambios",
         "The active profile will be restored and draft history cleared." => "Se recuperará el perfil activo y se borrará el historial del borrador.",
+        "Enable the Desktop layer when PadPal starts." => "Activa la capa Escritorio al iniciar PadPal.",
+        "Use the Shift layer while holding its modifier." => "Usa la capa Shift mientras mantienes pulsado su modificador.",
         "Desktop at startup" => "Escritorio al iniciar",
         "Rear" => "Trasera",
         "Front" => "Frontal",

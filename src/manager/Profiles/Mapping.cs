@@ -34,7 +34,9 @@ public partial class MainWindow
             string key = section == 1 ? "Desktop at startup" : "Shift";
             var toggle = Toggle(key);
             toggle.Margin = new Thickness(13, 0, 0, 0);
-            toggle.ToolTip = key;
+            toggle.ToolTip = section == 1
+                ? T("Enable the Desktop layer when PadPal starts.")
+                : T("Use the Shift layer while holding its modifier.");
             ToolTipService.SetShowOnDisabled(toggle, true);
             heading.Children.Add(toggle);
             var shortcut = ShortcutButton(section == 2);

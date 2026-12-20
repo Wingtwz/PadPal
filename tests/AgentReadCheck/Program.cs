@@ -37,6 +37,10 @@ if (args is ["--language"])
             if (actual != (english ? en : es))
                 throw new InvalidDataException($"Unexpected translation: {actual}");
         }
+        Expect(T("Enable the Desktop layer when PadPal starts."),
+            "Enable the Desktop layer when PadPal starts.", "Activa la capa Escritorio al iniciar PadPal.");
+        Expect(T("Use the Shift layer while holding its modifier."),
+            "Use the Shift layer while holding its modifier.", "Usa la capa Shift mientras mantienes pulsado su modificador.");
         Expect(T("Manager"), "Manager", "Manager");
         Expect(T("Gamepad"), "Gamepad", "Mando");
         Expect(T("Start service"), "Start service", "Iniciar");
