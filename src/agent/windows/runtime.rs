@@ -79,7 +79,11 @@ fn run_agent(
     let _resident = ResidentGuard::acquire()?;
     let sdl = Sdl::load(dll)?;
     let identity = agent_identity()?;
-    let mut tray = Tray::new(profile.desktop_on_start, manager.is_some())?;
+    let mut tray = Tray::new(
+        profile.desktop_on_start,
+        manager.is_some(),
+        (!profile.shift.is_empty()).then_some(profile.shift_enabled),
+    )?;
     let stop = KernelHandle::event(w!(r"Local\PadPal.ManagedStop"), true)?;
     let vibration = KernelHandle::event(w!(r"Local\PadPal.VibrationTest"), false)?;
     let capture = KernelHandle::mutex(w!(r"Local\PadPal.ControlCapture"))?;
@@ -294,6 +298,7 @@ fn run_agent(
         let desktop_enabled = tray.desktop_enabled();
         let manual_change = engine.desktop_on != desktop_enabled;
         engine.desktop_on = desktop_enabled;
+        engine.shift_on = tray.shift_enabled();
         if manual_change {
             foreground.manual_change(engine.desktop_on);
         }
@@ -421,9 +426,9 @@ fn run_agent(
             effective = desktop;
             paused = suspended;
             shift = if keyboard.opening_control().is_some() {
-                engine.profile.shift_active(&desktop_down)
+                engine.shift_active(&desktop_down)
             } else {
-                !intercepted && engine.profile.shift_active(&down)
+                !intercepted && engine.shift_active(&down)
             };
             if changed {
                 foreground.manual_change(engine.desktop_on);
@@ -504,6 +509,9 @@ fn run_agent(
                         cursor.reset();
                         scroll.reset();
                         engine.replace(next, &mut output, || staged.commit())?;
+                        tray.set_shift_enabled(
+                            (!engine.profile.shift.is_empty()).then_some(engine.shift_on),
+                        );
                         if let (Some(pad), Some(readers)) = (&mut device, readers) {
                             pad.readers = readers;
                         }

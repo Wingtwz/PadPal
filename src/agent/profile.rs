@@ -32,6 +32,7 @@ pub struct Profile {
     pub controls: Vec<Control>,
     pub toggle: Vec<usize>,
     pub toggle_hold_ms: u64,
+    pub shift_enabled: bool,
     pub shift: Vec<usize>,
     pub desktop: HashMap<usize, Action>,
     pub shift_map: HashMap<usize, Action>,
@@ -276,6 +277,7 @@ impl Profile {
             controls: vec![],
             toggle: vec![],
             toggle_hold_ms: doc.desktop.toggle_hold_ms,
+            shift_enabled: doc.shift.enabled,
             shift: vec![],
             desktop: HashMap::new(),
             shift_map: HashMap::new(),
@@ -375,14 +377,9 @@ impl Profile {
         if named_shift.iter().any(assigned) {
             return Err("A layer shortcut control is also assigned to an action.".into());
         }
-        if doc.shift.enabled {
-            profile.shift = named_shift;
-        }
+        // Keep configured readers available for a session-only toggle from the tray.
+        profile.shift = named_shift;
         Ok(profile)
-    }
-
-    pub fn shift_active(&self, down: &[bool]) -> bool {
-        !self.shift.is_empty() && self.shift.iter().all(|&index| down[index])
     }
 
     pub fn control_is_needed(&self, index: usize, available_shift: bool) -> bool {
@@ -684,7 +681,9 @@ mod tests {
         assert_eq!(p.toggle_hold_ms, 850);
         assert_eq!(p.shift.len(), 2);
         doc["shift"]["enabled"] = json!(false);
-        assert!(Profile::parse(&doc.to_string()).unwrap().shift.is_empty());
+        let disabled = Profile::parse(&doc.to_string()).unwrap();
+        assert!(!disabled.shift_enabled);
+        assert_eq!(disabled.shift, p.shift);
     }
 
     #[test]
@@ -693,7 +692,12 @@ mod tests {
         v["shift"] = serde_json::json!({"enabled":false,"modifier":"pad:misc1","bindings":{"pad:x":{"type":"onScreenKeyboard"}}});
         v["foregroundSuspension"] = serde_json::json!({"enabled":true,"executables":["GAME.EXE"]});
         let p = Profile::parse(&v.to_string()).unwrap();
-        assert!(p.shift.is_empty() && p.shift_map.len() == 1 && p.suspend.contains("game.exe"));
+        assert!(
+            !p.shift_enabled
+                && p.shift.len() == 1
+                && p.shift_map.len() == 1
+                && p.suspend.contains("game.exe")
+        );
         v["foregroundSuspension"]["executables"][0] = serde_json::json!("folder/game.exe");
         assert!(Profile::parse(&v.to_string()).is_err());
     }

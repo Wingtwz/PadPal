@@ -12,6 +12,7 @@ pub trait Output {
 pub struct Engine {
     pub(crate) profile: Profile,
     pub desktop_on: bool,
+    pub shift_on: bool,
     previous: Vec<bool>,
     initialized: bool,
     shortcut_latched: bool,
@@ -27,6 +28,7 @@ impl Engine {
         Self {
             profile: profile.clone(),
             desktop_on: profile.desktop_on_start,
+            shift_on: profile.shift_enabled,
             previous: vec![false; profile.controls.len()],
             initialized: false,
             shortcut_latched: false,
@@ -46,12 +48,23 @@ impl Engine {
         commit: impl FnOnce() -> Result<(), &'static str>,
     ) -> Result<(), &'static str> {
         next.desktop_on = self.desktop_on;
+        if self.profile.shift_enabled == next.profile.shift_enabled
+            && !next.profile.shift.is_empty()
+        {
+            next.shift_on = self.shift_on;
+        }
         if !self.release_inputs(output) {
             return Err("ERR_RELEASE");
         }
         commit()?;
         *self = next;
         Ok(())
+    }
+
+    pub fn shift_active(&self, down: &[bool]) -> bool {
+        self.shift_on
+            && !self.profile.shift.is_empty()
+            && self.profile.shift.iter().all(|&index| down[index])
     }
 
     fn release_inputs(&mut self, output: &mut impl Output) -> bool {
@@ -89,7 +102,7 @@ impl Engine {
         if !self.initialized {
             return None;
         }
-        let shift = self.profile.shift_active(down);
+        let shift = self.shift_active(down);
         let map = if shift {
             &self.profile.shift_map
         } else if self.desktop_on && !suspended {
@@ -150,7 +163,7 @@ impl Engine {
         }
 
         let desktop = self.desktop_on && !suspended && (!fullscreen_paused || changed);
-        let shift = self.profile.shift_active(down);
+        let shift = self.shift_active(down);
         let map = if shift {
             Some(&self.profile.shift_map)
         } else if desktop {
@@ -403,6 +416,46 @@ mod tests {
     }
 
     #[test]
+    fn tray_shift_is_temporary_and_releases_held_keys() {
+        let profile = Profile::parse(
+            r#"{"version":1,"name":"Test",
+            "desktop":{"enabled":false,"toggle":["button:0"],"bindings":{}},
+            "shift":{"enabled":false,"modifier":"button:1","bindings":{
+                "button:2":{"type":"keyboard","keys":["Enter"],"mode":"hold"}}}}"#,
+        )
+        .unwrap();
+        let mut engine = Engine::new(&profile);
+        let mut out = Recording::default();
+        let now = Instant::now();
+        let held = [false, true, true];
+        assert!(!engine.shift_active(&held));
+        engine.shift_on = true;
+        engine.update(&[false; 3], false, now, &mut out);
+        engine.update(&held, false, now, &mut out);
+        engine.shift_on = false;
+        engine.update(&held, false, now, &mut out);
+        assert_eq!(out.0, [(13, true), (13, false)]);
+        assert!(!engine.desktop_on);
+        engine.shift_on = true;
+        engine
+            .replace(Engine::new(&profile), &mut out, || Ok(()))
+            .unwrap();
+        assert!(engine.shift_on);
+        assert!(!Engine::new(&profile).shift_on);
+        let mut changed = profile.clone();
+        changed.shift_enabled = true;
+        engine.shift_on = false;
+        engine
+            .replace(Engine::new(&changed), &mut out, || Ok(()))
+            .unwrap();
+        assert!(engine.shift_on);
+        engine
+            .replace(Engine::new(&profile), &mut out, || Ok(()))
+            .unwrap();
+        assert!(!engine.shift_on);
+    }
+
+    #[test]
     fn shift_releases_desktop_holds_and_never_falls_through() {
         let profile = Profile::parse(r#"{"version":1,"name":"Test",
             "desktop":{"enabled":true,"toggle":["button:0","button:1"],"bindings":{"button:3":{"type":"keyboard","keys":["Alt"],"mode":"hold"},"button:4":{"type":"keyboard","keys":["4"],"mode":"tap"}}},
@@ -555,7 +608,7 @@ mod tests {
             (false, false, false),
         ] {
             let down = [false, a, b, key];
-            assert_eq!(profile.shift_active(&down), a && b);
+            assert_eq!(engine.shift_active(&down), a && b);
             engine.update(&down, false, Instant::now(), &mut out);
         }
         assert_eq!(out.0, [(13, true), (13, false)]);

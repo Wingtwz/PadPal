@@ -33,9 +33,9 @@ use windows_sys::{
                 DestroyWindow, DispatchMessageW, EndMenu, GetCursorPos,
                 MsgWaitForMultipleObjectsEx, PeekMessageW, PostMessageW, RegisterClassW,
                 RegisterWindowMessageW, SetForegroundWindow, TrackPopupMenu, TranslateMessage,
-                MF_SEPARATOR, MF_STRING, MSG, MWMO_INPUTAVAILABLE, PM_REMOVE, QS_ALLINPUT,
-                TPM_RIGHTBUTTON, WM_APP, WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_DPICHANGED,
-                WM_LBUTTONDBLCLK, WM_NULL, WM_QUIT, WM_RBUTTONUP, WM_SETTINGCHANGE,
+                MF_CHECKED, MF_GRAYED, MF_SEPARATOR, MF_STRING, MSG, MWMO_INPUTAVAILABLE,
+                PM_REMOVE, QS_ALLINPUT, TPM_RIGHTBUTTON, WM_APP, WM_CLOSE, WM_COMMAND, WM_DESTROY,
+                WM_DPICHANGED, WM_LBUTTONDBLCLK, WM_NULL, WM_QUIT, WM_RBUTTONUP, WM_SETTINGCHANGE,
                 WM_THEMECHANGED, WM_WTSSESSION_CHANGE, WNDCLASSW, WTS_SESSION_LOCK,
                 WTS_SESSION_UNLOCK,
             },
@@ -48,6 +48,8 @@ const STOP_TRAY: u32 = WM_APP + 2;
 const TOGGLE_DESKTOP: i32 = 1;
 const EXIT: i32 = 2;
 const OPEN_MANAGER: i32 = 3;
+const TOGGLE_SHIFT: i32 = 4;
+static SHIFT_FLAGS: AtomicU32 = AtomicU32::new(MF_GRAYED);
 static DESKTOP_ON: AtomicBool = AtomicBool::new(false);
 static SESSION_UNLOCKED: AtomicBool = AtomicBool::new(false);
 static EXIT_REQUESTED: AtomicBool = AtomicBool::new(false);
@@ -72,8 +74,9 @@ struct TrayWindow {
 }
 
 impl Tray {
-    pub fn new(desktop_on: bool, has_manager: bool) -> Result<Self, String> {
+    pub fn new(desktop_on: bool, has_manager: bool, shift: Option<bool>) -> Result<Self, String> {
         DESKTOP_ON.store(desktop_on, Relaxed);
+        SHIFT_FLAGS.store(layer_flags(shift), Relaxed);
         HAS_MANAGER.store(has_manager, Relaxed);
         // TrackPopupMenu runs a modal loop. Keep the window and all shell calls
         // on its own thread so SDL and input processing continue during menus.
@@ -216,6 +219,14 @@ impl Tray {
         DESKTOP_ON.store(enabled, Relaxed);
     }
 
+    pub fn shift_enabled(&self) -> bool {
+        SHIFT_FLAGS.load(Relaxed) & MF_CHECKED != 0
+    }
+
+    pub fn set_shift_enabled(&self, enabled: Option<bool>) {
+        SHIFT_FLAGS.store(layer_flags(enabled), Relaxed);
+    }
+
     pub fn request_exit() {
         EXIT_REQUESTED.store(true, Relaxed);
     }
@@ -340,6 +351,11 @@ unsafe extern "system" fn window_proc(
                 TOGGLE_DESKTOP => {
                     DESKTOP_ON.fetch_xor(true, Relaxed);
                 }
+                TOGGLE_SHIFT => {
+                    let _ = SHIFT_FLAGS.try_update(Relaxed, Relaxed, |flags| {
+                        (flags != MF_GRAYED).then_some(flags ^ MF_CHECKED)
+                    });
+                }
                 EXIT => EXIT_REQUESTED.store(true, Relaxed),
                 OPEN_MANAGER if HAS_MANAGER.load(Relaxed) => OPEN_REQUESTED.store(true, Relaxed),
                 _ => {}
@@ -359,6 +375,21 @@ unsafe extern "system" fn window_proc(
     }
 }
 
+fn layer_flags(enabled: Option<bool>) -> u32 {
+    match enabled {
+        None => MF_GRAYED,
+        Some(true) => MF_CHECKED,
+        Some(false) => MF_STRING,
+    }
+}
+
+#[test]
+fn menu_distinguishes_unavailable_and_unchecked_layers() {
+    assert_eq!(layer_flags(None), MF_GRAYED);
+    assert_eq!(layer_flags(Some(false)), MF_STRING);
+    assert_eq!(layer_flags(Some(true)), MF_CHECKED);
+}
+
 fn show_menu(window: HWND) {
     let menu = unsafe { CreatePopupMenu() };
     if menu.is_null() {
@@ -366,19 +397,6 @@ fn show_menu(window: HWND) {
     }
     let mut point = POINT::default();
     let english = super::english();
-    let cursor = if DESKTOP_ON.load(Relaxed) {
-        if english {
-            w!("Pause Desktop layer")
-        } else {
-            w!("Pausar capa Escritorio")
-        }
-    } else {
-        if english {
-            w!("Resume Desktop layer")
-        } else {
-            w!("Reanudar capa Escritorio")
-        }
-    };
     unsafe {
         if HAS_MANAGER.load(Relaxed) {
             AppendMenuW(
@@ -391,8 +409,28 @@ fn show_menu(window: HWND) {
                     w!("Abrir PadPal")
                 },
             );
+            AppendMenuW(menu, MF_SEPARATOR, 0, null());
         }
-        AppendMenuW(menu, MF_STRING, TOGGLE_DESKTOP as usize, cursor);
+        AppendMenuW(
+            menu,
+            layer_flags(Some(DESKTOP_ON.load(Relaxed))),
+            TOGGLE_DESKTOP as usize,
+            if english {
+                w!("Desktop layer")
+            } else {
+                w!("Capa Escritorio")
+            },
+        );
+        AppendMenuW(
+            menu,
+            SHIFT_FLAGS.load(Relaxed),
+            TOGGLE_SHIFT as usize,
+            if english {
+                w!("Shift layer")
+            } else {
+                w!("Capa Shift")
+            },
+        );
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
         AppendMenuW(
             menu,
@@ -494,7 +532,7 @@ fn tray_menu_keeps_agent_responsive() {
         GetGUIThreadInfo, GetWindowThreadProcessId, GUITHREADINFO, GUI_INMENUMODE,
     };
 
-    let tray = Tray::new(true, false).unwrap();
+    let tray = Tray::new(true, false, Some(true)).unwrap();
     let thread_id = unsafe { GetWindowThreadProcessId(tray.window, null_mut()) };
     assert_ne!(thread_id, 0);
     let menu_open = || {
