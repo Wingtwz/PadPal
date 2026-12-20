@@ -368,15 +368,15 @@ fn show_menu(window: HWND) {
     let english = super::english();
     let cursor = if DESKTOP_ON.load(Relaxed) {
         if english {
-            w!("Pause Desktop")
+            w!("Pause Desktop layer")
         } else {
-            w!("Pausar Escritorio")
+            w!("Pausar capa Escritorio")
         }
     } else {
         if english {
-            w!("Resume Desktop")
+            w!("Resume Desktop layer")
         } else {
-            w!("Reanudar Escritorio")
+            w!("Reanudar capa Escritorio")
         }
     };
     unsafe {
@@ -388,7 +388,7 @@ fn show_menu(window: HWND) {
                 if english {
                     w!("Open manager")
                 } else {
-                    w!("Abrir configurador")
+                    w!("Abrir manager")
                 },
             );
         }
