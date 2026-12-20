@@ -22,36 +22,20 @@ pub(super) struct Editor {
 }
 
 impl Editor {
-    pub fn installed(profile: &Path) -> Self {
-        let path = profile.with_file_name("Editor").join("PadPal.exe");
-        let path = if path.is_file() {
-            path
-        } else {
-            let Ok(installed) = super::service_control::installed_editor() else {
-                return Self::default();
-            };
-            let recorded = std::fs::read_to_string(profile.with_file_name("ManagerPath.txt"));
-            if recorded.as_deref().map(Path::new).ok() != Some(installed.as_path()) {
-                return Self::default();
-            }
-            installed
-        };
+    pub fn installed(image: Option<&Path>) -> Self {
         Self {
-            image: path.is_file().then_some(path),
+            image: image.map(Path::to_owned),
             child: None,
         }
     }
 
     // Keep the updater separate from the editor authorized to write profiles.
-    pub(super) fn check_updates(profile: &Path, session: u32, owner: &str) -> io::Result<()> {
+    pub(super) fn check_updates(image: &Path, session: u32, owner: &str) -> io::Result<()> {
         let user = SessionUser::query(session)?;
         if user.sid()? != owner {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
-        let image = Self::installed(profile)
-            .image
-            .ok_or(io::ErrorKind::NotFound)?;
-        start_editor(&user, &image, true)?;
+        start_editor(&user, image, true)?;
         Ok(())
     }
 
@@ -135,27 +119,5 @@ fn show_existing(pid: u32) {
     }
     unsafe {
         EnumWindows(Some(visit), pid as LPARAM);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::fs;
-
-    #[test]
-    fn portable_install_never_launches_the_recorded_user_writable_image() {
-        let root = std::env::temp_dir().join(format!("dc-editor-{}", std::process::id()));
-        fs::create_dir(&root).unwrap();
-        let profile = root.join("Profile.json");
-        let portable = root.join("PadPal.exe");
-        fs::write(&portable, []).unwrap();
-        fs::write(root.join("ManagerPath.txt"), portable.to_str().unwrap()).unwrap();
-        assert!(!Editor::installed(&profile).available());
-        let protected = root.join("Editor").join("PadPal.exe");
-        fs::create_dir(root.join("Editor")).unwrap();
-        fs::write(&protected, []).unwrap();
-        assert_eq!(Editor::installed(&profile).image, Some(protected));
-        fs::remove_dir_all(root).unwrap();
     }
 }

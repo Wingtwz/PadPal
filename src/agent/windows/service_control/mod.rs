@@ -48,7 +48,6 @@ const INSTALLED_FILES: &[&str] = &[
     AGENT_EXE,
     "Profile.json",
     "SDL3.dll",
-    "ManagerPath.txt",
     "ProtectedDesktops",
     "Instalar-Servicio.ps1",
     "SDL3.previous",
@@ -90,7 +89,6 @@ fn register(dll: &Path, checked_dll: &[u8]) -> io::Result<()> {
     let profile_bytes = include_bytes!("../../../../profiles/Base.json");
     let source = std::str::from_utf8(profile_bytes).map_err(io::Error::other)?;
     crate::profile::Profile::parse(source).map_err(io::Error::other)?;
-    let manager_path = std::path::absolute(manager_path)?;
     for path in [&service_binary, &manager_path, dll] {
         if !path.is_file() {
             return Err(io::Error::new(
@@ -103,12 +101,6 @@ fn register(dll: &Path, checked_dll: &[u8]) -> io::Result<()> {
             ));
         }
     }
-    let manager_path = manager_path.to_str().ok_or_else(|| {
-        io::Error::other(localized(
-            "Ruta del configurador no válida.",
-            "Invalid manager path.",
-        ))
-    })?;
     let manager = manager(SC_MANAGER_CREATE_SERVICE | SC_MANAGER_CONNECT)?;
     match open_service(&manager, SERVICE_QUERY_STATUS) {
         Ok(_) => {
@@ -153,7 +145,6 @@ fn register(dll: &Path, checked_dll: &[u8]) -> io::Result<()> {
         if !prepared {
             fs::write(directory.join("Profile.json"), profile_bytes)?;
         }
-        fs::write(directory.join("ManagerPath.txt"), manager_path)?;
         let binary = root.join(SERVICE_EXE);
         let command = service_command(&binary, &nonce, &owner);
         let service = unsafe {
@@ -409,6 +400,35 @@ pub(super) fn installed_editor() -> io::Result<PathBuf> {
         .join("PadPal.exe"))
 }
 
+// A development service runs a protected copy, never the original build output.
+pub(super) fn managed_editor(agent: &Path, nonce: &str) -> Option<PathBuf> {
+    let parent = known_folder(&FOLDERID_ProgramFiles).ok()?;
+    manager_for_agent(agent, &parent, nonce)
+}
+
+fn manager_for_agent(agent: &Path, parent: &Path, nonce: &str) -> Option<PathBuf> {
+    let root = agent.parent()?;
+    if agent.file_name()? != AGENT_EXE || root.parent()? != parent || !valid_nonce(nonce) {
+        return None;
+    }
+    let folder = if root == parent.join(APP_DIR) {
+        root.to_owned()
+    } else if root == parent.join(format!("{INSTALL_PREFIX}-{nonce}")) {
+        root.join("Editor")
+    } else {
+        return None;
+    };
+    for dir in [root, folder.as_path()] {
+        let meta = fs::symlink_metadata(dir).ok()?;
+        if !meta.is_dir() || meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return None;
+        }
+    }
+    let image = folder.join("PadPal.exe");
+    let meta = fs::symlink_metadata(&image).ok()?;
+    (meta.is_file() && meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0).then_some(image)
+}
+
 pub(super) fn data_dir(root: &Path) -> PathBuf {
     if root.file_name() == Some(OsStr::new(APP_DIR)) {
         root.join("Data")
@@ -581,6 +601,31 @@ mod tests {
         assert!(agent.is_file());
         assert_eq!(sdl_path(&app), bundled(&app));
         fs::remove_dir_all(temp).unwrap();
+    }
+
+    #[test]
+    fn manager_is_bound_to_the_service_installation() {
+        let id = nonce().unwrap();
+        let parent = std::env::temp_dir().join(format!("padpal-manager-{id}"));
+        let app = parent.join(APP_DIR);
+        let dev = parent.join(format!("{INSTALL_PREFIX}-{id}"));
+        fs::create_dir_all(&app).unwrap();
+        fs::create_dir_all(dev.join("Editor")).unwrap();
+        let resolve = |root: &Path| manager_for_agent(&root.join(AGENT_EXE), &parent, &id);
+        assert_eq!(resolve(&app), None);
+        fs::write(app.join("PadPal.exe"), []).unwrap();
+        assert_eq!(resolve(&app), Some(app.join("PadPal.exe")));
+        fs::write(dev.join("PadPal.exe"), []).unwrap();
+        assert_eq!(resolve(&dev), None);
+        let protected = dev.join("Editor/PadPal.exe");
+        fs::write(&protected, []).unwrap();
+        assert_eq!(resolve(&dev), Some(protected));
+        assert_eq!(
+            manager_for_agent(&dev.join(AGENT_EXE), &parent, &nonce().unwrap()),
+            None
+        );
+        assert_eq!(manager_for_agent(&app.join(AGENT_EXE), &dev, &id), None);
+        fs::remove_dir_all(parent).unwrap();
     }
 
     #[test]

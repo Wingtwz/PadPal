@@ -129,10 +129,11 @@ fn run_agent(
     let mut foreground = Foreground::default();
     let mut test_rumble = false;
     let mut monitor = sdl::Monitor::default();
-    let mut update_owner = service_owner.clone().filter(|_| !DEV);
+    let mut update = service_owner.clone().filter(|_| !DEV).zip(manager.clone());
     let mut next_update_check = start + Duration::from_secs(30);
     let mut editor_capture: Option<(u32, Instant)> = None;
     let queries = ipc::listen(
+        manager.as_deref(),
         Some(profile_path),
         service_owner.clone(),
         &profile.source,
@@ -173,19 +174,18 @@ fn run_agent(
         let elapsed = now.duration_since(previous).as_secs_f64().min(0.016);
         previous = now;
         let normal = tray.can_move(now);
-        if normal && update_owner.is_some() && now >= next_update_check {
+        if normal && update.is_some() && now >= next_update_check {
             next_update_check = now + Duration::from_secs(3);
             let mut session = 0;
             if unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &mut session) } != 0
                 && unsafe { WTSGetActiveConsoleSessionId() } == session
                 && !games::foreground_fullscreen()
             {
-                let profile_path = profile_path.to_owned();
-                let owner = update_owner.take().unwrap();
+                let (owner, image) = update.take().unwrap();
                 let _ = std::thread::Builder::new()
                     .name("update-check".into())
                     .spawn(move || {
-                        let _ = editor::Editor::check_updates(&profile_path, session, &owner);
+                        let _ = editor::Editor::check_updates(&image, session, &owner);
                     });
             }
         }
@@ -641,8 +641,6 @@ pub fn run_from_service(nonce: &str, owner: String) -> Result<(), String> {
     }
     let stop = KernelHandle(handle);
     let data = service_control::data_dir(folder);
-    let image =
-        std::fs::read_to_string(data.join("ManagerPath.txt")).map_err(|error| error.to_string())?;
     let profile = data.join("Profile.json");
     let settings = Profile::load(&profile)?;
     run_agent(
@@ -650,7 +648,7 @@ pub fn run_from_service(nonce: &str, owner: String) -> Result<(), String> {
         &profile,
         &settings,
         None,
-        Some(PathBuf::from(image.trim())),
+        service_control::managed_editor(&exe, nonce),
         None,
         Some((stop, owner)),
     )

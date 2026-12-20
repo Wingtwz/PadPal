@@ -14,7 +14,7 @@ const PAYLOAD: &[&str] = &[
     "SDL/SDL3.dll",
     "SDL/LICENSE.txt",
 ];
-const DATA: &[&str] = &["Data/Profile.json", "Data/ManagerPath.txt"];
+const DATA: &[&str] = &["Data/Profile.json"];
 const OPTIONAL: &[&str] = &[
     "Data/SDL3.dll",
     "unins000.exe",
@@ -51,15 +51,8 @@ fn check_dirs(root: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn editor_path(root: &Path) -> String {
-    root.join("PadPal.exe").to_string_lossy().into_owned()
-}
-
 fn validate_profile(root: &Path) -> io::Result<()> {
     crate::profile::Profile::load(&root.join("Data/Profile.json")).map_err(io::Error::other)?;
-    if fs::read_to_string(root.join("Data/ManagerPath.txt"))? != editor_path(root) {
-        return Err(invalid());
-    }
     Ok(())
 }
 
@@ -131,11 +124,6 @@ fn repair_data(root: &Path) -> io::Result<()> {
     if !exists(&profile)? {
         fs::write(&profile, include_bytes!("../../../../profiles/Base.json"))?;
     }
-    let path = root.join("Data/ManagerPath.txt");
-    if exists(&path)? {
-        regular(&path, false)?;
-    }
-    fs::write(path, editor_path(root))?;
     validate_profile(root)
 }
 
@@ -454,7 +442,6 @@ mod tests {
             include_bytes!("../../../../profiles/Base.json"),
         )
         .unwrap();
-        fs::write(root.join("Data/ManagerPath.txt"), editor_path(&root)).unwrap();
         fs::write(root.join("Data/SDL3.dll"), b"custom").unwrap();
         fs::write(root.join("user.txt"), b"keep").unwrap();
         (
@@ -544,7 +531,6 @@ mod tests {
         service.mode = SERVICE_DISABLED;
         let root = parent.join(APP_DIR);
         fs::remove_file(root.join("Fonts/OFL.txt")).unwrap();
-        fs::remove_file(root.join("Data/ManagerPath.txt")).unwrap();
         fs::create_dir(root.join(SNAPSHOT)).unwrap();
         update("upgrade-prepare", &parent, Some(&service)).unwrap();
         fs::write(root.join("Fonts/OFL.txt"), b"license").unwrap();

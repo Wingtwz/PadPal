@@ -199,7 +199,6 @@ end;
 function RemoveOwnedService(KeepProfile: Boolean): Boolean;
 var
   Command, Folder, Arguments: String;
-  PathBytes: AnsiString;
   Code, EndQuote: Integer;
 begin
   Result := False;
@@ -208,8 +207,7 @@ begin
   if (EndQuote < 3) or (Command[1] <> '"') then Exit;
   Folder := ExtractFileDir(Copy(Command, 2, EndQuote - 2));
   if CompareText(Folder, ExpandConstant('{app}')) <> 0 then Exit;
-  if not LoadStringFromFile(Folder + '\Data\ManagerPath.txt', PathBytes) then Exit;
-  if CompareText(UTF8Decode(PathBytes), ExpandConstant('{app}\PadPal.exe')) <> 0 then Exit;
+  if CompareText(Copy(Command, 2, EndQuote - 2), ExpandConstant('{app}\PadPal-Service.exe')) <> 0 then Exit;
   Arguments := '--unregister-service';
   if KeepProfile then Arguments := '--manage-editor uninstall-keep-profile';
   if not Exec(ExpandConstant('{app}\PadPal-Agent.exe'), Arguments,

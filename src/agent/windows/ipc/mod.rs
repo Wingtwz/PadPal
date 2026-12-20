@@ -153,13 +153,14 @@ struct Server {
 }
 
 pub(crate) fn listen(
+    manager: Option<&Path>,
     path: Option<&Path>,
     service_owner: Option<String>,
     profile: &str,
     sdl: &str,
 ) -> Option<Queries> {
     let editor = if service_owner.is_some() {
-        Editor::installed(path?)
+        Editor::installed(manager)
     } else {
         Editor::default()
     };

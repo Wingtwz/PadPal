@@ -27,7 +27,7 @@ pub(crate) fn read_probe(test_name: Option<&str>) -> Result<(), String> {
         Some(name) => super::listen_test(&profile.source, name, None, Default::default()),
         None => {
             integrity::require_elevation()?;
-            super::listen(None, None, &profile.source, "Test SDL")
+            super::listen(None, None, None, &profile.source, "Test SDL")
         }
     }
     .ok_or("IPC unavailable")?;
