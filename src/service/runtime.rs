@@ -148,6 +148,8 @@ struct AgentLaunches {
     // its own attempt, even if the service has been running since boot.
     prelogin_sessions: HashSet<u32>,
     logons: HashSet<(i32, u32)>,
+    last_failure: Option<(u32, Option<(i32, u32)>)>,
+    failures: u8,
 }
 
 impl AgentLaunches {
@@ -156,6 +158,26 @@ impl AgentLaunches {
             Some(id) => !self.logons.contains(&id),
             None => automatic && !self.prelogin_sessions.contains(&session),
         }
+    }
+
+    // Only a deliberate stop or an exhausted retry budget suppresses this logon.
+    fn retry_after_failure(
+        &mut self,
+        session: u32,
+        logon: Option<(i32, u32)>,
+        elapsed: Duration,
+    ) -> bool {
+        let key = (session, logon);
+        if self.last_failure != Some(key) || elapsed >= Duration::from_secs(60) {
+            self.failures = 0;
+        }
+        self.last_failure = Some(key);
+        self.failures += 1;
+        if self.failures > 3 {
+            self.record(session, logon);
+            return false;
+        }
+        true
     }
 
     fn record(&mut self, session: u32, logon: Option<(i32, u32)>) {
@@ -191,21 +213,28 @@ fn serve(status: SERVICE_STATUS_HANDLE, config: &LaunchConfig) -> io::Result<()>
             let launch = console_logon(session, &config.owner)
                 .ok()
                 .filter(|&logon| launches.should_launch(session, logon, automatic));
-            if let Some(logon) = launch {
+            if let Some(mut logon) = launch {
+                let started = Instant::now();
                 let agent = executable.with_file_name(AGENT_EXE);
-                if let Err(error) =
-                    launch_agent(&token, &agent, session, config, logon, &mut launches)
-                {
+                if let Err(error) = launch_agent(&token, &agent, session, config, &mut logon) {
                     let message = format!("Console agent at {}: {error}", agent.display());
                     if failed.as_ref() != Some(&message) {
                         event(101, true, &message);
                     }
                     failed = Some(message);
-                    next_retry = Instant::now() + Duration::from_secs(3);
-                } else if !automatic {
-                    // End the manual run with its agent. The next app launch can start it again.
-                    break;
+                    if launches.retry_after_failure(session, logon, started.elapsed()) {
+                        next_retry = Instant::now() + Duration::from_secs(3);
+                    } else {
+                        event(110, true, "Agent retry limit reached for this session.");
+                        if !automatic {
+                            break;
+                        }
+                    }
                 } else {
+                    launches.record(session, logon);
+                    if !automatic {
+                        break;
+                    }
                     failed = None;
                 }
             }
@@ -221,8 +250,7 @@ fn launch_agent(
     executable: &Path,
     session: u32,
     config: &LaunchConfig,
-    mut logon: Option<(i32, u32)>,
-    launches: &mut AgentLaunches,
+    logon: &mut Option<(i32, u32)>,
 ) -> io::Result<()> {
     let mut token = null_mut();
     check_call("DuplicateTokenEx", unsafe {
@@ -328,7 +356,6 @@ fn launch_agent(
     }
     created?;
     let _thread = Handle(process.hThread);
-    launches.record(session, logon);
     event(
         106,
         false,
@@ -353,10 +380,9 @@ fn launch_agent(
             break Ok(());
         }
         match console_logon(session, &config.owner) {
-            Ok(current) if active == session && current == logon => transition = None,
+            Ok(current) if active == session && current == *logon => transition = None,
             Ok(Some(current)) if active == session && logon.is_none() => {
-                launches.record(session, Some(current));
-                logon = Some(current);
+                *logon = Some(current);
                 transition = None;
                 event(
                     108,
@@ -364,7 +390,7 @@ fn launch_agent(
                     "The pre-sign-in agent continued into the registered user's session.",
                 );
             }
-            Ok(Some(current)) if Some(current) != logon => {
+            Ok(Some(current)) if Some(current) != *logon => {
                 event(107, false, "Stopping the agent because the logon changed.");
                 break Ok(());
             }
@@ -512,6 +538,7 @@ fn check(result: i32) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::{launch_config, AgentLaunches, OsString};
+    use std::time::Duration;
     #[test]
     fn only_accepts_the_installed_agent_command() {
         let nonce = "0123456789abcdef0123456789abcdef";
@@ -534,6 +561,27 @@ mod tests {
         ] {
             assert!(parse(args).is_none(), "{args:?}");
         }
+    }
+
+    #[test]
+    fn retries_are_bounded_and_do_not_override_manual_stops() {
+        let mut launches = AgentLaunches::default();
+        let user = Some((0, 42));
+        for _ in 0..3 {
+            assert!(launches.retry_after_failure(1, user, Duration::ZERO));
+            assert!(launches.should_launch(1, user, true));
+        }
+        assert!(launches.retry_after_failure(1, user, Duration::from_secs(60)));
+        for _ in 0..2 {
+            assert!(launches.retry_after_failure(1, user, Duration::ZERO));
+        }
+        assert!(!launches.retry_after_failure(1, user, Duration::ZERO));
+        assert!(!launches.should_launch(1, user, true));
+        let next = Some((0, 43));
+        assert!(launches.should_launch(1, next, true));
+        assert!(launches.retry_after_failure(1, next, Duration::ZERO));
+        launches.record(1, next);
+        assert!(!launches.should_launch(1, next, true));
     }
 
     #[test]
