@@ -346,7 +346,8 @@ fn run_agent(
     let mut keyboard = keyboard::Keyboard::default();
     let mut gamepad_filter = gamepad_filter::Filter::default();
     let mut output = WindowsOutput::default();
-    let protected = service_stop.is_some() && service_control::automatic();
+    let protected =
+        service_stop.is_some() && desktop_controller_shared::windows::service_config::automatic();
     let mut secure_requested = false;
     let mut lock_input = LockInput::default();
     let mut companion: Option<lock_xinput::Companion> = None;

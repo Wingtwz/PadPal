@@ -116,7 +116,7 @@ pub(super) fn start(service: &ScHandle) -> io::Result<()> {
         wait(service, SERVICE_STOPPED)?;
     }
     if status(service)?.dwCurrentState == SERVICE_STOPPED {
-        check(unsafe { StartServiceW(service.0, 0, null()) })?;
+        check(unsafe { StartServiceW(service.as_raw(), 0, null()) })?;
     }
     wait(service, SERVICE_RUNNING)
 }
@@ -124,7 +124,7 @@ pub(super) fn start(service: &ScHandle) -> io::Result<()> {
 pub(super) fn stop(service: &ScHandle) -> io::Result<()> {
     if status(service)?.dwCurrentState != SERVICE_STOPPED {
         let mut state = SERVICE_STATUS::default();
-        check(unsafe { ControlService(service.0, SERVICE_CONTROL_STOP, &mut state) })?;
+        check(unsafe { ControlService(service.as_raw(), SERVICE_CONTROL_STOP, &mut state) })?;
     }
     wait(service, SERVICE_STOPPED)
 }
@@ -160,7 +160,7 @@ pub(super) fn check_copy(root: &Path, file: &Path) -> io::Result<()> {
 pub(super) fn set_start_mode(service: &ScHandle, mode: u32) -> io::Result<()> {
     check(unsafe {
         ChangeServiceConfigW(
-            service.0,
+            service.as_raw(),
             SERVICE_NO_CHANGE,
             mode,
             SERVICE_NO_CHANGE,

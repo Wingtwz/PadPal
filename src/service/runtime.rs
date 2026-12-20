@@ -184,7 +184,7 @@ fn serve(status: SERVICE_STATUS_HANDLE, config: &LaunchConfig) -> io::Result<()>
     let mut failed = None;
     let mut next_retry = Instant::now();
     // Changing the startup mode restarts the service.
-    let automatic = crate::windows::service_control::automatic();
+    let automatic = desktop_controller_shared::windows::service_config::automatic();
     while !STOP.load(Relaxed) {
         let session = unsafe { WTSGetActiveConsoleSessionId() };
         if session != NO_SESSION && session != 0 && Instant::now() >= next_retry {

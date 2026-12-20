@@ -1,11 +1,13 @@
 use super::integrity;
 use desktop_controller_shared::protocol::{valid_nonce, AGENT_EXE, LAUNCH_AGENT};
+use desktop_controller_shared::windows::service_config::{
+    installed_config, manager, open_service, ScHandle,
+};
 use desktop_controller_shared::windows::session::SessionUser;
 use desktop_controller_shared::windows::SERVICE_NAME as NAME;
 use std::{
     ffi::{OsStr, OsString},
     fs, io,
-    mem::size_of,
     os::windows::{
         ffi::{OsStrExt, OsStringExt},
         fs::MetadataExt,
@@ -56,43 +58,10 @@ const INSTALLED_FILES: &[&str] = &[
 ];
 const APP_DIR: &str = "Desktop Controller";
 
-struct ScHandle(SC_HANDLE);
-
-impl Drop for ScHandle {
-    fn drop(&mut self) {
-        unsafe { CloseServiceHandle(self.0) };
-    }
-}
-
-fn manager(access: u32) -> io::Result<ScHandle> {
-    let manager = unsafe { OpenSCManagerW(null(), null(), access) };
-    if manager.is_null() {
-        Err(io::Error::last_os_error())
-    } else {
-        Ok(ScHandle(manager))
-    }
-}
-
-fn open_service(manager: &ScHandle, access: u32) -> io::Result<ScHandle> {
-    let service = unsafe { OpenServiceW(manager.0, NAME, access) };
-    if service.is_null() {
-        Err(io::Error::last_os_error())
-    } else {
-        Ok(ScHandle(service))
-    }
-}
-
 fn status(service: &ScHandle) -> io::Result<SERVICE_STATUS> {
     let mut status = SERVICE_STATUS::default();
-    check(unsafe { QueryServiceStatus(service.0, &mut status) })?;
+    check(unsafe { QueryServiceStatus(service.as_raw(), &mut status) })?;
     Ok(status)
-}
-
-pub(crate) fn automatic() -> bool {
-    manager(SC_MANAGER_CONNECT)
-        .and_then(|m| open_service(&m, SERVICE_QUERY_CONFIG))
-        .and_then(|s| installed_config(&s))
-        .is_ok_and(|(_, mode)| mode == SERVICE_AUTO_START)
 }
 
 pub(super) fn unregister_command() -> Result<(), String> {
@@ -191,7 +160,7 @@ fn register(dll: &Path, checked_dll: &[u8]) -> io::Result<()> {
         let command = service_command(&binary, &nonce, &owner);
         let service = unsafe {
             CreateServiceW(
-                manager.0,
+                manager.as_raw(),
                 NAME,
                 NAME,
                 SERVICE_QUERY_STATUS | DELETE | 0x40000, // WRITE_DAC
@@ -209,10 +178,10 @@ fn register(dll: &Path, checked_dll: &[u8]) -> io::Result<()> {
         if service.is_null() {
             return Err(io::Error::last_os_error());
         }
-        let service = ScHandle(service);
+        let service = unsafe { ScHandle::from_raw(service) };
         if let Err(error) = allow_owner_start(&service, &owner) {
             unsafe {
-                DeleteService(service.0);
+                DeleteService(service.as_raw());
             }
             return Err(error);
         }
@@ -240,7 +209,7 @@ fn allow_owner_start(service: &ScHandle, owner: &str) -> io::Result<()> {
     })?;
     let result = check(unsafe {
         SetServiceObjectSecurity(
-            service.0,
+            service.as_raw(),
             windows_sys::Win32::Security::DACL_SECURITY_INFORMATION,
             descriptor,
         )
@@ -289,7 +258,7 @@ fn unregister(keep_profile: bool) -> io::Result<()> {
         })?;
     if status(&service)?.dwCurrentState != SERVICE_STOPPED {
         let mut state = SERVICE_STATUS::default();
-        if unsafe { ControlService(service.0, SERVICE_CONTROL_STOP, &mut state) } == 0 {
+        if unsafe { ControlService(service.as_raw(), SERVICE_CONTROL_STOP, &mut state) } == 0 {
             let error = io::Error::last_os_error();
             if error.raw_os_error() != Some(ERROR_SERVICE_NOT_ACTIVE as i32) {
                 if status(&service)?.dwCurrentState != SERVICE_STOP_PENDING {
@@ -308,25 +277,9 @@ fn unregister(keep_profile: bool) -> io::Result<()> {
             thread::sleep(Duration::from_millis(100));
         }
     }
-    check(unsafe { DeleteService(service.0) })?;
+    check(unsafe { DeleteService(service.as_raw()) })?;
     drop(service);
     clean_installation(&data_dir(&directory), keep_profile)
-}
-
-fn installed_config(service: &ScHandle) -> io::Result<(String, u32)> {
-    let mut needed = 0;
-    unsafe { QueryServiceConfigW(service.0, null_mut(), 0, &mut needed) };
-    if (needed as usize) < size_of::<QUERY_SERVICE_CONFIGW>() {
-        return Err(io::Error::last_os_error());
-    }
-    let mut buffer = vec![0usize; (needed as usize).div_ceil(size_of::<usize>())];
-    let config = buffer.as_mut_ptr().cast::<QUERY_SERVICE_CONFIGW>();
-    check(unsafe { QueryServiceConfigW(service.0, config, needed, &mut needed) })?;
-    let command = unsafe { (*config).lpBinaryPathName };
-    Ok((
-        unsafe { from_wide(command) }.to_string_lossy().into_owned(),
-        unsafe { (*config).dwStartType },
-    ))
 }
 
 fn owned_installation(command: &str, program_files: &Path) -> Option<PathBuf> {

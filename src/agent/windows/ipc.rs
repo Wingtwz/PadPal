@@ -200,7 +200,8 @@ fn start_listener(
     let editor = Arc::new(Mutex::new(editor));
     let mut server = Server {
         editor: editor.clone(),
-        protected: service_owner.is_some() && service_control::automatic(),
+        protected: service_owner.is_some()
+            && desktop_controller_shared::windows::service_config::automatic(),
         path: path.map(Path::to_owned),
         revision: 0,
         session,
