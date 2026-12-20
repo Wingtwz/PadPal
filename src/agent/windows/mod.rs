@@ -1,4 +1,3 @@
-#[allow(dead_code)]
 fn appearance_flags() -> u32 {
     session_user::console_dword(r"Software\DesktopController", "KeyboardV1")
         .filter(|v| *v < 16)
@@ -35,7 +34,6 @@ fn shift_keeps_both_sticks_available_while_desktop_is_off() {
 }
 
 pub(crate) const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
-#[allow(dead_code)]
 pub(crate) const DEV: bool = is_dev_version(APP_VERSION);
 
 const fn is_dev_version(version: &str) -> bool {
@@ -80,10 +78,8 @@ pub(crate) mod session_user;
 mod tray;
 mod winlogon_emitter;
 
-#[allow(unused_imports)]
 pub use winlogon_emitter::run as run_winlogon_emitter;
 
-#[allow(dead_code)]
 pub fn unregister_service() -> Result<(), String> {
     service_control::unregister_command()
 }
@@ -854,7 +850,6 @@ fn run_agent(
     result
 }
 
-#[allow(dead_code)]
 pub fn run_from_service(nonce: &str, owner: String) -> Result<(), String> {
     use desktop_controller_shared::protocol::{stop_event_name, valid_nonce};
     if !valid_nonce(nonce) {
@@ -884,7 +879,6 @@ pub fn run_from_service(nonce: &str, owner: String) -> Result<(), String> {
     )
 }
 
-#[allow(dead_code)]
 pub fn run_saved() -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|error| error.to_string())?;
     let editor = exe.with_file_name("DesktopController.exe");

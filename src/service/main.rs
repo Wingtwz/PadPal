@@ -1,17 +1,5 @@
 #[cfg(windows)]
-#[path = "../agent/engine.rs"]
-#[allow(dead_code)]
-mod engine;
-#[cfg(windows)]
-#[path = "../agent/profile.rs"]
-#[allow(dead_code)]
-mod profile;
-#[cfg(windows)]
 mod runtime;
-#[cfg(windows)]
-#[path = "../agent/windows/mod.rs"]
-#[allow(dead_code, unused_imports)]
-mod windows;
 
 fn main() -> std::process::ExitCode {
     #[cfg(windows)]
