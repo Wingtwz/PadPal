@@ -225,7 +225,7 @@ for (int i = 0; i < 2; i++)
                 info.Status.Manual || !System.Text.Json.Nodes.JsonNode.DeepEquals(
                     System.Text.Json.Nodes.JsonNode.Parse(info.Profile.Json),
                     System.Text.Json.Nodes.JsonNode.Parse(AppliedProfile.Base.Json)) ||
-                info.Status.Device != "Simulación · G7")
+                info.Status.Device != "Simulated G7")
                 throw new InvalidDataException("Unexpected probe state");
             Console.WriteLine($"{info.Instance} {info.Pid} {info.Sdl} {info.Status.Device}");
             if (++replies == 2) timeout.Cancel();

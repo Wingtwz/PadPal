@@ -59,10 +59,10 @@ pub fn run(
     profile_path: &Path,
     profile: &Profile,
     limit: Option<Duration>,
-    configurator: Option<PathBuf>,
+    manager: Option<PathBuf>,
     log: Option<&Path>,
 ) -> Result<(), String> {
-    run_agent(dll, profile_path, profile, limit, configurator, log, None)
+    run_agent(dll, profile_path, profile, limit, manager, log, None)
 }
 
 fn run_agent(
@@ -70,7 +70,7 @@ fn run_agent(
     profile_path: &Path,
     profile: &Profile,
     limit: Option<Duration>,
-    configurator: Option<PathBuf>,
+    manager: Option<PathBuf>,
     log: Option<&Path>,
     service: Option<(KernelHandle, String)>,
 ) -> Result<(), String> {
@@ -79,7 +79,7 @@ fn run_agent(
     let _resident = ResidentGuard::acquire()?;
     let sdl = Sdl::load(dll)?;
     let identity = agent_identity()?;
-    let mut tray = Tray::new(profile.desktop_on_start, configurator.is_some())?;
+    let mut tray = Tray::new(profile.desktop_on_start, manager.is_some())?;
     let stop = KernelHandle::event(w!(r"Local\DesktopController.ManagedStop"), true)?;
     let vibration = KernelHandle::event(w!(r"Local\DesktopController.VibrationTest"), false)?;
     let capture = KernelHandle::mutex(w!(r"Local\DesktopController.ControlCapture"))?;
@@ -99,7 +99,7 @@ fn run_agent(
     );
 
     let start = Instant::now();
-    println!("Waiting for a compatible SDL controller.");
+    println!("Waiting for a compatible SDL gamepad.");
     let mut previous = start;
     let mut next_discovery = start;
     let mut retry_rejected = start;
@@ -148,7 +148,7 @@ fn run_agent(
             break Ok(());
         }
         if tray.take_open_request() {
-            if let Some(image) = configurator.as_ref() {
+            if let Some(image) = manager.as_ref() {
                 let result = if let Some(owner) = service_owner.as_deref() {
                     let mut session = 0;
                     if unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &mut session) } == 0
@@ -263,7 +263,7 @@ fn run_agent(
             cursor.reset();
             scroll.reset();
             engine.reset(&mut output);
-            println!("Controller disconnected.");
+            println!("Gamepad disconnected.");
         }
         if device.is_none() && now >= next_discovery {
             if now >= retry_rejected {
@@ -288,7 +288,7 @@ fn run_agent(
             if let Some(pad) = device.as_ref() {
                 pad.rumble();
             } else {
-                println!("Rumble | No active controller");
+                println!("Rumble | No active gamepad");
             }
         }
 

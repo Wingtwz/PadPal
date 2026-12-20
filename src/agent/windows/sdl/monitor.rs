@@ -3,7 +3,7 @@ use super::*;
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 
-// Separate SDL references for diagnostics. Never switch the engine's controller.
+// Separate SDL references for diagnostics. Never switch the engine's gamepad.
 #[derive(Default)]
 pub struct Monitor<'a> {
     pads: Vec<Gamepad<'a>>,

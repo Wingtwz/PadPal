@@ -7,7 +7,7 @@ mod windows;
 use profile::Profile;
 use std::{env, path::PathBuf, process::ExitCode, time::Duration};
 
-const USAGE: &str = "desktop-controller-agent [--profile PATH [--validate-only | --sdl PATH [--seconds N] [--configurator PATH]]]\ndesktop-controller-agent --diagnose-foreground\ndesktop-controller-agent --version";
+const USAGE: &str = "desktop-controller-agent [--profile PATH [--validate-only | --sdl PATH [--seconds N] [--manager PATH]]]\ndesktop-controller-agent --diagnose-foreground\ndesktop-controller-agent --version";
 
 fn main() -> ExitCode {
     match run() {
@@ -89,7 +89,7 @@ fn run() -> Result<(), String> {
     }
     let mut profile_path = None;
     let mut dll_path = None;
-    let mut configurator = None;
+    let mut manager = None;
     let mut limit = None;
     let mut validate = false;
     while let Some(argument) = arguments.next() {
@@ -97,7 +97,7 @@ fn run() -> Result<(), String> {
             Some("--diagnose-foreground") => {
                 if profile_path.is_some()
                     || dll_path.is_some()
-                    || configurator.is_some()
+                    || manager.is_some()
                     || limit.is_some()
                     || validate
                     || arguments.next().is_some()
@@ -111,8 +111,8 @@ fn run() -> Result<(), String> {
             }
             Some("--profile") => profile_path = arguments.next().map(PathBuf::from),
             Some("--sdl") => dll_path = arguments.next().map(PathBuf::from),
-            Some("--configurator") => {
-                configurator = Some(PathBuf::from(arguments.next().ok_or(USAGE)?));
+            Some("--manager" | "--configurator") => {
+                manager = Some(PathBuf::from(arguments.next().ok_or(USAGE)?));
             }
             Some("--seconds") => {
                 let seconds = arguments
@@ -143,10 +143,10 @@ fn run() -> Result<(), String> {
     }
     let dll = dll_path.ok_or(USAGE)?;
     #[cfg(windows)]
-    return windows::run(&dll, &path, &profile, limit, configurator, None);
+    return windows::run(&dll, &path, &profile, limit, manager, None);
     #[cfg(not(windows))]
     {
-        let _ = (dll, limit, configurator);
+        let _ = (dll, limit, manager);
         Err("The resident agent requires Windows.".into())
     }
 }

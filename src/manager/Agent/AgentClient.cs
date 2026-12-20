@@ -10,12 +10,12 @@ using System.Text.Json;
 
 namespace DesktopController;
 
-internal sealed record ControllerInfo(uint Id, string Name, bool Active, int Kind, int Buttons, int Axes, int Hats,
+internal sealed record GamepadInfo(uint Id, string Name, bool Active, int Kind, int Buttons, int Axes, int Hats,
     int[] Mapped, int[] MappedAxes, bool Rumble, string[] Missing);
-internal sealed record ControllerSample(uint Id, int[] Pressed, short[] Standard, int[] Raw, short[] Values, int[] Directions);
+internal sealed record GamepadSample(uint Id, int[] Pressed, short[] Standard, int[] Raw, short[] Values, int[] Directions);
 internal sealed record MonitorRequest(uint? Selected = null, bool Pulse = false, bool InventoryOnly = false, bool Capture = false);
 internal sealed record ValidationRequest(string Draft, Action<string?, string[]?> Complete, string? Instance = null, long? Revision = null);
-internal sealed record MonitorFrame(ControllerInfo[] Devices, ControllerSample? Sample, string? Pulse, string? Error = null);
+internal sealed record MonitorFrame(GamepadInfo[] Devices, GamepadSample? Sample, string? Pulse, string? Error = null);
 internal sealed record AgentStatus(bool Manual, bool Effective, bool Shift, bool Suspended, string? Reason, string? Device);
 internal sealed record AgentInfo(string Instance, long Revision, int Pid, string Agent, string Sdl, string Mode,
     AgentStatus Status, AppliedProfile Profile, MonitorFrame? Frame = null, bool Editor = false, bool Apply = false, bool ProtectedDesktops = false);
@@ -177,7 +177,7 @@ internal sealed partial class AgentClient : IDisposable
                 (reply.Result == "OK" && reply.Status == null)) throw new InvalidDataException();
             return reply;
         }
-        ControllerInfo[] devices = [];
+        GamepadInfo[] devices = [];
         long refresh = 0;
         MonitorRequest? sent = null;
         string? error = null;
@@ -227,18 +227,18 @@ internal sealed partial class AgentClient : IDisposable
                     reply = await Read("Devices");
                     error = reply.Result == "ERR_OPERATION" ? T("Actualiza el agente para probar el mando.") :
                         reply.Data.ValueKind != JsonValueKind.Array ? T("Error de detección de SDL") : null;
-                    devices = error == null ? reply.Data.Deserialize<ControllerInfo[]>(Json)! : [];
+                    devices = error == null ? reply.Data.Deserialize<GamepadInfo[]>(Json)! : [];
                     refresh = Environment.TickCount64 + 750;
                     if (reply.Status == null) reply = null;
                 }
                 var pad = devices.FirstOrDefault(d => d.Id == command.Selected)
                     ?? devices.FirstOrDefault(d => d.Active) ?? devices.FirstOrDefault();
-                ControllerSample? sample = null;
+                GamepadSample? sample = null;
                 string? pulse = null;
                 if (!command.InventoryOnly && pad != null)
                 {
                     reply = await Read("Monitor", pad.Id, command.Capture);
-                    sample = reply.Data.Deserialize<ControllerSample>(Json);
+                    sample = reply.Data.Deserialize<GamepadSample>(Json);
                     if (sample == null) { devices = []; refresh = 0; }
                     else if (sample.Id != pad.Id) throw new InvalidDataException();
                     else if (command.Pulse && !ReferenceEquals(sent, command) && pad.Id == command.Selected && ReferenceEquals(monitor?.Invoke(), command))

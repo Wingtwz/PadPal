@@ -180,7 +180,7 @@ pub(super) fn listen_test(
         path,
         None,
         profile,
-        "SDL de prueba",
+        "Test SDL",
         &format!("Test.{nonce}"),
         editor,
     )
@@ -217,7 +217,7 @@ fn start_listener(
     };
     let path = format!(r"\\.\pipe\DesktopController.{namespace}.{session}");
     thread::Builder::new()
-        .name("configurator".into())
+        .name("manager".into())
         .spawn(move || {
             while !server.stop.load(Ordering::Acquire) {
                 match server
@@ -226,7 +226,7 @@ fn start_listener(
                 {
                     Ok(()) => break,
                     Err(e) => {
-                        eprintln!("Configurator unavailable: {e}");
+                        eprintln!("Manager unavailable: {e}");
                         thread::sleep(Duration::from_secs(3));
                     }
                 }

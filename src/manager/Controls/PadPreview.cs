@@ -42,7 +42,7 @@ internal sealed class PadPreview : Canvas
 
     // The drawing defines positions, not capabilities. SDL reports stick clicks
     // independently from the two axes that make up each movement control.
-    internal static PadControl[] ForDevice(ControllerInfo? pad) =>
+    internal static PadControl[] ForDevice(GamepadInfo? pad) =>
         Controls.Where(c => pad == null
             ? c.Id is not ("L4" or "R4" or "L5" or "R5" or "Captura")
             : c.Id switch

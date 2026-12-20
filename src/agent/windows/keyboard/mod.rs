@@ -523,7 +523,7 @@ fn keyboard_window_cycles() {
 unsafe extern "system" fn window_proc(window: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_MOUSEACTIVATE => MA_NOACTIVATEANDEAT as LRESULT,
-        WM_CLOSE => 0,      // Lifetime belongs to the controller loop.
+        WM_CLOSE => 0,      // Lifetime belongs to the agent loop.
         WM_ERASEBKGND => 1, // WM_PAINT draws the entire client area.
         WM_PAINT => {
             let mut paint = PAINTSTRUCT::default();

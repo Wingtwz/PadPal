@@ -87,13 +87,13 @@ pub(crate) use administration::configure;
 fn register(dll: &Path, checked_dll: &[u8]) -> io::Result<()> {
     let agent = std::env::current_exe()?;
     let service_binary = agent.with_file_name(SERVICE_EXE);
-    let configurator = agent.with_file_name("DesktopController.exe");
+    let manager_path = agent.with_file_name("DesktopController.exe");
     let owner = SessionUser::current_sid()?;
     let profile_bytes = include_bytes!("../../../../profiles/Base.json");
     let source = std::str::from_utf8(profile_bytes).map_err(io::Error::other)?;
     crate::profile::Profile::parse(source).map_err(io::Error::other)?;
-    let configurator = std::path::absolute(configurator)?;
-    for path in [&service_binary, &configurator, dll] {
+    let manager_path = std::path::absolute(manager_path)?;
+    for path in [&service_binary, &manager_path, dll] {
         if !path.is_file() {
             return Err(io::Error::new(
                 io::ErrorKind::NotFound,
@@ -105,10 +105,10 @@ fn register(dll: &Path, checked_dll: &[u8]) -> io::Result<()> {
             ));
         }
     }
-    let configurator = configurator.to_str().ok_or_else(|| {
+    let manager_path = manager_path.to_str().ok_or_else(|| {
         io::Error::other(localized(
             "Ruta del configurador no válida.",
-            "Invalid configurator path.",
+            "Invalid manager path.",
         ))
     })?;
     let manager = manager(SC_MANAGER_CREATE_SERVICE | SC_MANAGER_CONNECT)?;
@@ -155,7 +155,7 @@ fn register(dll: &Path, checked_dll: &[u8]) -> io::Result<()> {
         if !prepared {
             fs::write(directory.join("Profile.json"), profile_bytes)?;
         }
-        fs::write(directory.join("ConfiguratorPath.txt"), configurator)?;
+        fs::write(directory.join("ConfiguratorPath.txt"), manager_path)?;
         let binary = root.join(SERVICE_EXE);
         let command = service_command(&binary, &nonce, &owner);
         let service = unsafe {

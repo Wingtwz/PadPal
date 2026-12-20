@@ -10,7 +10,7 @@ public partial class MainWindow
     private Action<MonitorFrame>? displayFrame;
     private static string[] StandardButtons => AppliedProfile.StandardButtons;
 
-    private static HashSet<string> ButtonsDown(ControllerSample sample)
+    private static HashSet<string> ButtonsDown(GamepadSample sample)
     {
         var down = sample.Pressed.Select(i => StandardButtons[i]).ToHashSet();
         if (sample.Standard is [_, _, _, _, var lt, var rt])
@@ -21,7 +21,7 @@ public partial class MainWindow
         return down;
     }
 
-    private void BuildMonitor(StackPanel editor, Viewbox view, Action<ControllerInfo?, ControllerSample?, HashSet<string>> updateExtras, Action<PadControl> select)
+    private void BuildMonitor(StackPanel editor, Viewbox view, Action<GamepadInfo?, GamepadSample?, HashSet<string>> updateExtras, Action<PadControl> select)
     {
         TextBlock Line(string value = "", bool muted = false)
         {
@@ -33,7 +33,7 @@ public partial class MainWindow
         }
         editor.Children.Add(Label(T("Entrada en vivo"), 18.5, true));
         var live = Line(agent == null ? T("Sin enlace al agente") : T("Buscando mandos…"));
-        var selector = new ComboBox { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 14, 0, 0), Style = (Style)FindResource("ControllerSelector") };
+        var selector = new ComboBox { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 14, 0, 0), Style = (Style)FindResource("SelectionComboBox") };
         AutomationProperties.SetName(selector, T("Mando de prueba"));
         editor.Children.Add(selector);
         var details = Line();

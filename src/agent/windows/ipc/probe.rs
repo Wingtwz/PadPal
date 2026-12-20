@@ -27,7 +27,7 @@ pub(crate) fn read_probe(test_name: Option<&str>) -> Result<(), String> {
         Some(name) => super::listen_test(&profile.source, name, None, Default::default()),
         None => {
             integrity::require_elevation()?;
-            super::listen(None, None, &profile.source, "SDL de prueba")
+            super::listen(None, None, &profile.source, "Test SDL")
         }
     }
     .ok_or("IPC unavailable")?;
@@ -41,10 +41,10 @@ pub(crate) fn read_probe(test_name: Option<&str>) -> Result<(), String> {
             effective: false,
             shift: false,
             reason: None,
-            device: Some("Simulación · G7".into()),
+            device: Some("Simulated G7".into()),
         },match q {
             Query::Validate(_)=>json!(["pad:misc1"]),
-            Query::Devices => json!([1,2].map(|id|json!({"id":id,"name":"Simulación · G7","active":id==1,"kind":2,"buttons":12,"axes":6,"hats":1,"mapped":[0,1],"mappedAxes":[0,1,2,3,4,5],"rumble":id==1,"missing":["pad:misc1"]}))),
+            Query::Devices => json!([1,2].map(|id|json!({"id":id,"name":"Simulated G7","active":id==1,"kind":2,"buttons":12,"axes":6,"hats":1,"mapped":[0,1],"mappedAxes":[0,1,2,3,4,5],"rumble":id==1,"missing":["pad:misc1"]}))),
             Query::Monitor(id @ (1|2))=>json!({"id":id,"pressed":[id-1],"standard":[18000,0,0,0,0,0],"raw":[id-1],"values":[18000,0,0,0,-32768,-32768],"directions":[1]}),
             Query::Rumble(1)=>json!("accepted"),
             Query::Rumble(_)=>json!("unsupported"),

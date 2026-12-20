@@ -63,7 +63,7 @@ public partial class MainWindow
         var editor = new StackPanel { Margin = new Thickness(20, 22, 20, 22) };
         var extra = new StackPanel { Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Center };
         var row = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center };
-        ControllerInfo? inventory = null;
+        GamepadInfo? inventory = null;
         var controls = PadPreview.ForDevice(null);
         var tabs = Horizontal();
         var segment = Frame(tabs, "Rule", new Thickness(1), 8);
@@ -100,7 +100,7 @@ public partial class MainWindow
         Border Line() => new() { Height = 1, Width = 75, Background = Paint("Rule"), Margin = new Thickness(15, 0, 15, 0) };
         extra.Children.Add(Horizontal(Line(), Label(T("Controles adicionales")), Line()));
 
-        void UpdateExtras(ControllerInfo? pad, ControllerSample? sample, HashSet<string> down)
+        void UpdateExtras(GamepadInfo? pad, GamepadSample? sample, HashSet<string> down)
         {
             bool changed = !ReferenceEquals(inventory, pad) && (inventory?.Id != pad?.Id || inventory?.Kind != pad?.Kind ||
                 inventory?.Buttons != pad?.Buttons || (inventory != null && pad != null &&
@@ -282,7 +282,7 @@ public partial class MainWindow
         void Choice(string name, string[] items, string selected, Action<string> change)
         {
             Field(name);
-            var input = new ComboBox { Style = (Style)FindResource("ControllerSelector"), IsEnabled = Editable };
+            var input = new ComboBox { Style = (Style)FindResource("SelectionComboBox"), IsEnabled = Editable };
             System.Windows.Automation.AutomationProperties.SetName(input, name);
             foreach (var item in items) input.Items.Add(new ComboBoxItem { Content = T(item) });
             input.SelectedIndex = Array.IndexOf(items, selected);

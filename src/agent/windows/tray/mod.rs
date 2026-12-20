@@ -47,12 +47,12 @@ const TRAY_MESSAGE: u32 = WM_APP + 1;
 const STOP_TRAY: u32 = WM_APP + 2;
 const TOGGLE_DESKTOP: i32 = 1;
 const EXIT: i32 = 2;
-const OPEN_CONFIGURATOR: i32 = 3;
+const OPEN_MANAGER: i32 = 3;
 static DESKTOP_ON: AtomicBool = AtomicBool::new(false);
 static SESSION_UNLOCKED: AtomicBool = AtomicBool::new(false);
 static EXIT_REQUESTED: AtomicBool = AtomicBool::new(false);
 static OPEN_REQUESTED: AtomicBool = AtomicBool::new(false);
-static HAS_CONFIGURATOR: AtomicBool = AtomicBool::new(false);
+static HAS_MANAGER: AtomicBool = AtomicBool::new(false);
 static ICON_REGISTERED: AtomicBool = AtomicBool::new(false);
 static ICON_DIRTY: AtomicBool = AtomicBool::new(false);
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
@@ -72,9 +72,9 @@ struct TrayWindow {
 }
 
 impl Tray {
-    pub fn new(desktop_on: bool, has_configurator: bool) -> Result<Self, String> {
+    pub fn new(desktop_on: bool, has_manager: bool) -> Result<Self, String> {
         DESKTOP_ON.store(desktop_on, Relaxed);
-        HAS_CONFIGURATOR.store(has_configurator, Relaxed);
+        HAS_MANAGER.store(has_manager, Relaxed);
         // TrackPopupMenu runs a modal loop. Keep the window and all shell calls
         // on its own thread so SDL and input processing continue during menus.
         let (ready, started) = std::sync::mpsc::sync_channel(0);
@@ -331,7 +331,7 @@ unsafe extern "system" fn window_proc(
             show_menu(window);
             0
         }
-        TRAY_MESSAGE if lparam as u32 == WM_LBUTTONDBLCLK && HAS_CONFIGURATOR.load(Relaxed) => {
+        TRAY_MESSAGE if lparam as u32 == WM_LBUTTONDBLCLK && HAS_MANAGER.load(Relaxed) => {
             OPEN_REQUESTED.store(true, Relaxed);
             0
         }
@@ -341,9 +341,7 @@ unsafe extern "system" fn window_proc(
                     DESKTOP_ON.fetch_xor(true, Relaxed);
                 }
                 EXIT => EXIT_REQUESTED.store(true, Relaxed),
-                OPEN_CONFIGURATOR if HAS_CONFIGURATOR.load(Relaxed) => {
-                    OPEN_REQUESTED.store(true, Relaxed)
-                }
+                OPEN_MANAGER if HAS_MANAGER.load(Relaxed) => OPEN_REQUESTED.store(true, Relaxed),
                 _ => {}
             }
             0
@@ -382,13 +380,13 @@ fn show_menu(window: HWND) {
         }
     };
     unsafe {
-        if HAS_CONFIGURATOR.load(Relaxed) {
+        if HAS_MANAGER.load(Relaxed) {
             AppendMenuW(
                 menu,
                 MF_STRING,
-                OPEN_CONFIGURATOR as usize,
+                OPEN_MANAGER as usize,
                 if english {
-                    w!("Open configurator")
+                    w!("Open manager")
                 } else {
                     w!("Abrir configurador")
                 },

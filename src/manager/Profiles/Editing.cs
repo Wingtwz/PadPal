@@ -248,7 +248,7 @@ public partial class MainWindow
         return button;
     }
 
-    private IEnumerable<int> RawButtons(ControllerInfo pad) => pad.Kind < 0
+    private IEnumerable<int> RawButtons(GamepadInfo pad) => pad.Kind < 0
         ? Enumerable.Range(0, pad.Buttons) : unmappedButtons.GetValueOrDefault(pad.Id) ?? [];
 
     private string? FreshPress(uint id, HashSet<string> down)

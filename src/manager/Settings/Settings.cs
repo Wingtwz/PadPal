@@ -117,7 +117,7 @@ public partial class MainWindow
             fontHint.Text = FontName();
         };
         appearance.Children.Add(fontRow);
-        var language = new ComboBox { Style = (Style)FindResource("ControllerSelector"), MinWidth = 120,
+        var language = new ComboBox { Style = (Style)FindResource("SelectionComboBox"), MinWidth = 120,
             ItemsSource = new[] { "Español", "English" }, SelectedIndex = preferences.Language == "en" ? 1 : 0 };
         System.Windows.Automation.AutomationProperties.SetName(language, T("Idioma"));
         if (restoreLanguageFocus)

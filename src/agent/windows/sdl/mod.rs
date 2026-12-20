@@ -36,7 +36,7 @@ pub(super) enum InputMode {
     DirectInput,
 }
 
-// Windows exposes Xbox controllers to DirectInput with a shared Z trigger axis.
+// Windows exposes Xbox gamepads to DirectInput with a shared Z trigger axis.
 // The IG_ interface and axis layout distinguish them from other HID devices.
 fn xbox_mapping(path: &[u8], axes: i32, buttons: i32, hats: i32) -> Option<&'static CStr> {
     (axes == 5 && buttons >= 10 && hats == 1
@@ -298,7 +298,7 @@ impl Sdl {
         }
         let current = unsafe { std::slice::from_raw_parts(ids, count.max(0) as usize) };
         if current.is_empty() {
-            report("SDL enumerated no controllers.");
+            report("SDL enumerated no gamepads.");
         }
         rejected.retain(|id| current.contains(id));
         let result = current.iter().find_map(|&id| {
@@ -367,7 +367,7 @@ impl Sdl {
                     return None;
                 }
             };
-            let message = format!("[{id}] Active controller: {name}");
+            let message = format!("[{id}] Active gamepad: {name}");
             println!("{message}");
             report(&message);
             Some(device)
@@ -574,7 +574,7 @@ impl Gamepad<'_> {
         );
     }
 
-    // Keep the pending pulse on this controller so it cannot survive a disconnect.
+    // Keep the pending pulse on this gamepad so it cannot survive a disconnect.
     pub fn poll_rumble(&self) {
         if let Some(due) = self.second_pulse.get() {
             let now = Instant::now();

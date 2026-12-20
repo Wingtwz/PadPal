@@ -67,7 +67,7 @@
    </Trigger>
   </Style.Triggers>
  </Style>
- <Style x:Key="ControllerSelector" TargetType="ComboBox">
+ <Style x:Key="SelectionComboBox" TargetType="ComboBox">
   <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
   <Setter Property="Template">
    <Setter.Value>
