@@ -56,15 +56,15 @@ public partial class UpdatePrompt : Window
         this.release = release;
         InitializeComponent();
         MainWindow.StyleDialog(this, settings);
-        Heading.Text = T("Hay una nueva versión disponible");
-        CurrentLabel.Text = T("Versión actual");
+        Heading.Text = T("An update is available");
+        CurrentLabel.Text = T("Current version");
         Current.Text = MainWindow.CurrentVersion;
-        NewLabel.Text = T("Nueva versión");
-        Latest.Text = release.Version + (release.Preview ? T(" · Preliminar") : "");
-        Notes.Content = T("Ver novedades") + " ↗";
-        Skip.Content = T("Ignorar versión");
-        Later.Content = T("Ahora no");
-        Install.Content = T("Actualizar");
+        NewLabel.Text = T("New version");
+        Latest.Text = release.Version + (release.Preview ? T(" · Prerelease") : "");
+        Notes.Content = T("Release notes") + " ↗";
+        Skip.Content = T("Skip this version");
+        Later.Content = T("Not now");
+        Install.Content = T("Update");
         Loaded += (_, _) => Later.Focus();
         Closing += (_, args) =>
         {
@@ -85,14 +85,14 @@ public partial class UpdatePrompt : Window
         try { Updates.Skip(release.Version); Close(); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            Message(T("No se pudo guardar la preferencia."));
+            Message(T("Could not save your preference."));
         }
     }
 
     private void OpenNotes(object sender, RoutedEventArgs e)
     {
         try { release.OpenNotes(); }
-        catch (Win32Exception) { Message(T("No se pudieron abrir las novedades.")); }
+        catch (Win32Exception) { Message(T("Could not open the release notes.")); }
     }
 
     private async void Update(object sender, RoutedEventArgs e)
@@ -101,10 +101,10 @@ public partial class UpdatePrompt : Window
         using var source = new CancellationTokenSource();
         download = source;
         Install.IsEnabled = Skip.IsEnabled = false;
-        Later.Content = T("Cancelar");
+        Later.Content = T("Cancel");
         Progress.Visibility = Visibility.Visible;
         Progress.Value = 0;
-        Message(T("Descargando…"));
+        Message(T("Downloading…"));
         bool done = false;
         try
         {
@@ -113,24 +113,24 @@ public partial class UpdatePrompt : Window
             {
                 if (download != source) return;
                 Progress.Value = value;
-                Message($"{T("Descargando…")} {value} %");
+                Message($"{T("Downloading…")} {value} %");
             }), CanInstall, source.Token);
             done = true;
         }
-        catch (InvalidOperationException) { Message(T("Guarda o descarta los cambios antes de instalar.")); }
-        catch (Win32Exception error) when (error.NativeErrorCode == 1223) { Message(T("Instalación cancelada.")); }
-        catch (InvalidDataException) { Message(T("No se pudo verificar el instalador.")); }
+        catch (InvalidOperationException) { Message(T("Save or discard your changes before installing.")); }
+        catch (Win32Exception error) when (error.NativeErrorCode == 1223) { Message(T("Installation cancelled.")); }
+        catch (InvalidDataException) { Message(T("Could not verify the installer.")); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or HttpRequestException
             or Win32Exception or OperationCanceledException)
         {
-            Message(T("No se pudo descargar o abrir el instalador."));
+            Message(T("Could not download or open the installer."));
         }
         finally
         {
             download = null;
             Install.IsEnabled = Skip.IsEnabled = true;
             Progress.Visibility = Visibility.Collapsed;
-            Later.Content = T("Ahora no");
+            Later.Content = T("Not now");
             if (done || source.IsCancellationRequested) Close();
         }
     }

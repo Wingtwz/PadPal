@@ -48,15 +48,15 @@ public partial class MainWindow
     {
         if (updatePanel == null) return;
         var busy = checkingUpdates || downloadPercent != null;
-        string action = checkingUpdates ? T("Buscando…") :
-            downloadPercent is int percent ? $"{T("Descargando…")} {percent} %" :
-            availableUpdate == null ? T("Buscar actualizaciones") : T("Descargar e instalar");
+        string action = checkingUpdates ? T("Checking…") :
+            downloadPercent is int percent ? $"{T("Downloading…")} {percent} %" :
+            availableUpdate == null ? T("Check for updates") : T("Download and install");
         var button = CommandButton(action, RunUpdate, !App.IsDev && !busy);
         var hint = Label("", 13, false, true);
         if (!App.IsDev && updateMessage == null && availableUpdate is { } release)
         {
-            var text = $"{T("Disponible")} {release.Version}" + (release.Preview ? T(" · Preliminar") : "");
-            var link = new Hyperlink(new Run(text)) { NavigateUri = release.NotesUrl, ToolTip = T("Ver novedades") };
+            var text = $"{T("Available")} {release.Version}" + (release.Preview ? T(" · Prerelease") : "");
+            var link = new Hyperlink(new Run(text)) { NavigateUri = release.NotesUrl, ToolTip = T("Release notes") };
             link.SetResourceReference(Hyperlink.ForegroundProperty, "Accent");
             link.RequestNavigate += (_, e) =>
             {
@@ -64,7 +64,7 @@ public partial class MainWindow
                 try { release.OpenNotes(); }
                 catch (Win32Exception)
                 {
-                    updateMessage = "No se pudieron abrir las novedades.";
+                    updateMessage = "Could not open the release notes.";
                     RenderUpdates();
                 }
             };
@@ -72,13 +72,13 @@ public partial class MainWindow
         }
         else
         {
-            hint.Text = App.IsDev ? T("Búsqueda desactivada en desarrollo.") :
-                T(updateMessage ?? "Incluye versiones preliminares.");
+            hint.Text = App.IsDev ? T("Update checks are disabled in development builds.") :
+                T(updateMessage ?? "Includes prereleases.");
         }
-        var row = RowWithHint($"{T("Versión actual")} {CurrentVersion}", button, hint);
+        var row = RowWithHint($"{T("Current version")} {CurrentVersion}", button, hint);
         var content = new StackPanel();
         content.Children.Add(row);
-        var automatic = T("Buscar actualizaciones al iniciar");
+        var automatic = T("Check for updates at startup");
         var automaticRow = Row(automatic, Setting(automatic, !App.IsDev && preferences.AutoCheckUpdates,
             App.IsDev ? null : enabled => SavePreferences(preferences with { AutoCheckUpdates = enabled })));
         automaticRow.Margin = new Thickness(0, 14, 0, 0);
@@ -89,7 +89,7 @@ public partial class MainWindow
             bar.SetResourceReference(ProgressBar.ForegroundProperty, "Accent");
             content.Children.Add(bar);
         }
-        var card = Card(T("Actualizaciones"), content);
+        var card = Card(T("Updates"), content);
         if (availableUpdate != null)
         {
             card.SetResourceReference(Border.BorderBrushProperty, "Accent");
@@ -111,13 +111,13 @@ public partial class MainWindow
                 checkingUpdates = true;
                 RenderUpdates();
                 availableUpdate = await InstallerRelease.FindAsync(CurrentVersion, stop);
-                if (availableUpdate == null) updateMessage = "Ya tienes la última versión.";
+                if (availableUpdate == null) updateMessage = "You're up to date.";
                 return;
             }
 
             if (draft?.Dirty == true || saving || managing)
             {
-                updateMessage = "Guarda o descarta los cambios antes de instalar.";
+                updateMessage = "Save or discard your changes before installing.";
                 return;
             }
             downloadPercent = 0;
@@ -130,17 +130,17 @@ public partial class MainWindow
                 RenderUpdates();
             });
             await availableUpdate.InstallAsync(progress, () => draft?.Dirty != true && !saving && !managing, stop);
-            updateMessage = "Instalador iniciado.";
+            updateMessage = "Installer started.";
             availableUpdate = null;
         }
-        catch (Win32Exception e) when (e.NativeErrorCode == 1223) { updateMessage = "Instalación cancelada."; }
-        catch (InvalidDataException) { updateMessage = "No se pudo verificar el instalador."; availableUpdate = null; }
-        catch (InvalidOperationException) { updateMessage = "Guarda o descarta los cambios antes de instalar."; }
+        catch (Win32Exception e) when (e.NativeErrorCode == 1223) { updateMessage = "Installation cancelled."; }
+        catch (InvalidDataException) { updateMessage = "Could not verify the installer."; availableUpdate = null; }
+        catch (InvalidOperationException) { updateMessage = "Save or discard your changes before installing."; }
         catch (Exception e) when (e is HttpRequestException or JsonException or IOException or
             UnauthorizedAccessException or Win32Exception or OperationCanceledException)
         {
-            updateMessage = checkingUpdates ? "No se pudo consultar GitHub. Vuelve a intentarlo." :
-                "No se pudo descargar o abrir el instalador.";
+            updateMessage = checkingUpdates ? "Could not reach GitHub. Try again." :
+                "Could not download or open the installer.";
         }
         finally
         {

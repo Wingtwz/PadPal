@@ -31,7 +31,7 @@ public partial class MainWindow
         heading.Children.Add(Label(Titles[section], 30, true));
         if (section != 3)
         {
-            string key = section == 1 ? "Escritorio al iniciar" : "Shift";
+            string key = section == 1 ? "Desktop at startup" : "Shift";
             var toggle = Toggle(key);
             toggle.Margin = new Thickness(13, 0, 0, 0);
             toggle.ToolTip = key;
@@ -84,7 +84,7 @@ public partial class MainWindow
         {
             var button = new Button
             {
-                Content = back ? T("Trasera") : T("Frontal"),
+                Content = back ? T("Rear") : T("Front"),
                 Tag = back,
                 Width = 105,
                 BorderThickness = new Thickness(),
@@ -98,7 +98,7 @@ public partial class MainWindow
         DockPanel.SetDock(segment, Dock.Top);
         canvas.Children.Add(segment);
         Border Line() => new() { Height = 1, Width = 75, Background = Paint("Rule"), Margin = new Thickness(15, 0, 15, 0) };
-        extra.Children.Add(Horizontal(Line(), Label(T("Controles adicionales")), Line()));
+        extra.Children.Add(Horizontal(Line(), Label(T("Additional controls")), Line()));
 
         void UpdateExtras(GamepadInfo? pad, GamepadSample? sample, HashSet<string> down)
         {
@@ -208,9 +208,9 @@ public partial class MainWindow
             editor.Children.Clear();
             if (selection == null)
             {
-                editor.Children.Add(Label(T("Asignaciones"), 18.5, true));
-                editor.Children.Add(Label(T("\nPulsa un botón del mando o elige un control en el dibujo.\n")));
-                editor.Children.Add(Label(T("El centro de cada stick selecciona su clic. El anillo exterior selecciona el movimiento."), 13, false, true));
+                editor.Children.Add(Label(T("Mappings"), 18.5, true));
+                editor.Children.Add(Label(T("\nPress a gamepad button or select a control in the diagram.\n")));
+                editor.Children.Add(Label(T("Select the center of a stick for its click or the outer ring for movement."), 13, false, true));
             }
             else ShowAssignment(editor, selection, ClearSelection);
         }
@@ -262,8 +262,8 @@ public partial class MainWindow
 
     private void ShowAssignment(StackPanel editor, PadControl control, Action clear)
     {
-        var close = new Button { Content = "✕", BorderThickness = new Thickness(), ToolTip = T("Cerrar selección (Esc)") };
-        System.Windows.Automation.AutomationProperties.SetName(close, T("Cerrar selección"));
+        var close = new Button { Content = "✕", BorderThickness = new Thickness(), ToolTip = T("Close selection (Esc)") };
+        System.Windows.Automation.AutomationProperties.SetName(close, T("Close selection"));
         close.Click += (_, _) => clear();
         var header = new DockPanel();
         DockPanel.SetDock(close, Dock.Right);
@@ -309,7 +309,7 @@ public partial class MainWindow
                 LargeChange = step * 5, IsSnapToTickEnabled = true, IsEnabled = Editable,
                 Margin = new Thickness(0, 6, 0, 0), Foreground = Paint("Accent")
             };
-            // WPF cuenta los pasos desde el mínimo, que para el cursor puede ser 1 o 0,1.
+            // WPF counts ticks from the minimum, which can be 1 or 0.1 for the cursor.
             if (role == "cursor" && key == "speed")
                 slider.Ticks = new System.Windows.Media.DoubleCollection(
                     Enumerable.Range(1, (int)(max / step)).Select(i => i * step));
@@ -333,69 +333,69 @@ public partial class MainWindow
         {
             if (layer == 2)
             {
-                Hint(T("El movimiento de los sticks se configura en Escritorio y se mantiene al pulsar Shift. El clic se asigna por separado."));
+                Hint(T("Stick movement is configured in Desktop and stays the same while holding Shift. Clicks are mapped separately."));
                 return;
             }
-            Choice(T("Acción"), ["Sin asignar", "Cursor", "Desplazar"], action?.Value ?? "Sin asignar",
+            Choice(T("Action"), ["Unassigned", "Cursor", "Scroll"], action?.Value ?? "Unassigned",
                 role => Change(d => d.Stick(control.Id, role)));
             if (action != null)
             {
                 bool cursor = action.Value == "Cursor";
                 var role = cursor ? "cursor" : "scroll";
-                Range(T("Zona muerta (%)"), role, "deadZone", action.DeadZone, 0, 95, 1);
-                Range(T("Velocidad"), role, "speed", action.Speed, cursor && action.Speed >= 1 ? 1 : .1, cursor ? 5000 : 60, cursor ? 50 : .1);
-                Range(T("Aceleración"), role, "acceleration", action.Acceleration, 1, 4, .1);
+                Range(T("Dead zone (%)"), role, "deadZone", action.DeadZone, 0, 95, 1);
+                Range(T("Speed"), role, "speed", action.Speed, cursor && action.Speed >= 1 ? 1 : .1, cursor ? 5000 : 60, cursor ? 50 : .1);
+                Range(T("Acceleration"), role, "acceleration", action.Acceleration, 1, 4, .1);
             }
         }
         else
         {
             if (Preview.IsReserved(control.Id) && action == null)
             {
-                Hint(T("Botón reservado para un atajo. Cambia el atajo para asignarle una acción."));
+                Hint(T("Reserved for a shortcut. Change the shortcut to assign an action."));
                 return;
             }
-            Choice(T("Acción"), ["Sin asignar", "Teclado", "Ratón", "Multimedia", "Teclado en pantalla"], action?.Kind ?? "Sin asignar",
+            Choice(T("Action"), ["Unassigned", "Keyboard", "Mouse", "Media", "On-screen keyboard"], action?.Kind ?? "Unassigned",
                 kind => Bind(kind switch
                 {
-                    "Teclado" => new("Teclado", "Enter"),
-                    "Ratón" => new("Ratón", "Clic izq."),
-                    "Multimedia" => new("Multimedia", AppliedProfile.MediaKeys.Keys.First(), "Pulsación"),
-                    "Teclado en pantalla" => new("Teclado en pantalla", "Teclado"),
+                    "Keyboard" => new("Keyboard", "Enter"),
+                    "Mouse" => new("Mouse", "Left click"),
+                    "Media" => new("Media", AppliedProfile.MediaKeys.Keys.First(), "Tap"),
+                    "On-screen keyboard" => new("On-screen keyboard", "Keyboard"),
                     _ => null
                 }));
-            if (action?.Kind == "Teclado")
+            if (action?.Kind == "Keyboard")
             {
-                Field(T("Tecla"));
+                Field(T("Key"));
                 var key = CommandButton(action.Value, () =>
                 {
                     if (CaptureKeys() is string keys) Bind(action with { Value = keys });
                 }, Editable);
                 key.HorizontalContentAlignment = HorizontalAlignment.Left;
                 editor.Children.Add(key);
-                Choice(T("Modo"), ["Mantener", "Pulsación"], action.Mode, mode => Bind(action with { Mode = mode }));
-                Hint(action.Mode == "Mantener" ? T("La tecla se libera al soltar el botón.") : T("Se envía una sola pulsación por toque."));
+                Choice(T("Mode"), ["Hold", "Tap"], action.Mode, mode => Bind(action with { Mode = mode }));
+                Hint(action.Mode == "Hold" ? T("The key is released when you release the button.") : T("Each tap sends one keystroke."));
             }
-            else if (action?.Kind == "Multimedia")
+            else if (action?.Kind == "Media")
             {
-                Choice(T("Función"), [.. AppliedProfile.MediaKeys.Keys], action.Value, value => Bind(action with { Value = value }));
+                Choice(T("Function"), [.. AppliedProfile.MediaKeys.Keys], action.Value, value => Bind(action with { Value = value }));
                 Hint(AppliedProfile.MediaKeys[action.Value] is "BrowserBack" or "BrowserForward"
-                    ? T("Recorre el historial de la aplicación activa si admite las teclas de navegación.")
-                    : T("Cada toque envía una pulsación multimedia a Windows."));
+                    ? T("Navigate the active app’s history if it supports navigation keys.")
+                    : T("Each tap sends a media key to Windows."));
             }
-            else if (action?.Kind == "Ratón")
-                Choice(T("Botón"), ["Clic izq.", "Clic derecho", "Clic central"], action.Value, button => Bind(action with { Value = button }));
+            else if (action?.Kind == "Mouse")
+                Choice(T("Button"), ["Left click", "Right click", "Middle click"], action.Value, button => Bind(action with { Value = button }));
         }
         if (action != null)
         {
-            var remove = CommandButton(T("Eliminar asignación"), () =>
+            var remove = CommandButton(T("Remove mapping"), () =>
             {
-                if (control.IsMovement) Change(d => d.Stick(control.Id, "Sin asignar"));
+                if (control.IsMovement) Change(d => d.Stick(control.Id, "Unassigned"));
                 else Bind(null);
             }, Editable);
             remove.HorizontalAlignment = HorizontalAlignment.Left;
             remove.Margin = new Thickness(0, 16, 0, 0);
             editor.Children.Add(remove);
         }
-        Hint(Editable ? T("Pulsa un botón físico para seleccionarlo o haz clic en el dibujo.") : T("La edición requiere conexión con el agente."));
+        Hint(Editable ? T("Press a physical button to select it or click the diagram.") : T("Connect to the agent to edit."));
     }
 }

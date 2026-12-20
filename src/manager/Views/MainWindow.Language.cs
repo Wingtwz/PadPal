@@ -9,21 +9,22 @@ public partial class MainWindow
         English = preferences.Language == "en";
         Titles = SectionTitles();
         Language = System.Windows.Markup.XmlLanguage.GetLanguage(English ? "en-US" : "es-ES");
-        UndoButton.Content = T("↶ Deshacer");
-        RedoButton.Content = T("↷ Rehacer");
-        ValidateButton.Content = T("Validar");
-        ValidateButton.ToolTip = T("Comprobar el borrador sin aplicarlo");
-        ApplyButton.Content = T("Guardar y aplicar");
-        ApplyButton.ToolTip = T("Ctrl + S · Guardar y aplicar sin reiniciar");
+        UndoButton.Content = T("↶ Undo");
+        RedoButton.Content = T("↷ Redo");
+        DiscardButton.Content = Conflict ? T("Reload") : T("Discard");
+        ValidateButton.Content = T("Validate");
+        ValidateButton.ToolTip = T("Check draft without applying");
+        ApplyButton.Content = T("Save and apply");
+        ApplyButton.ToolTip = T("Ctrl + S · Save and apply without restarting");
         if (agent != null || lastConnectionError != null)
         {
             RenderAgent(agent, lastConnectionError ?? "", true);
             return;
         }
-        AgentBadge.Text = T("Conectando…");
-        AgentState.Text = T("Buscando agente");
-        DeviceState.Text = T("Sin conexión");
+        AgentBadge.Text = T("Connecting…");
+        AgentState.Text = T("Looking for agent");
+        DeviceState.Text = T("Offline");
         DeviceState.ToolTip = DeviceState.Text;
-        SetConnection("Connecting", T("Conectando con el agente…"));
+        SetConnection("Connecting", T("Connecting to agent…"));
     }
 }

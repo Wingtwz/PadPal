@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace DesktopController;
 
-internal record PadAction(string Kind, string Value, string Mode = "Mantener", double DeadZone = 20, double Speed = 900, double Acceleration = 1);
+internal record PadAction(string Kind, string Value, string Mode = "Hold", double DeadZone = 20, double Speed = 900, double Acceleration = 1);
 
 // Read-only projection. Rust owns validation and the original JSON remains intact.
 internal sealed class AppliedProfile
@@ -18,15 +18,15 @@ internal sealed class AppliedProfile
 
     internal static readonly IReadOnlyDictionary<string, string> MediaKeys = new Dictionary<string, string>
     {
-        ["Reproducir / Pausar"] = "MediaPlayPause",
-        ["Pista anterior"] = "MediaPreviousTrack",
-        ["Pista siguiente"] = "MediaNextTrack",
-        ["Detener"] = "MediaStop",
-        ["Silenciar / Activar sonido"] = "VolumeMute",
-        ["Subir volumen"] = "VolumeUp",
-        ["Bajar volumen"] = "VolumeDown",
-        ["Navegar atrás"] = "BrowserBack",
-        ["Navegar adelante"] = "BrowserForward"
+        ["Play / Pause"] = "MediaPlayPause",
+        ["Previous track"] = "MediaPreviousTrack",
+        ["Next track"] = "MediaNextTrack",
+        ["Stop"] = "MediaStop",
+        ["Mute / Unmute"] = "VolumeMute",
+        ["Volume up"] = "VolumeUp",
+        ["Volume down"] = "VolumeDown",
+        ["Browser back"] = "BrowserBack",
+        ["Browser forward"] = "BrowserForward"
     };
 
     private static PadAction ReadKeyboard(JsonElement action)
@@ -36,9 +36,9 @@ internal sealed class AppliedProfile
         if (tap && keys.GetArrayLength() == 1)
             foreach (var (label, code) in MediaKeys)
                 if (code.Equals(keys[0].GetString()?.Trim(), StringComparison.OrdinalIgnoreCase))
-                    return new("Multimedia", label, "Pulsación");
-        return new("Teclado", string.Join("+", keys.EnumerateArray().Select(key => key.GetString())),
-            tap ? "Pulsación" : "Mantener");
+                    return new("Media", label, "Tap");
+        return new("Keyboard", string.Join("+", keys.EnumerateArray().Select(key => key.GetString())),
+            tap ? "Tap" : "Hold");
     }
 
     internal required string Json { get; init; }
@@ -53,7 +53,7 @@ internal sealed class AppliedProfile
     internal int ToggleHoldMs { get; init; } = DefaultToggleHoldMs;
 
     internal static string ShortcutLabel(IReadOnlyList<string> codes) => codes.Count == 0
-        ? T("Sin asignar") : string.Join(" + ", codes.Select(code => T(Id(code))));
+        ? T("Unassigned") : string.Join(" + ", codes.Select(code => T(Id(code))));
 
     internal bool IsReserved(string id) =>
         Modifier.Any(code => Id(code) == id) || (Shortcut.Length == 1 && Id(Shortcut[0]) == id);
@@ -65,10 +65,10 @@ internal sealed class AppliedProfile
         {
             var id = Id(code);
             if (other.Any(button => Id(button) == id))
-                return "Escritorio y Shift deben usar botones diferentes.";
+                return "Desktop and Shift must use different buttons.";
             if ((shift || codes.Count == 1) && (Actions.ContainsKey((1, id)) || Actions.ContainsKey((2, id))))
-                return shift ? "El modificador de Shift debe quedar libre de otras asignaciones." :
-                    "Este botón ya tiene una acción. Añade otro botón o elige uno libre.";
+                return shift ? "A layer shortcut control is also assigned to an action." :
+                    "This button has an action. Add another button or choose an unassigned one.";
         }
         return null;
     }
@@ -89,8 +89,8 @@ internal sealed class AppliedProfile
         "pad:guide" => "Guide",
         "pad:leftstick" => "L3",
         "pad:rightstick" => "R3",
-        "pad:misc1" => "Captura",
-        "pad:touchpad" => "Panel táctil",
+        "pad:misc1" => "Capture",
+        "pad:touchpad" => "Touchpad",
         "pad:misc2" => "M2",
         "pad:misc3" => "M3",
         "pad:misc4" => "M4",
@@ -104,7 +104,7 @@ internal sealed class AppliedProfile
         "pad:dpdown" => "Down",
         "pad:dpleft" => "Left",
         "pad:dpright" => "Right",
-        _ => id ?? "Sin asignar"
+        _ => id ?? "Unassigned"
     };
 
     private static readonly string[] Controls = [
@@ -146,8 +146,8 @@ internal sealed class AppliedProfile
                 profile.Actions[(layer, Id(binding.Name))] = action.GetProperty("type").GetString() switch
                 {
                     "keyboard" => ReadKeyboard(action),
-                    "onScreenKeyboard" => new("Teclado en pantalla", "Teclado"),
-                    "mouse" => new("Ratón", action.GetProperty("button").GetString() switch { "left" => "Clic izq.", "middle" => "Clic central", _ => "Clic derecho" }),
+                    "onScreenKeyboard" => new("On-screen keyboard", "Keyboard"),
+                    "mouse" => new("Mouse", action.GetProperty("button").GetString() switch { "left" => "Left click", "middle" => "Middle click", _ => "Right click" }),
                     _ => throw new NotSupportedException()
                 };
             }
@@ -155,7 +155,7 @@ internal sealed class AppliedProfile
         {
             if (!desktop.TryGetProperty(property, out var stick) || stick.ValueKind == JsonValueKind.Null) continue;
             var id = stick.GetProperty("stick").GetString() == "right" ? "RightStick" : "LeftStick";
-            profile.Actions[(1, id)] = new("Stick", property == "scroll" ? "Desplazar" : "Cursor",
+            profile.Actions[(1, id)] = new("Stick", property == "scroll" ? "Scroll" : "Cursor",
                 DeadZone: stick.GetProperty("deadZone").GetDouble() * 100, Speed: stick.GetProperty("speed").GetDouble(),
                 Acceleration: stick.GetProperty("acceleration").GetDouble());
         }

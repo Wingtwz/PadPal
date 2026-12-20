@@ -186,7 +186,7 @@ internal sealed partial class AgentClient : IDisposable
             if (validate?.Invoke() is { } check)
             {
                 if (Encoding.UTF8.GetByteCount(check.Draft) > MaxProfileBytes)
-                    check.Complete(T("El perfil supera los 256 KiB."), null);
+                    check.Complete(T("Profile exceeds 256 KiB."), null);
                 else
                 {
                     bool saving = check.Instance != null;
@@ -206,14 +206,14 @@ internal sealed partial class AgentClient : IDisposable
                     check.Complete(result.Result switch
                     {
                         "OK" => null,
-                        "ERR_OPERATION" => T("Actualiza el agente instalado."),
-                        "ERR_CONFLICT" => T("El perfil ha cambiado. Se conserva el borrador."),
-                        "ERR_EDITOR" => T("Abre el configurador desde la bandeja del agente."),
-                        "ERR_DEVICE" => T("El mando activo no admite el atajo o los sticks elegidos."),
-                        "ERR_SESSION" => T("Vuelve al escritorio desbloqueado."),
-                        "ERR_SAVE" => T("No se pudo sustituir el archivo. Se mantiene el perfil anterior."),
-                        "ERR_RELEASE" => T("No se pudieron liberar las entradas. Vuelve a intentarlo."),
-                        _ => result.Error ?? T("Perfil no válido.")
+                        "ERR_OPERATION" => T("Update the installed agent."),
+                        "ERR_CONFLICT" => T("Profile changed. Draft retained."),
+                        "ERR_EDITOR" => T("Open the manager from the agent tray icon."),
+                        "ERR_DEVICE" => T("The active gamepad does not support the selected shortcut or sticks."),
+                        "ERR_SESSION" => T("Return to the unlocked desktop."),
+                        "ERR_SAVE" => T("Could not replace the file. The previous profile is still active."),
+                        "ERR_RELEASE" => T("Could not release inputs. Try again."),
+                        _ => result.Error ?? T("Invalid profile.")
                     }, result.Data.ValueKind == JsonValueKind.Array ? result.Data.Deserialize<string[]>(Json) : null);
                 }
             }
@@ -225,8 +225,8 @@ internal sealed partial class AgentClient : IDisposable
                 if (command.InventoryOnly || Environment.TickCount64 >= refresh)
                 {
                     reply = await Read("Devices");
-                    error = reply.Result == "ERR_OPERATION" ? T("Actualiza el agente para probar el mando.") :
-                        reply.Data.ValueKind != JsonValueKind.Array ? T("Error de detección de SDL") : null;
+                    error = reply.Result == "ERR_OPERATION" ? T("Update the agent to test the gamepad.") :
+                        reply.Data.ValueKind != JsonValueKind.Array ? T("SDL detection error") : null;
                     devices = error == null ? reply.Data.Deserialize<GamepadInfo[]>(Json)! : [];
                     refresh = Environment.TickCount64 + 750;
                     if (reply.Status == null) reply = null;

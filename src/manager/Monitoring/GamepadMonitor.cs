@@ -31,17 +31,17 @@ public partial class MainWindow
             editor.Children.Add(text);
             return text;
         }
-        editor.Children.Add(Label(T("Entrada en vivo"), 18.5, true));
-        var live = Line(agent == null ? T("Sin enlace al agente") : T("Buscando mandos…"));
+        editor.Children.Add(Label(T("Live input"), 18.5, true));
+        var live = Line(agent == null ? T("Disconnected from agent") : T("Looking for gamepads…"));
         var selector = new ComboBox { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 14, 0, 0), Style = (Style)FindResource("SelectionComboBox") };
-        AutomationProperties.SetName(selector, T("Mando de prueba"));
+        AutomationProperties.SetName(selector, T("Test gamepad"));
         editor.Children.Add(selector);
         var details = Line();
         var axes = Line();
         var raw = Line("", true);
         var rumble = new Button
         {
-            Content = T("Probar vibración"), IsEnabled = false, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 16, 0, 0),
+            Content = T("Test vibration"), IsEnabled = false, FontWeight = FontWeights.Bold, Margin = new Thickness(0, 16, 0, 0),
             Background = Paint("Accent"), Foreground = Paint("On"), BorderThickness = new Thickness()
         };
         editor.Children.Add(rumble);
@@ -63,7 +63,7 @@ public partial class MainWindow
             if (current == null || current != monitorRequest?.Selected) return;
             monitorRequest = new(current, true);
             rumble.IsEnabled = false;
-            result.Text = T("Solicitando pulso…");
+            result.Text = T("Requesting pulse…");
         };
         displayFrame = frame =>
         {
@@ -77,12 +77,12 @@ public partial class MainWindow
                 monitorRequest = new(current);
                 result.Text = frame.Pulse switch
                 {
-                    "accepted" => T("SDL aceptó el pulso de 200 ms."),
-                    "unsupported" => T("Vibración no disponible."),
-                    "busy" => T("Espera un segundo para repetir la prueba."),
-                    "absent" => T("Mando desconectado."),
-                    "rejected" => T("SDL rechazó el pulso."),
-                    _ => pad is { Rumble: false } ? T("Vibración no disponible.") : ""
+                    "accepted" => T("SDL accepted the 200 ms pulse."),
+                    "unsupported" => T("Vibration unavailable."),
+                    "busy" => T("Wait a second before testing again."),
+                    "absent" => T("Gamepad disconnected."),
+                    "rejected" => T("SDL rejected the pulse."),
+                    _ => pad is { Rumble: false } ? T("Vibration unavailable.") : ""
                 };
             }
             rumble.IsEnabled = pad?.Rumble == true && monitorRequest?.Pulse != true;
@@ -99,7 +99,7 @@ public partial class MainWindow
             var preview = (PadPreview)view.Child;
             if (sample == null || pad == null)
             {
-                live.Text = frame.Error ?? T("Sin mando detectado");
+                live.Text = frame.Error ?? T("No gamepad detected");
                 details.Text = axes.Text = raw.Text = missing.Text = note.Text = "";
                 preview.ShowPressed([], []);
                 updateExtras(null, null, []);
@@ -116,16 +116,16 @@ public partial class MainWindow
             ((PadPreview)view.Child).ShowPressed(down, sample.Standard);
             string buttons = string.Join(" + ", sample.Raw.Where(i => !down.Contains($"button:{i}")).Select(i => $"B{i}"));
             string hats = string.Join("  ", sample.Directions.Select((v, i) => $"H{i} {v}"));
-            live.Text = down.Count > 0 ? string.Join(" + ", down.Select(id => id.StartsWith("button:") ? "B" + id[7..] : id switch { "Back" => T("Vista"), "Guide" => T("Guía"), _ => T(id) })) : buttons.Length > 0 ? buttons :
+            live.Text = down.Count > 0 ? string.Join(" + ", down.Select(id => id.StartsWith("button:") ? "B" + id[7..] : id switch { "Back" => T("View"), "Guide" => T("Guide"), _ => T(id) })) : buttons.Length > 0 ? buttons :
                 sample.Directions.Any(v => v != 0) ? hats :
-                sample.Standard.Take(4).Any(v => Math.Abs((int)v) > 6500) ? T("Stick en movimiento") : T("En reposo");
-            details.Text = $"{(pad.Kind < 0 ? T("Sin mapa estándar") : T("Estándar"))} · {pad.Buttons} {T("botones")} · {pad.Axes} {T("ejes")} · {pad.Hats} {(pad.Hats == 1 ? "hat" : "hats")}";
+                sample.Standard.Take(4).Any(v => Math.Abs((int)v) > 6500) ? T("Stick moving") : T("Idle");
+            details.Text = $"{(pad.Kind < 0 ? T("No standard mapping") : T("Standard"))} · {pad.Buttons} {T("buttons")} · {pad.Axes} {T("axes")} · {pad.Hats} {(pad.Hats == 1 ? "hat" : "hats")}";
             axes.Text = string.Join("   ", sample.Values.Select((v, i) => $"E{i} {v / (v < 0 ? 32768d : 32767d):0.00}"));
             raw.Text = string.Join("   ", new[] { down.Count > 0 ? buttons : "", hats }.Where(s => s.Length > 0));
-            missing.Text = pad.Missing.Length == 0 ? "" : T("Asignaciones conservadas sin soporte en este modo · ") +
+            missing.Text = pad.Missing.Length == 0 ? "" : T("Saved mappings unsupported in this mode · ") +
                 string.Join(", ", pad.Missing.Select(id => T(AppliedProfile.Id(id)) + (id == "pad:misc1" ? " (misc1)" : "")));
-            note.Text = pad.Active ? T("Las asignaciones siguen funcionando si Escritorio está activo.") :
-                $"{pad.Name} · {T("La selección solo afecta a esta prueba.")}";
+            note.Text = pad.Active ? T("Mappings still work when Desktop is active.") :
+                $"{pad.Name} · {T("Selection only affects this test.")}";
         };
     }
 }

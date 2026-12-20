@@ -20,31 +20,31 @@ internal sealed class PadPreview : Canvas
     // Same viewBox as controller.js. Draw movement rings before the centre buttons.
     internal static readonly PadControl[] Controls =
     [
-        new("LT","Botón LT",245,28,40,16), new("RT","Botón RT",555,28,40,16),
-        new("LB","Botón LB",250,69,46,16), new("RB","Botón RB",550,69,46,16),
-        new("Guide","Guía",400,130,18),
-        new("Back","Vista",358,186,19,14), new("Start","Start",442,186,19,14,"☰"),
-        new("LeftStick","Stick izquierdo · movimiento",242,191,53),
-        new("L3","Stick izquierdo · clic",242,191,19),
-        new("RightStick","Stick derecho · movimiento",475,295,53),
-        new("R3","Stick derecho · clic",475,295,19),
-        new("Y","Botón Y",555,146,25), new("X","Botón X",511,190,25),
-        new("B","Botón B",599,190,25), new("A","Botón A",555,234,25),
-        new("Up","Arriba",330,264,16,0,"↑"), new("Left","Izquierda",299,295,16,0,"←"),
-        new("Right","Derecha",361,295,16,0,"→"), new("Down","Abajo",330,326,16,0,"↓"),
-        new("L5","L5 · Superior izquierdo",332,60,26,14),
-        new("R5","R5 · Superior derecho",468,60,26,14),
-        new("Captura","Captura · misc1",400,217,20,13),
+        new("LT","LT button",245,28,40,16), new("RT","RT button",555,28,40,16),
+        new("LB","LB button",250,69,46,16), new("RB","RB button",550,69,46,16),
+        new("Guide","Guide",400,130,18),
+        new("Back","View",358,186,19,14), new("Start","Start",442,186,19,14,"☰"),
+        new("LeftStick","Left stick · movement",242,191,53),
+        new("L3","Left stick · click",242,191,19),
+        new("RightStick","Right stick · movement",475,295,53),
+        new("R3","Right stick · click",475,295,19),
+        new("Y","Y button",555,146,25), new("X","X button",511,190,25),
+        new("B","B button",599,190,25), new("A","A button",555,234,25),
+        new("Up","Up",330,264,16,0,"↑"), new("Left","Left",299,295,16,0,"←"),
+        new("Right","Right",361,295,16,0,"→"), new("Down","Down",330,326,16,0,"↓"),
+        new("L5","L5 · Upper left",332,60,26,14),
+        new("R5","R5 · Upper right",468,60,26,14),
+        new("Capture","Capture · misc1",400,217,20,13),
         // Viewed from the back, the player's right hand is on the left of the drawing.
-        new("L4","L4 · Trasero izquierdo",532,235,30,53),
-        new("R4","R4 · Trasero derecho",268,235,30,53)
+        new("L4","L4 · Rear left",532,235,30,53),
+        new("R4","R4 · Rear right",268,235,30,53)
     ];
 
     // The drawing defines positions, not capabilities. SDL reports stick clicks
     // independently from the two axes that make up each movement control.
     internal static PadControl[] ForDevice(GamepadInfo? pad) =>
         Controls.Where(c => pad == null
-            ? c.Id is not ("L4" or "R4" or "L5" or "R5" or "Captura")
+            ? c.Id is not ("L4" or "R4" or "L5" or "R5" or "Capture")
             : c.Id switch
             {
                 "LeftStick" => pad.MappedAxes.Contains(0) && pad.MappedAxes.Contains(1),
@@ -86,7 +86,7 @@ internal sealed class PadPreview : Canvas
         Height = 462;
         this.rear = rear;
         this.select = select;
-        AutomationProperties.SetName(this, rear ? T("Mando · Trasera") : T("Mando · Frontal"));
+        AutomationProperties.SetName(this, rear ? T("Gamepad · Rear") : T("Gamepad · Front"));
         KeyboardNavigation.SetDirectionalNavigation(this, KeyboardNavigationMode.Contained);
         var visible = controls.Where(c => c.Rear == rear).ToArray();
         PadAction? ActionFor(PadControl c) => profile.Actions.GetValueOrDefault((section, c.Id));
@@ -141,7 +141,7 @@ internal sealed class PadPreview : Canvas
                 Stroke = new SolidColorBrush(Color.FromArgb(112, 255, 255, 255))
             };
         }
-        else if (c.Id is "Captura" or "Back" or "Guide")
+        else if (c.Id is "Capture" or "Back" or "Guide")
         {
             var icon = new Path
             {
@@ -179,12 +179,12 @@ internal sealed class PadPreview : Canvas
         button.SetResourceReference(StyleProperty, "PadButton");
         AutomationProperties.SetName(button, T(c.Name));
         AutomationProperties.SetAutomationId(button, "Pad." + c.Id);
-        AutomationProperties.SetHelpText(button, T(action?.Value ?? "Sin asignar"));
+        AutomationProperties.SetHelpText(button, T(action?.Value ?? "Unassigned"));
         button.Click += (_, _) => select(c);
         buttons.Add(c.Id, button);
         Place(button, c.X - r, c.Y - h);
 
-        var label = action == null ? null : AddCallout(c, T(action.Value), button, row);
+        var label = action == null ? null : AddCallout(c, action.Kind == "Keyboard" ? action.Value : T(action.Value), button, row);
         void Update()
         {
             bool active = pressed.Contains(c.Id) || c == selected || button.IsMouseOver || label?.IsMouseOver == true;
@@ -221,7 +221,7 @@ internal sealed class PadPreview : Canvas
         "Y" => [new(575, 136), new(596, 126), new(632, 126)],
         "X" => [new(532, 182), new(564, 182), new(591, 155), new(632, 155)],
         "L3" => [new(228, 199), new(184, 225)],
-        "Captura" => [new(383, 217), new(326, 239), new(261, 257), new(184, 257)],
+        "Capture" => [new(383, 217), new(326, 239), new(261, 257), new(184, 257)],
         "Up" => [new(317, 264), new(184, 277)],
         "Left" => [new(286, 295), new(184, 300)],
         "Down" => [new(317, 326), new(184, 333)],

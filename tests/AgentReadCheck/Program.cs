@@ -27,6 +27,34 @@ if (args is ["--verify-installed", var profileFile, var expectedSdl])
     return;
 }
 
+if (args is ["--language"])
+{
+    foreach (bool english in new[] { false, true, false })
+    {
+        Localization.English = english;
+        void Expect(string actual, string en, string es)
+        {
+            if (actual != (english ? en : es))
+                throw new InvalidDataException($"Unexpected translation: {actual}");
+        }
+        Expect(T("Manager"), "Manager", "Configurador");
+        Expect(T("Gamepad"), "Gamepad", "Mando");
+        Expect(T("Start service"), "Start service", "Iniciar");
+        Expect(T("Save and apply"), "Save and apply", "Guardar y aplicar");
+        Expect(ThemeLabel("Lavanda"), "Lavender", "Lavanda");
+        Expect(AppliedProfile.ShortcutLabel(["pad:start", "pad:misc1"]), "Start + Capture", "Start + Captura");
+        Expect(ExplainProfileError("Invalid key: F25."), "Invalid key: F25.", "Tecla no válida: F25.");
+        Expect(ExplainProfileError("The profile exceeds 256 KiB."), "The profile exceeds 256 KiB.", "El perfil supera los 256 KiB.");
+        var draft = new ProfileDraft(AppliedProfile.Base);
+        draft.Bind(1, "Capture", new("Mouse", "Middle click"));
+        if (draft.Current.Actions[(1, "Capture")].Value != "Middle click" ||
+            !draft.Current.Json.Contains("pad:misc1") || !draft.Current.Json.Contains("middle"))
+            throw new InvalidDataException("Mapping depends on the display language.");
+    }
+    Console.WriteLine("PASS");
+    return;
+}
+
 if (args is ["--shortcuts"])
 {
     var draft = new ProfileDraft(AppliedProfile.Base);
@@ -287,14 +315,14 @@ static async Task CheckDraft(AgentClient client)
             first = info;
             if (!info.Editor) throw new InvalidDataException("Agent does not support capture and validation");
             var d = new ProfileDraft(info.Profile);
-            d.Bind(1, "A", new("Teclado", "Ctrl+Shift+Z", "Pulsación"));
-            d.Bind(2, "R4", new("Ratón", "Clic central"));
-            d.Bind(2, "L5", new("Teclado en pantalla", "Teclado"));
+            d.Bind(1, "A", new("Keyboard", "Ctrl+Shift+Z", "Tap"));
+            d.Bind(2, "R4", new("Mouse", "Middle click"));
+            d.Bind(2, "L5", new("On-screen keyboard", "Keyboard"));
             d.Edit(root => { root["shift"]!["modifier"] = "pad:misc1"; root["shift"]!["enabled"] = true; });
-            d.Stick("LeftStick", "Desplazar");
+            d.Stick("LeftStick", "Scroll");
             var candidate = d.Current.Json;
             if (!d.Dirty || d.Current.Actions[(1,"RightStick")].Value != "Cursor" ||
-                d.Current.Actions[(2,"R4")].Value != "Clic central") throw new InvalidDataException("Unexpected draft");
+                d.Current.Actions[(2,"R4")].Value != "Middle click") throw new InvalidDataException("Unexpected draft");
             while (d.CanUndo) d.Step(-1);
             if (d.Dirty) throw new InvalidDataException("Undo failed");
             while (d.CanRedo) d.Step(1);
@@ -305,7 +333,7 @@ static async Task CheckDraft(AgentClient client)
                 Console.WriteLine($"Valid draft. Missing: {string.Join(", ", missing ?? ["no active device"])}");
                 completed++;
             }));
-            d.Bind(1, "Captura", new("Teclado", "Tab"));
+            d.Bind(1, "Capture", new("Keyboard", "Tab"));
             requests.Enqueue(new(d.Current.Json, (error, missing) =>
             {
                 if (error == null || !error.Contains("shortcut")) throw new InvalidDataException("Conflict not rejected");

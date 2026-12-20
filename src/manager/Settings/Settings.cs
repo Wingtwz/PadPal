@@ -82,33 +82,33 @@ public partial class MainWindow
         grid.Children.Add(right);
         var mode = StartupMode;
         left.Children.Add(ServiceCard(mode));
-        var vibration = Setting(T("Vibrar al cambiar de estado"), Preview.VibrateOnToggle,
+        var vibration = Setting(T("Vibrate on toggle"), Preview.VibrateOnToggle,
             Editable ? enabled => Change(d => d.Edit(root => root["desktop"]!["vibrateOnToggle"] = enabled)) : null);
-        var games = Setting(T("Suspender en pantalla completa"), Preview.PauseOnFullscreen,
+        var games = Setting(T("Pause in full screen"), Preview.PauseOnFullscreen,
             Editable ? enabled => Change(d => d.Edit(root => root["pauseOnFullscreen"] = enabled)) : null);
-        var browsers = Setting(T("Exceptuar navegadores"), Preview.ExcludeBrowsers,
+        var browsers = Setting(T("Exclude browsers"), Preview.ExcludeBrowsers,
             Editable && Preview.PauseOnFullscreen
                 ? enabled => Change(d => d.Edit(root => root["excludeBrowsers"] = enabled)) : null);
-        var browserRow = Row(T("Exceptuar navegadores"), browsers);
+        var browserRow = Row(T("Exclude browsers"), browsers);
         browserRow.Margin = new Thickness(18, 0, 0, 0);
         browserRow.Opacity = browsers.IsEnabled ? 1 : .65;
-        left.Children.Add(Card(T("Escritorio"),
-            Row(T("Activar al iniciar el agente"), Toggle("Escritorio al iniciar")),
-            Row(T("Vibrar al cambiar de estado"), vibration),
-            Row(T("Suspender en pantalla completa"), games, T("Shift sigue disponible.")),
+        left.Children.Add(Card(T("Desktop"),
+            Row(T("Enable when agent starts"), Toggle("Desktop at startup")),
+            Row(T("Vibrate on toggle"), vibration),
+            Row(T("Pause in full screen"), games, T("Shift remains available.")),
             browserRow));
         left.Children.Add(UpdateCard());
         if (mode == null) left.Children.Insert(1, LibraryCard(false));
 
         var appearance = new StackPanel();
-        appearance.Children.Add(Label(T("Tema")));
+        appearance.Children.Add(Label(T("Theme")));
         var previews = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1, Margin = new Thickness(-4, 7, -4, 16) };
         foreach (var palette in Themes) previews.Children.Add(ThemeButton(palette));
         appearance.Children.Add(previews);
         ApplyTheme(theme);
-        var font = Setting(T("Fuente personalizada"), preferences.CustomFont, value => SavePreferences(preferences with { CustomFont = value }));
-        string FontName() => font.IsChecked == true ? "Geom" : T("Fuente del sistema");
-        var fontRow = Row(T("Fuente personalizada"), font);
+        var font = Setting(T("Custom font"), preferences.CustomFont, value => SavePreferences(preferences with { CustomFont = value }));
+        string FontName() => font.IsChecked == true ? "Geom" : T("System font");
+        var fontRow = Row(T("Custom font"), font);
         var fontHint = Label(FontName(), 13, false, true);
         ((StackPanel)fontRow.Children[1]).Children.Add(fontHint);
         font.Click += (_, _) =>
@@ -119,7 +119,7 @@ public partial class MainWindow
         appearance.Children.Add(fontRow);
         var language = new ComboBox { Style = (Style)FindResource("SelectionComboBox"), MinWidth = 120,
             ItemsSource = new[] { "Español", "English" }, SelectedIndex = preferences.Language == "en" ? 1 : 0 };
-        System.Windows.Automation.AutomationProperties.SetName(language, T("Idioma"));
+        System.Windows.Automation.AutomationProperties.SetName(language, T("Language"));
         if (restoreLanguageFocus)
         {
             restoreLanguageFocus = false;
@@ -134,12 +134,12 @@ public partial class MainWindow
             SetLanguage();
             Navigate(section);
         };
-        var languageRow = Row(T("Idioma"), language, T("El teclado en pantalla se actualiza al volver a abrirlo."));
+        var languageRow = Row(T("Language"), language, T("The on-screen keyboard updates next time it opens."));
         languageRow.Margin = new Thickness(0, 14, 0, 0);
         appearance.Children.Add(languageRow);
-        right.Children.Add(Card(T("Apariencia"), appearance));
+        right.Children.Add(Card(T("Appearance"), appearance));
         if (mode != null) right.Children.Add(LibraryCard(true));
-        right.Children.Add(Card("", Row(T("Avanzado"), CommandButton(T("Opciones    ›"), Advanced), T("Configuración local y diagnóstico"))));
+        right.Children.Add(Card("", Row(T("Advanced"), CommandButton(T("Options    ›"), Advanced), T("Local settings and diagnostics"))));
         return SettingsPage(grid);
     }
 
@@ -169,9 +169,9 @@ public partial class MainWindow
         {
             Style = (Style)FindResource("ThemeButton"),
             Content = ring,
-            Tag = T(palette.Name)
+            Tag = ThemeLabel(palette.Name)
         };
-        AutomationProperties.SetName(button, T(palette.Name));
+        AutomationProperties.SetName(button, ThemeLabel(palette.Name));
         button.Click += (_, _) =>
         {
             ApplyTheme(palette);
@@ -185,20 +185,20 @@ public partial class MainWindow
     {
         var stack = new StackPanel();
         stack.Children.Add(Card("Desktop Controller",
-            Label($"{T("Configurador")} {CurrentVersion} · Windows x64 · {T("Perfil JSON v1")}"),
-            Label(T("Ctrl + S   Guardar y aplicar     ·     Ctrl + Z   Deshacer     ·     Ctrl + Y   Rehacer"), 14)));
-        stack.Children.Add(Card(T("Estado del agente"), Label(agent == null
-            ? T("Sin conexión. Consulta General para comprobar la biblioteca y el servicio.")
-            : $"{T("Agente")} {agent.Agent} · PID {agent.Pid} · {agent.Sdl} · {T("Revisión")} {agent.Revision}\n" +
-              $"{(agent.Mode == "service" ? T("Servicio de Windows") : T("Inicio manual"))} · {(agent.Apply ? T("Edición directa") : T("Solo consulta"))}\n" +
-              $"{T("Instancia")} {agent.Instance}")));
-        stack.Children.Add(Card(T("Componentes"), Label(T("SDL3 · Biblioteca externa · Licencia zlib")),
+            Label($"{T("Manager")} {CurrentVersion} · Windows x64 · {T("JSON profile v1")}"),
+            Label(T("Ctrl + S   Save and apply     ·     Ctrl + Z   Undo     ·     Ctrl + Y   Redo"), 14)));
+        stack.Children.Add(Card(T("Agent status"), Label(agent == null
+            ? T("Offline. Check the library and service in General.")
+            : $"{T("Agent")} {agent.Agent} · PID {agent.Pid} · {agent.Sdl} · {T("Revision")} {agent.Revision}\n" +
+              $"{(agent.Mode == "service" ? T("Windows service") : T("Manual startup"))} · {(agent.Apply ? T("Direct editing") : T("Read only"))}\n" +
+              $"{T("Instance")} {agent.Instance}")));
+        stack.Children.Add(Card(T("Components"), Label(T("SDL3 · External library · zlib license")),
             Label("Geom · SIL Open Font License 1.1"),
-            CommandButton(T("Licencia de Geom"), () =>
+            CommandButton(T("Geom license"), () =>
             {
                 using var stream = typeof(MainWindow).Assembly.GetManifestResourceStream("DesktopController.OFL.txt")!;
                 using var reader = new System.IO.StreamReader(stream);
-                Prompt("Geom", reader.ReadToEnd(), ["Cerrar"]);
+                Prompt("Geom", reader.ReadToEnd(), ["Close"]);
             })));
         return SettingsPage(stack);
     }

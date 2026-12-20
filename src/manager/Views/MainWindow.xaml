@@ -18,19 +18,19 @@
     </Viewbox>
     <TextBlock Text="Desktop Controller" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
     <DockPanel x:Name="Connection" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="12,0,0,0"
-               Background="Transparent" ToolTip="Conectando con el agente…" AutomationProperties.Name="Conectando con el agente">
+               Background="Transparent">
      <Ellipse x:Name="ConnectionDot" Width="9" Height="9" VerticalAlignment="Center" Margin="0,0,7,0"
               Fill="{DynamicResource Connecting}"/>
-     <TextBlock x:Name="AgentBadge" Text="Conectando…" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+     <TextBlock x:Name="AgentBadge" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                 FontSize="12.5" Foreground="{DynamicResource Muted}"/>
     </DockPanel>
    </DockPanel>
   </Border>
   <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource Rule}" BorderThickness="0,1,0,0" Padding="17,8">
    <DockPanel TextElement.FontSize="14">
-    <TextBlock x:Name="AgentState" Text="Buscando agente" Margin="0,0,12,0" TextWrapping="Wrap" MaxWidth="440"/>
+    <TextBlock x:Name="AgentState" Margin="0,0,12,0" TextWrapping="Wrap" MaxWidth="440"/>
     <Border BorderBrush="{DynamicResource Rule}" BorderThickness="1,0,0,0" Padding="14,0,0,0">
-     <TextBlock x:Name="DeviceState" Text="Sin conexión" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+     <TextBlock x:Name="DeviceState" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
     </Border>
    </DockPanel>
   </Border>
@@ -39,12 +39,12 @@
    <StackPanel>
     <WrapPanel>
      <TextBlock x:Name="ChangeState" VerticalAlignment="Center" Margin="0,0,14,0"/>
-     <Button x:Name="UndoButton" Content="↶ Deshacer" ToolTip="Ctrl + Z" Margin="3,0"/>
-     <Button x:Name="RedoButton" Content="↷ Rehacer" ToolTip="Ctrl + Y" Margin="3,0"/>
-     <Button x:Name="DiscardButton" Content="Descartar" Margin="3,0"/>
-     <Button x:Name="ValidateButton" Content="Validar" Margin="3,0" ToolTip="Comprobar el borrador sin aplicarlo"/>
-     <Button x:Name="ApplyButton" Content="Guardar y aplicar" Background="{DynamicResource Accent}" Foreground="{DynamicResource On}"
-             FontWeight="Bold" Margin="3,0" ToolTip="Ctrl + S · Guardar y aplicar sin reiniciar"/>
+     <Button x:Name="UndoButton" ToolTip="Ctrl + Z" Margin="3,0"/>
+     <Button x:Name="RedoButton" ToolTip="Ctrl + Y" Margin="3,0"/>
+     <Button x:Name="DiscardButton" Margin="3,0"/>
+     <Button x:Name="ValidateButton" Margin="3,0"/>
+     <Button x:Name="ApplyButton" Background="{DynamicResource Accent}" Foreground="{DynamicResource On}"
+             FontWeight="Bold" Margin="3,0"/>
     </WrapPanel>
     <TextBlock x:Name="Feedback" TextWrapping="Wrap" Style="{StaticResource MonitorLine}" Margin="0,6,0,0" AutomationProperties.LiveSetting="Polite"/>
    </StackPanel>

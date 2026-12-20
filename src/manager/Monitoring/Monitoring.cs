@@ -48,13 +48,13 @@ public partial class MainWindow
                         if (stop.IsCancellationRequested) return;
                         message = ex switch
                         {
-                            Win32Exception { NativeErrorCode: 2 } => "Sin agente compatible",
-                            Win32Exception { NativeErrorCode: 231 } => "Agente ocupado",
-                            UnauthorizedAccessException or Win32Exception { NativeErrorCode: 5 } => "Conexión no autorizada",
-                            NotSupportedException => "Protocolo incompatible",
-                            OperationCanceledException => "Agente sin respuesta",
-                            IOException => "Agente desconectado",
-                            _ => "Respuesta del agente no válida"
+                            Win32Exception { NativeErrorCode: 2 } => "No compatible agent",
+                            Win32Exception { NativeErrorCode: 231 } => "Agent busy",
+                            UnauthorizedAccessException or Win32Exception { NativeErrorCode: 5 } => "Connection denied",
+                            NotSupportedException => "Incompatible protocol",
+                            OperationCanceledException => "Agent unresponsive",
+                            IOException => "Agent disconnected",
+                            _ => "Invalid agent response"
                         };
                     }
                     await Dispatcher.InvokeAsync(() => ShowAgent(null, message));
@@ -81,7 +81,7 @@ public partial class MainWindow
                     System.Text.Json.Nodes.JsonNode.Parse(next.Profile.Json),
                     System.Text.Json.Nodes.JsonNode.Parse(draft.Current.Json));
             if (saved) savedUntil = Environment.TickCount64 + 5000;
-            if (saving && next == null) Feedback.Text = T("Sin confirmación. Se comprobará la revisión al reconectar.");
+            if (saving && next == null) Feedback.Text = T("No confirmation. The revision will be checked on reconnection.");
             if (next != null) saving = false;
             if (saved || (draft?.Dirty != true && draft?.CanRedo != true))
                 draft = next == null ? null : new(next);
@@ -106,36 +106,36 @@ public partial class MainWindow
         if (next == null)
         {
             bool retrying = failedAttempts <= 2;
-            string state = retrying ? T("Reconectando…") : T("Sin conexión");
-            AgentBadge.Text = state + " · " + (draft == null ? T("Vista previa") : T("Borrador local"));
-            SetConnection(retrying ? "Connecting" : "Disconnected", $"{state}\n{T(error)}\n{T("Se reintentará automáticamente.")}");
+            string state = retrying ? T("Reconnecting…") : T("Offline");
+            AgentBadge.Text = state + " · " + (draft == null ? T("Preview") : T("Local draft"));
+            SetConnection(retrying ? "Connecting" : "Disconnected", $"{state}\n{T(error)}\n{T("Retrying automatically.")}");
             AgentState.Text = T(error);
-            DeviceState.Text = draft == null ? T("Perfil de ejemplo") : T("Edición pausada");
+            DeviceState.Text = draft == null ? T("Sample profile") : T("Editing paused");
         }
         else
         {
             var status = next.Status;
             string reason = status.Reason switch
             {
-                "foreground" => T("aplicación activa"),
-                "fullscreen" => T("pantalla completa"),
-                "capture" => T("captura"),
-                "desktop" => T("escritorio bloqueado"),
-                _ => T("sin salida")
+                "foreground" => T("foreground app"),
+                "fullscreen" => T("full screen"),
+                "capture" => T("capture"),
+                "desktop" => T("desktop locked"),
+                _ => T("no output")
             };
-            string desktop = status.Suspended ? $"{T("suspendido")} ({reason})" :
-                status.Effective ? T("activo") : status.Manual ? T("activado, en espera") : T("desactivado");
+            string desktop = status.Suspended ? $"{T("paused")} ({reason})" :
+                status.Effective ? T("active") : status.Manual ? T("enabled, waiting") : T("disabled");
             if (rebuild)
             {
                 failedAttempts = 0;
-                string mode = next.Mode == "service" ? T("Servicio conectado") : T("Agente conectado · Inicio manual");
-                string access = next.Apply ? T("Edición directa") : next.Editor ? T("Borrador local") : T("Actualiza el agente para capturar y validar");
-                SetConnection("Connected", $"{mode}\n{T("Agente")} {next.Agent} · {next.Sdl}\nPID {next.Pid} · {T("Revisión")} {next.Revision}\n{access}");
+                string mode = next.Mode == "service" ? T("Service connected") : T("Agent connected · Manual startup");
+                string access = next.Apply ? T("Direct editing") : next.Editor ? T("Local draft") : T("Update the agent to capture and validate");
+                SetConnection("Connected", $"{mode}\n{T("Agent")} {next.Agent} · {next.Sdl}\nPID {next.Pid} · {T("Revision")} {next.Revision}\n{access}");
             }
-            AgentBadge.Text = $"{T("Agente")} {next.Agent} · {next.Sdl}";
-            if (Environment.TickCount64 < savedUntil) AgentBadge.Text = $"{T("Guardado y aplicado")} · {T("Revisión")} {next.Revision}";
-            AgentState.Text = $"{T("Escritorio")} {desktop} · Shift {(status.Shift ? T("activo") : T("inactivo"))}";
-            DeviceState.Text = status.Device ?? T("Sin mando");
+            AgentBadge.Text = $"{T("Agent")} {next.Agent} · {next.Sdl}";
+            if (Environment.TickCount64 < savedUntil) AgentBadge.Text = $"{T("Saved and applied")} · {T("Revision")} {next.Revision}";
+            AgentState.Text = $"{T("Desktop")} {desktop} · Shift {(status.Shift ? T("active") : T("inactive"))}";
+            DeviceState.Text = status.Device ?? T("No gamepad");
         }
         DeviceState.ToolTip = DeviceState.Text;
     }

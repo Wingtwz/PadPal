@@ -42,7 +42,7 @@ public partial class MainWindow
         UpdateInstallGuard();
         Changes.Visibility = draft is { Dirty: true } or { CanRedo: true } or { CanUndo: true }
             ? Visibility.Visible : Visibility.Collapsed;
-        ChangeState.Text = draft?.Dirty == true ? T("Cambios sin guardar") : T("Sin cambios");
+        ChangeState.Text = draft?.Dirty == true ? T("Unsaved changes") : T("No changes");
         UndoButton.IsEnabled = Editable && draft!.CanUndo;
         RedoButton.Visibility = draft?.CanRedo == true ? Visibility.Visible : Visibility.Collapsed;
         RedoButton.IsEnabled = Editable;
@@ -50,11 +50,11 @@ public partial class MainWindow
         DiscardButton.IsEnabled = Editable;
         ApplyButton.IsEnabled = CanApply;
         Body.IsEnabled = !managing && (!saving || agent == null);
-        DiscardButton.Content = Conflict ? T("Recargar") : T("Descartar");
+        DiscardButton.Content = Conflict ? T("Reload") : T("Discard");
         if (agent is { Apply: false } && draft?.Dirty == true)
-            ChangeState.Text = T("Abre el editor instalado desde la bandeja para guardar");
+            ChangeState.Text = T("Open the installed editor from the tray to save");
         if (Conflict)
-            ChangeState.Text = T("El perfil activo ha cambiado · Borrador conservado");
+            ChangeState.Text = T("Active profile changed · Draft retained");
     }
 
     private void Change(Action<ProfileDraft> operation, bool rebuild = true)
@@ -81,13 +81,13 @@ public partial class MainWindow
         saving = true;
         RefreshCapture();
         UpdateChanges();
-        Feedback.Text = T("Guardando y aplicando…");
+        Feedback.Text = T("Saving and applying…");
         Interlocked.Exchange(ref pendingValidation, new ValidationRequest(draft!.Current.Json, (error, _) =>
             Dispatcher.Invoke(() =>
             {
                 if (error == null) return; // Finish after reading the new revision back.
                 saving = false;
-                Feedback.Text = Explain(error);
+                Feedback.Text = ExplainProfileError(error);
                 UpdateChanges();
                 RefreshCapture();
             }), draft.Instance, draft.Revision));
@@ -97,53 +97,16 @@ public partial class MainWindow
     {
         if (!Editable) return;
         var id = ++validationId;
-        Feedback.Text = T("Validando…");
+        Feedback.Text = T("Validating…");
         Interlocked.Exchange(ref pendingValidation, new ValidationRequest(draft!.Current.Json, (error, missing) =>
             Dispatcher.BeginInvoke(() =>
             {
                 if (id != validationId || !Editable) return;
-                Feedback.Text = error != null ? T("Perfil no válido · ") + Explain(error) :
-                    missing == null ? T("Borrador válido · Sin mando activo para comprobar controles") :
-                    missing.Length == 0 ? T("Borrador válido · Sin aplicar") :
-                    T("Borrador válido · Controles ausentes en este mando · ") + string.Join(", ", missing.Select(k => T(AppliedProfile.Id(k))));
+                Feedback.Text = error != null ? T("Invalid profile · ") + ExplainProfileError(error) :
+                    missing == null ? T("Valid draft · No active gamepad to check controls") :
+                    missing.Length == 0 ? T("Valid draft · Not applied") :
+                    T("Valid draft · Missing controls on this gamepad · ") + string.Join(", ", missing.Select(k => T(AppliedProfile.Id(k))));
             })));
-    }
-
-    private static string Explain(string error) => error switch
-    {
-        "A layer shortcut control is also assigned to an action." => T("El modificador de Shift debe quedar libre de otras asignaciones."),
-        "Choose one or two Desktop controls distinct from Shift." => T("Elige uno o dos botones de Escritorio diferentes de los de Shift."),
-        "Choose one or two distinct buttons for Shift." => T("Elige uno o dos botones distintos para Shift."),
-        "A single Desktop shortcut button must be unassigned." => T("Este botón ya tiene una acción. Añade otro botón o elige uno libre."),
-        "Desktop hold time must be between 300 and 2000 ms." => T("El tiempo de pulsación debe estar entre 300 y 2000 ms."),
-        "Use one stick for the cursor and the other for scrolling." => T("Asigna un stick al cursor y el otro al desplazamiento."),
-        _ => ProfileError(error)
-    };
-
-    private static string ProfileError(string error)
-    {
-        if (English) return T(error);
-        return error switch
-        {
-            "The profile exceeds 256 KiB." => "El perfil supera los 256 KiB.",
-            "Expected named JSON profile sections." => "Faltan secciones del perfil JSON.",
-            "Supply a profile name." => "Indica el nombre del perfil.",
-            "Duplicate Desktop shortcut control." => "Hay un control repetido en el atajo de Escritorio.",
-            "Add at least one executable to enable suspension." => "Añade al menos un ejecutable para activar la suspensión.",
-            "A binding needs distinct keys." => "Las teclas de una asignación deben ser distintas.",
-            _ when error.StartsWith("Invalid stick settings") => "Revisa la zona muerta, la velocidad y la aceleración del stick.",
-            _ => error.Split(": ", 2) switch
-            {
-                ["Invalid JSON profile", var detail] => $"Perfil JSON no válido. {detail}",
-                ["Unsupported profile version", var version] => $"Versión de perfil no compatible: {version}",
-                ["Invalid executable name", var name] => $"Nombre de ejecutable no válido: {name}",
-                ["Duplicate binding", var id] => $"Asignación duplicada: {id}",
-                ["Invalid control", var control] => $"Control no válido: {control}",
-                ["Stick axes are reserved", var axis] => $"Los ejes de los sticks están reservados: {axis}",
-                ["Invalid key", var key] => $"Tecla no válida: {key}",
-                _ => error
-            }
-        };
     }
 
     private void EditorKeys(object sender, KeyEventArgs e)
@@ -160,12 +123,12 @@ public partial class MainWindow
     {
         if (managing || (saving && agent != null)) return false;
         if (draft?.Dirty != true) return true;
-        string answer = Prompt(T("Cambios sin guardar"), closing ?
-            T("Al cerrar perderás el borrador. El agente seguirá usando el perfil aplicado.") :
-            T("Puedes conservar el borrador mientras recorres las secciones. El perfil activo seguirá igual."),
-            closing ? ["Cancelar", "Descartar y cerrar"] : ["Cancelar", "Descartar", "Conservar"]);
-        if (answer == "Descartar") { draft = agent == null ? null : new(agent); ResetValidation(); }
-        return answer is "Descartar" or "Conservar" or "Descartar y cerrar";
+        string answer = Prompt(T("Unsaved changes"), closing ?
+            T("Closing will discard your draft. The agent will keep using the applied profile.") :
+            T("You can keep your draft while switching sections. The active profile will stay the same."),
+            closing ? ["Cancel", "Discard and close"] : ["Cancel", "Discard", "Keep"]);
+        if (answer == "Discard") { draft = agent == null ? null : new(agent); ResetValidation(); }
+        return answer is "Discard" or "Keep" or "Discard and close";
     }
 
     private Button CommandButton(string label, Action click, bool enabled = true)
@@ -209,8 +172,8 @@ public partial class MainWindow
                 else b.Margin = new Thickness(0, 0, 8, 0);
             }
             else b.Margin = new Thickness(7, 5, 0, 0);
-            b.IsCancel = choice == "Cancelar" || (separateLastAction && choice == "Cerrar");
-            if (choice == choices.Last() && choice != "Cancelar") { b.Background = Paint("Accent"); b.Foreground = Paint("On"); }
+            b.IsCancel = choice == "Cancel" || (separateLastAction && choice == "Close");
+            if (choice == choices.Last() && choice != "Cancel") { b.Background = Paint("Accent"); b.Foreground = Paint("On"); }
             actions.Children.Add(b);
         }
         box.Children.Add(actions);
@@ -228,8 +191,8 @@ public partial class MainWindow
 
     private Button ShortcutButton(bool shift)
     {
-        string label = shift ? T("Modificador · ") + AppliedProfile.ShortcutLabel(Preview.Modifier)
-            : T("Atajo · ") + AppliedProfile.ShortcutLabel(Preview.Shortcut);
+        string label = shift ? T("Modifier · ") + AppliedProfile.ShortcutLabel(Preview.Modifier)
+            : T("Shortcut · ") + AppliedProfile.ShortcutLabel(Preview.Shortcut);
         var button = CommandButton(label, () => PickShortcut(shift), Editable);
         var content = new DockPanel();
         var pencil = new System.Windows.Shapes.Path
@@ -243,7 +206,7 @@ public partial class MainWindow
         content.Children.Add(pencil);
         content.Children.Add(new TextBlock { Text = label, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
         button.Content = content;
-        button.ToolTip = label + (shift ? T(" · Cambiar modificador") : T(" · Activar o desactivar Escritorio"));
+        button.ToolTip = label + (shift ? T(" · Change modifier") : T(" · Toggle Desktop"));
         AutomationProperties.SetName(button, label);
         return button;
     }
@@ -277,10 +240,10 @@ public partial class MainWindow
         var codes = (shift ? Preview.Modifier : Preview.Shortcut).ToList();
         int holdMs = Preview.ToggleHoldMs;
         var accept = new Button { IsDefault = true };
-        var answer = Prompt(shift ? T("Modificador de Shift") : T("Combinación de Escritorio"),
-            shift ? T("Elige uno o dos botones libres. Shift se activa mientras los mantienes pulsados.") :
-                T("Elige un botón libre o dos botones que también puedas usar por separado."),
-            shift ? ["Cancelar", "Quitar modificador", "Aceptar"] : ["Cancelar", "Aceptar"], (_, box, _) =>
+        var answer = Prompt(shift ? T("Shift modifier") : T("Desktop shortcut"),
+            shift ? T("Choose one or two unassigned buttons. Hold them to activate Shift.") :
+                T("Choose one unassigned button or two buttons you can also use individually."),
+            shift ? ["Cancel", "Remove modifier", "OK"] : ["Cancel", "OK"], (_, box, _) =>
             {
                 var selection = Label("", 16, true);
                 var hint = Label("", 13, false, true);
@@ -293,7 +256,7 @@ public partial class MainWindow
                         button.IsChecked = codes.Any(code => AppliedProfile.Id(code) == id);
                     string? error = Preview.ShortcutError(shift, codes);
                     accept.IsEnabled = codes.Count > 0 && error == null;
-                    hint.Text = T(error ?? "Pulsa los botones del mando o selecciónalos aquí.");
+                    hint.Text = T(error ?? "Press the gamepad buttons or select them here.");
                 }
                 void Select(string id)
                 {
@@ -344,8 +307,8 @@ public partial class MainWindow
                     SmallChange = 50, LargeChange = 100, IsSnapToTickEnabled = true,
                     Margin = new Thickness(0, 8, 0, 16), Foreground = Paint("Accent")
                 };
-                AutomationProperties.SetName(slider, T("Tiempo de pulsación"));
-                var reset = CommandButton(T("Predeterminado"), () => slider.Value = AppliedProfile.DefaultToggleHoldMs);
+                AutomationProperties.SetName(slider, T("Hold time"));
+                var reset = CommandButton(T("Default"), () => slider.Value = AppliedProfile.DefaultToggleHoldMs);
                 reset.ToolTip = $"{AppliedProfile.DefaultToggleHoldMs} ms";
                 var header = new DockPanel { Margin = new Thickness(0, 6, 0, 0) };
                 DockPanel.SetDock(reset, Dock.Right);
@@ -354,7 +317,7 @@ public partial class MainWindow
                 void UpdateDuration()
                 {
                     holdMs = (int)slider.Value;
-                    duration.Text = $"{T("Tiempo de pulsación")} · {holdMs} ms";
+                    duration.Text = $"{T("Hold time")} · {holdMs} ms";
                     reset.IsEnabled = holdMs != AppliedProfile.DefaultToggleHoldMs;
                 }
                 slider.ValueChanged += (_, _) => UpdateDuration();
@@ -363,7 +326,7 @@ public partial class MainWindow
                 box.Children.Add(slider);
             }, primaryButton: accept);
         if (!Editable) return;
-        if (answer == "Quitar modificador")
+        if (answer == "Remove modifier")
         {
             Change(d => d.Edit(root =>
             {
@@ -371,7 +334,7 @@ public partial class MainWindow
                 root["shift"]!["enabled"] = false;
             }));
         }
-        else if (answer == "Aceptar" && codes.Count > 0 && Preview.ShortcutError(shift, codes) == null)
+        else if (answer == "OK" && codes.Count > 0 && Preview.ShortcutError(shift, codes) == null)
             Change(d => d.SetShortcut(shift, codes, holdMs));
     }
 
@@ -396,11 +359,11 @@ public partial class MainWindow
     private string? CaptureKeys()
     {
         string? value = null;
-        string hint = T("Selecciona los modificadores que quieras y pulsa una tecla. También puedes pulsar la combinación en el teclado.");
-        Prompt(T("Capturar combinación"), hint, ["Cancelar"], (popup, box, body) =>
+        string hint = T("Select modifiers and press a key. You can also press the combination on your keyboard.");
+        Prompt(T("Capture shortcut"), hint, ["Cancel"], (popup, box, body) =>
         {
             var row = new UniformGrid { Rows = 1, Margin = new Thickness(-4, 0, -4, 0) };
-            var preview = Label(T("Esperando tecla…"), 15, true);
+            var preview = Label(T("Waiting for key…"), 15, true);
             preview.Margin = new Thickness(0, 14, 0, 8);
             AutomationProperties.SetLiveSetting(preview, AutomationLiveSetting.Polite);
             box.Children.Add(row);
@@ -409,7 +372,7 @@ public partial class MainWindow
             void UpdatePreview()
             {
                 var prefix = ModifierPrefix(selected | PhysicalModifiers());
-                preview.Text = prefix.Length == 0 ? T("Esperando tecla…") : prefix.Replace("+", " + ") + "…";
+                preview.Text = prefix.Length == 0 ? T("Waiting for key…") : prefix.Replace("+", " + ") + "…";
             }
             foreach (var (flag, text) in new[] { (ModifierKeys.Control, "Ctrl"), (ModifierKeys.Alt, "Alt"),
                 (ModifierKeys.Shift, "Shift"), (ModifierKeys.Windows, "Win") })
@@ -439,7 +402,7 @@ public partial class MainWindow
                     >= Key.D0 and <= Key.D9 => key.ToString()[1..],
                     Key.Return => "Enter", Key.Escape => "Esc", Key.Back => "Backspace", _ => null
                 };
-                if (name == null) { body.Text = T("Tecla no admitida. Prueba otra combinación."); return; }
+                if (name == null) { body.Text = T("Unsupported key. Try another combination."); return; }
                 value = ModifierPrefix(selected | PhysicalModifiers()) + name;
                 popup.Close();
             };

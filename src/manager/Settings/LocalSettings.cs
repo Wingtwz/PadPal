@@ -39,14 +39,14 @@ internal sealed record LocalSettings(string Theme = "Salvia", bool CustomFont = 
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
         {
-            warning = T("No se pudieron leer las preferencias. Se utilizan los valores predeterminados.");
+            warning = T("Could not read preferences. Using defaults.");
             return new();
         }
     }
 
     internal void Save(string path)
     {
-        if (!Path.IsPathFullyQualified(path)) throw new IOException(T("No se encontró la carpeta de usuario."));
+        if (!Path.IsPathFullyQualified(path)) throw new IOException(T("User folder not found."));
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
@@ -71,20 +71,20 @@ internal sealed record SdlCheck(string FileName, string Version, string Hash)
     {
         if (!Path.IsPathFullyQualified(path) || path.StartsWith(@"\\") ||
             !string.Equals(Path.GetFileName(path), "SDL3.dll", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException(T("Selecciona SDL3.dll en una unidad local."));
-        if (!File.Exists(path)) throw new FileNotFoundException(T("No se encuentra SDL3.dll en la ruta elegida."));
-        if (!File.Exists(Helper)) throw new FileNotFoundException(T("Falta el ejecutable del agente junto al configurador."));
+            throw new InvalidDataException(T("Select SDL3.dll on a local drive."));
+        if (!File.Exists(path)) throw new FileNotFoundException(T("SDL3.dll not found at the selected path."));
+        if (!File.Exists(Helper)) throw new FileNotFoundException(T("Agent executable missing next to the manager."));
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, true);
-        if (file.Length > 128 * 1024 * 1024) throw new InvalidDataException(T("La DLL supera los 128 MiB."));
+        if (file.Length > 128 * 1024 * 1024) throw new InvalidDataException(T("DLL exceeds 128 MiB."));
         using (var reader = new BinaryReader(file, System.Text.Encoding.UTF8, true))
         {
-            if (file.Length < 64 || reader.ReadUInt16() != 0x5a4d) throw new InvalidDataException(T("El archivo no es una DLL de Windows."));
+            if (file.Length < 64 || reader.ReadUInt16() != 0x5a4d) throw new InvalidDataException(T("File is not a Windows DLL."));
             file.Position = 60;
             file.Position = reader.ReadUInt32();
             if (file.Position > file.Length - 24 || reader.ReadUInt32() != 0x4550 || reader.ReadUInt16() != 0x8664)
-                throw new InvalidDataException(T("Se necesita una biblioteca de Windows x64."));
+                throw new InvalidDataException(T("A Windows x64 library is required."));
             file.Position += 16;
-            if ((reader.ReadUInt16() & 0x2000) == 0) throw new InvalidDataException(T("El archivo no es una DLL."));
+            if ((reader.ReadUInt16() & 0x2000) == 0) throw new InvalidDataException(T("File is not a DLL."));
         }
         file.Position = 0;
         var hash = Convert.ToHexString(await SHA256.HashDataAsync(file, stop));
@@ -93,7 +93,7 @@ internal sealed record SdlCheck(string FileName, string Version, string Hash)
             using var manifest = typeof(SdlCheck).Assembly.GetManifestResourceStream("DesktopController.SDL3.json")!;
             using var json = JsonDocument.Parse(manifest);
             if (hash != json.RootElement.GetProperty("dllSha256").GetString())
-                throw new InvalidDataException(T("La SDL incluida ha cambiado. Reinstala la aplicación o selecciona otra DLL."));
+                throw new InvalidDataException(T("The bundled SDL has changed. Reinstall the app or select another DLL."));
         }
         var info = new ProcessStartInfo(Helper)
         {
@@ -103,7 +103,7 @@ internal sealed record SdlCheck(string FileName, string Version, string Hash)
         };
         info.ArgumentList.Add("--check-sdl");
         info.ArgumentList.Add(path);
-        using var probe = Process.Start(info) ?? throw new IOException(T("No se pudo iniciar el diagnóstico."));
+        using var probe = Process.Start(info) ?? throw new IOException(T("Could not start diagnostics."));
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop);
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
         var output = probe.StandardOutput.ReadToEndAsync(timeout.Token);
@@ -112,12 +112,12 @@ internal sealed record SdlCheck(string FileName, string Version, string Hash)
         catch (OperationCanceledException)
         {
             if (!probe.HasExited) probe.Kill();
-            throw new IOException(T("SDL no respondió a tiempo."));
+            throw new IOException(T("SDL timed out."));
         }
         string version = (await output).Split(" | ")[0].Trim();
         string error = (await errors).Trim();
         if (probe.ExitCode != 0 || !version.StartsWith("SDL 3.", StringComparison.Ordinal))
-            throw new InvalidDataException(T("SDL incompatible o con dependencias ausentes. ") + error[..Math.Min(error.Length, 280)]);
+            throw new InvalidDataException(T("Incompatible SDL or missing dependencies. ") + error[..Math.Min(error.Length, 280)]);
         return new(path, version, hash);
     }
 }

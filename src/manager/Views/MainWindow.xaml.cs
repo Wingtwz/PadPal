@@ -19,7 +19,7 @@ public partial class MainWindow : Window
         new("Grafito","18191b","101113","292b2e","f5f6f7","96dafa","3c3e40","202123")
     ];
     private string[] Titles = [];
-    private static string[] SectionTitles() => ["General", T("Escritorio"), "Shift", T("Mando"), T("Acerca de")];
+    private static string[] SectionTitles() => ["General", T("Desktop"), "Shift", T("Gamepad"), T("About")];
     private readonly Dictionary<string, (Button Button, Border Ring)> samples = new();
     private Palette theme = Themes[0];
     private int section;
@@ -56,7 +56,7 @@ public partial class MainWindow : Window
         RedoButton.Click += (_, _) => Change(d => d.Step(1));
         DiscardButton.Click += (_, _) =>
         {
-            if (draft?.Dirty != true || Prompt(T("Descartar cambios"), T("Se recuperará el perfil activo y se borrará el historial del borrador."), ["Cancelar", "Descartar"]) == "Descartar") Discard();
+            if (draft?.Dirty != true || Prompt(T("Discard changes"), T("The active profile will be restored and draft history cleared."), ["Cancel", "Discard"]) == "Discard") Discard();
         };
         ApplyButton.Click += (_, _) => SaveDraft();
         ValidateButton.Click += (_, _) => ValidateDraft();
@@ -268,7 +268,7 @@ public partial class MainWindow : Window
 
     private CheckBox Toggle(string key)
     {
-        if (key is "Escritorio al iniciar" or "Shift")
+        if (key is "Desktop at startup" or "Shift")
         {
             bool shift = key == "Shift";
             var toggle = new CheckBox { IsChecked = shift ? Preview.ShiftEnabled : Preview.DesktopOnStart, IsEnabled = Editable };

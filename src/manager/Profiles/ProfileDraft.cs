@@ -77,23 +77,23 @@ internal sealed class ProfileDraft
         if (action == null) { map.Remove(key); return; }
         map[key] = action.Kind switch
         {
-            "Multimedia" => new JsonObject
+            "Media" => new JsonObject
             {
                 ["type"] = "keyboard", ["keys"] = new JsonArray(AppliedProfile.MediaKeys[action.Value]),
                 ["mode"] = "tap"
             },
-            "Teclado" => new JsonObject
+            "Keyboard" => new JsonObject
             {
                 ["type"] = "keyboard", ["keys"] = JsonSerializer.SerializeToNode(action.Value.Split('+', StringSplitOptions.TrimEntries)),
-                ["mode"] = action.Mode == "Mantener" ? "hold" : "tap"
+                ["mode"] = action.Mode == "Hold" ? "hold" : "tap"
             },
-            "Ratón" => new JsonObject
+            "Mouse" => new JsonObject
             {
                 ["type"] = "mouse",
-                ["button"] = action.Value switch { "Clic derecho" => "right", "Clic central" => "middle", _ => "left" }
+                ["button"] = action.Value switch { "Right click" => "right", "Middle click" => "middle", _ => "left" }
             },
-            "Teclado en pantalla" => new JsonObject { ["type"] = "onScreenKeyboard" },
-            _ => throw new ArgumentException("Acción desconocida")
+            "On-screen keyboard" => new JsonObject { ["type"] = "onScreenKeyboard" },
+            _ => throw new ArgumentException(T("Unknown action"))
         };
     });
 
@@ -102,7 +102,7 @@ internal sealed class ProfileDraft
         var desktop = root["desktop"]!.AsObject();
         string side = id == "LeftStick" ? "left" : "right";
         string? previous = new[] { "cursor", "scroll" }.FirstOrDefault(k => (string?)desktop[k]?["stick"] == side);
-        if (role == "Sin asignar")
+        if (role == "Unassigned")
         {
             if (previous != null) desktop.Remove(previous);
             root["dedicatedSticks"] = false;
