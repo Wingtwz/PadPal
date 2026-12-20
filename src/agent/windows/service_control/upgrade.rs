@@ -1,8 +1,9 @@
 //! Setup runs the embedded agent from its temporary directory so the installed
 //! agent, service and editor can all be replaced while the service is stopped.
 use super::*;
+use storage::{exists, regular, CUSTOM, PROFILE};
 
-const SNAPSHOT: &str = "Data/UpgradeBackup";
+const SNAPSHOT: &str = "UpgradeBackup";
 const PAYLOAD: &[&str] = &[
     AGENT_EXE,
     SERVICE_EXE,
@@ -14,13 +15,8 @@ const PAYLOAD: &[&str] = &[
     "SDL/SDL3.dll",
     "SDL/LICENSE.txt",
 ];
-const DATA: &[&str] = &["Data/Profile.json"];
-const OPTIONAL: &[&str] = &[
-    "Data/SDL3.dll",
-    "unins000.exe",
-    "unins000.dat",
-    "unins000.msg",
-];
+const DATA: &[&str] = &[PROFILE, CUSTOM];
+const OPTIONAL: &[&str] = &["unins000.exe", "unins000.dat", "unins000.msg"];
 
 fn invalid() -> io::Error {
     io::Error::other(localized(
@@ -29,40 +25,57 @@ fn invalid() -> io::Error {
     ))
 }
 
-fn regular(path: &Path, directory: bool) -> io::Result<()> {
-    let meta = fs::symlink_metadata(path)?;
-    if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
-        || if directory {
-            !meta.is_dir()
-        } else {
-            !meta.is_file()
-        }
-    {
-        return Err(invalid());
-    }
-    Ok(())
-}
-
 fn check_dirs(root: &Path) -> io::Result<()> {
     regular(root, true)?;
-    for dir in ["Data", "SDL", "Fonts"] {
+    for dir in ["SDL", "Fonts"] {
         regular(&root.join(dir), true)?;
     }
     Ok(())
 }
 
-fn validate_profile(root: &Path) -> io::Result<()> {
-    crate::profile::Profile::load(&root.join("Data/Profile.json")).map_err(io::Error::other)?;
+fn target(root: &Path, name: &str) -> io::Result<PathBuf> {
+    match name {
+        PROFILE => storage::profile(root, false),
+        CUSTOM => Ok(storage::custom_dir(root, false)?.join("SDL3.dll")),
+        _ => Ok(root.join(name)),
+    }
+}
+
+// Older PadPal builds kept both files under Data. Keep those originals until
+// activation succeeds so rollback can always restart the previous agent.
+fn migrate(root: &Path, committed: bool) -> io::Result<()> {
+    let old = root.join("Data");
+    if !exists(&old)? {
+        return Ok(());
+    }
+    regular(&old, true)?;
+    for (name, destination) in [("Profile.json", PROFILE), ("SDL3.dll", CUSTOM)] {
+        let source = old.join(name);
+        if !exists(&source)? {
+            continue;
+        }
+        regular(&source, false)?;
+        let file = target(root, destination)?;
+        if committed {
+            if exists(&file)? && fs::read(&source)? == fs::read(&file)? {
+                fs::remove_file(source)?;
+            }
+        } else if !exists(&file)? {
+            if destination == CUSTOM {
+                storage::custom_dir(root, true)?;
+            }
+            copy_checked(&source, &file)?;
+        }
+    }
+    if committed {
+        storage::remove_empty(&old)?;
+    }
     Ok(())
 }
 
-fn exists(path: &Path) -> io::Result<bool> {
-    match fs::symlink_metadata(path) {
-        Ok(meta) if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 => Err(invalid()),
-        Ok(_) => Ok(true),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
-        Err(e) => Err(e),
-    }
+fn validate_profile(root: &Path) -> io::Result<()> {
+    crate::profile::Profile::load(&storage::profile(root, false)?).map_err(io::Error::other)?;
+    Ok(())
 }
 
 pub(super) fn validate_prepared(root: &Path) -> io::Result<()> {
@@ -74,7 +87,10 @@ pub(super) fn validate_prepared(root: &Path) -> io::Result<()> {
         return Err(invalid());
     }
     for file in DATA {
-        regular(&root.join(file), false)?;
+        let path = target(root, file)?;
+        if *file != CUSTOM || exists(&path)? {
+            regular(&path, false)?;
+        }
     }
     validate_profile(root)
 }
@@ -84,19 +100,16 @@ fn prepare_dirs(root: &Path) -> io::Result<()> {
         fs::create_dir(root)?;
     }
     regular(root, true)?;
-    for dir in ["Data", "SDL", "Fonts"] {
+    for dir in ["SDL", "Fonts"] {
         let path = root.join(dir);
         if !exists(&path)? {
-            if dir == "Data" {
-                create_protected_directory(&path, None)?;
-            } else {
-                fs::create_dir(&path)?;
-            }
+            fs::create_dir(&path)?;
         }
         regular(&path, true)?;
     }
+    storage::profile(root, true)?;
     for (_, name) in files() {
-        let path = root.join(name);
+        let path = target(root, name)?;
         if exists(&path)? {
             regular(&path, false)?;
         }
@@ -105,7 +118,7 @@ fn prepare_dirs(root: &Path) -> io::Result<()> {
 }
 
 fn repair_data(root: &Path) -> io::Result<()> {
-    let profile = root.join("Data/Profile.json");
+    let profile = storage::profile(root, false)?;
     if exists(&profile)? {
         regular(&profile, false)?;
         // Never discard an unreadable or incompatible user profile.
@@ -117,7 +130,7 @@ fn repair_data(root: &Path) -> io::Result<()> {
         {
             fs::rename(
                 &profile,
-                root.join(format!("Data/Profile-{}.json", nonce()?)),
+                profile.with_file_name(format!("Default-{}.json", nonce()?)),
             )?;
         }
     }
@@ -138,10 +151,10 @@ fn files() -> impl Iterator<Item = (usize, &'static str)> {
 
 fn verify_user_data(root: &Path) -> io::Result<()> {
     for (i, name) in files() {
-        if !matches!(name, "Data/Profile.json" | "Data/SDL3.dll") {
+        if !DATA.contains(&name) {
             continue;
         }
-        let current = root.join(name);
+        let current = target(root, name)?;
         let saved = root.join(SNAPSHOT).join(i.to_string());
         if !exists(&saved)? && !exists(&current)? {
             continue;
@@ -189,12 +202,11 @@ fn discard(root: &Path) -> io::Result<()> {
 
 fn snapshot(root: &Path, state: &str) -> io::Result<()> {
     let backup = root.join(SNAPSHOT);
-    // Data already has an inheritable administrators/SYSTEM-only ACL.
-    fs::create_dir(&backup)?;
+    storage::protected(&backup)?;
     let result = (|| {
         let mut missing = Vec::new();
         for (i, name) in files() {
-            let from = root.join(name);
+            let from = target(root, name)?;
             if exists(&from)? {
                 copy_checked(&from, &backup.join(i.to_string()))?;
             } else {
@@ -217,7 +229,7 @@ fn restore(root: &Path) -> io::Result<()> {
     let missing = fs::read(backup.join("missing"))?;
     for (i, name) in files() {
         let from = backup.join(i.to_string());
-        let target = root.join(name);
+        let target = target(root, name)?;
         if !missing.contains(&(i as u8)) {
             regular(&from, false)?;
             if !exists(&target)? || fs::read(&target)? != fs::read(&from)? {
@@ -272,7 +284,7 @@ impl Resident for ScHandle {
         if fs::read(root.join(AGENT_EXE))? != fs::read(std::env::current_exe()?)? {
             return Err(invalid());
         }
-        administration::check_copy(root, &sdl_path(root))
+        administration::check_copy(root, &sdl_path(root)?)
     }
 }
 
@@ -281,6 +293,7 @@ pub(super) fn run(op: &str) -> io::Result<()> {
     let root = parent.join(APP_DIR);
     if op == "upgrade-finish" {
         check_dirs(&root)?;
+        migrate(&root, true)?;
         return discard(&root);
     }
     let manager = manager(SC_MANAGER_CONNECT)?;
@@ -329,10 +342,7 @@ fn update(op: &str, parent: &Path, service: Option<&dyn Resident>) -> io::Result
         prepare_dirs(&root)?;
         if exists(&backup)? {
             regular(&backup, true)?;
-            fs::rename(
-                &backup,
-                root.join(format!("Data/UpgradeBackup-{}", nonce()?)),
-            )?;
+            fs::rename(&backup, root.join(format!("UpgradeBackup-{}", nonce()?)))?;
         }
         let running = service.map_or(Ok(false), |s| s.running())?;
         if let Some(s) = service.filter(|_| running) {
@@ -367,6 +377,7 @@ fn update(op: &str, parent: &Path, service: Option<&dyn Resident>) -> io::Result
                 regular(&root.join(file), false)?;
             }
             verify_user_data(&root)?;
+            migrate(&root, false)?;
             repair_data(&root)?;
             if let Some(s) = service {
                 s.verify(&root)?;
@@ -381,6 +392,7 @@ fn update(op: &str, parent: &Path, service: Option<&dyn Resident>) -> io::Result
                 s.stop()?;
             }
             restore(&root)?;
+            storage::remove_empty(&root.join("SDL/Custom"))?;
             if let Some(s) = service.filter(|_| running) {
                 s.start()?;
             }
@@ -431,18 +443,20 @@ mod tests {
     fn fixture(active: bool) -> (PathBuf, FakeService) {
         let parent = std::env::temp_dir().join(nonce().unwrap());
         let root = parent.join(APP_DIR);
-        for dir in ["Data", "SDL", "Fonts"] {
+        for dir in ["SDL", "Fonts"] {
             fs::create_dir_all(root.join(dir)).unwrap();
         }
+        storage::profile(&root, true).unwrap();
+        storage::custom_dir(&root, true).unwrap();
         for file in PAYLOAD {
             fs::write(root.join(file), b"old").unwrap();
         }
         fs::write(
-            root.join("Data/Profile.json"),
+            storage::profile(&root, false).unwrap(),
             include_bytes!("../../../../profiles/Base.json"),
         )
         .unwrap();
-        fs::write(root.join("Data/SDL3.dll"), b"custom").unwrap();
+        fs::write(root.join(CUSTOM), b"custom").unwrap();
         fs::write(root.join("user.txt"), b"keep").unwrap();
         (
             parent,
@@ -460,6 +474,61 @@ mod tests {
     }
 
     #[test]
+    fn previous_layout_is_preserved_until_commit_and_restored_on_rollback() {
+        for rollback in [false, true] {
+            let (parent, service) = fixture(true);
+            let root = parent.join(APP_DIR);
+            let old = root.join("Data");
+            fs::create_dir(&old).unwrap();
+            let profile = storage::profile(&root, false).unwrap();
+            let mut original = fs::read(&profile).unwrap();
+            original.push(b' ');
+            fs::write(old.join("Profile.json"), &original).unwrap();
+            fs::remove_file(&profile).unwrap();
+            fs::rename(root.join(CUSTOM), old.join("SDL3.dll")).unwrap();
+            fs::remove_dir(root.join("SDL/Custom")).unwrap();
+            let run = |op| update(op, &parent, Some(&service)).unwrap();
+            run("upgrade-prepare");
+            fs::write(root.join(AGENT_EXE), b"new").unwrap();
+            run("upgrade-activate");
+            assert_eq!(fs::read(&profile).unwrap(), original);
+            assert_eq!(fs::read(root.join(CUSTOM)).unwrap(), b"custom");
+            assert!(old.join("Profile.json").is_file());
+            if rollback {
+                run("upgrade-rollback");
+                assert_eq!(fs::read(old.join("Profile.json")).unwrap(), original);
+                assert_eq!(fs::read(old.join("SDL3.dll")).unwrap(), b"custom");
+                assert!(!profile.exists());
+                assert!(!root.join("SDL/Custom").exists());
+            } else {
+                migrate(&root, true).unwrap();
+                discard(&root).unwrap();
+                assert!(!old.exists());
+                assert_eq!(fs::read(&profile).unwrap(), original);
+            }
+            fs::remove_dir_all(parent).unwrap();
+        }
+    }
+
+    #[test]
+    fn new_install_does_not_create_a_custom_library_directory() {
+        let parent = std::env::temp_dir().join(nonce().unwrap());
+        fs::create_dir(&parent).unwrap();
+        let root = parent.join(APP_DIR);
+        update("upgrade-prepare-new", &parent, None).unwrap();
+        for file in PAYLOAD {
+            fs::write(root.join(file), b"new").unwrap();
+        }
+        update("upgrade-activate-new", &parent, None).unwrap();
+        validate_prepared(&root).unwrap();
+        discard(&root).unwrap();
+        assert!(!root.join("Data").exists());
+        assert!(!root.join("SDL/Custom").exists());
+        assert!(storage::profile(&root, false).unwrap().is_file());
+        fs::remove_dir_all(parent).unwrap();
+    }
+
+    #[test]
     fn updates_preserve_service_and_data() {
         for active in [true, false] {
             let (parent, service) = fixture(active);
@@ -472,9 +541,9 @@ mod tests {
             discard(&root).unwrap();
             assert_eq!(service.active.get(), active);
             assert_eq!(*service.command.borrow(), command_for(&root, ARGS));
-            assert_eq!(fs::read(sdl_path(&root)).unwrap(), b"custom");
+            assert_eq!(fs::read(sdl_path(&root).unwrap()).unwrap(), b"custom");
             assert_eq!(
-                fs::read(root.join("Data/Profile.json")).unwrap(),
+                fs::read(storage::profile(&root, false).unwrap()).unwrap(),
                 include_bytes!("../../../../profiles/Base.json")
             );
             assert_eq!(fs::read(root.join("user.txt")).unwrap(), b"keep");
@@ -517,11 +586,11 @@ mod tests {
         let run = |op| update(op, &parent, Some(&service));
         run("upgrade-prepare").unwrap();
         fs::write(root.join(AGENT_EXE), b"new").unwrap();
-        fs::write(root.join("Data/SDL3.dll"), b"modified").unwrap();
+        fs::write(root.join(CUSTOM), b"modified").unwrap();
         assert!(run("upgrade-activate").is_err());
         assert!(!service.active.get());
         run("upgrade-rollback").unwrap();
-        assert_eq!(fs::read(sdl_path(&root)).unwrap(), b"custom");
+        assert_eq!(fs::read(sdl_path(&root).unwrap()).unwrap(), b"custom");
         fs::remove_dir_all(parent).unwrap();
     }
 
@@ -539,7 +608,7 @@ mod tests {
         validate_profile(&root).unwrap();
         assert!(!service.active.get());
         assert_eq!(service.mode, SERVICE_DISABLED);
-        assert!(fs::read_dir(root.join("Data")).unwrap().flatten().any(|e| e
+        assert!(fs::read_dir(&root).unwrap().flatten().any(|e| e
             .file_name()
             .to_string_lossy()
             .starts_with("UpgradeBackup-")));
@@ -550,7 +619,7 @@ mod tests {
     fn retained_profile_survives_reinstall_without_service() {
         let (parent, _) = fixture(false);
         let root = parent.join(APP_DIR);
-        let profile = root.join("Data/Profile.json");
+        let profile = storage::profile(&root, false).unwrap();
         let mut bytes = fs::read(&profile).unwrap();
         bytes.push(b' ');
         fs::write(&profile, &bytes).unwrap();
@@ -565,10 +634,10 @@ mod tests {
     fn invalid_profile_is_saved_and_missing_profile_is_recreated() {
         let (parent, _) = fixture(false);
         let root = parent.join(APP_DIR);
-        let file = root.join("Data/Profile.json");
+        let file = storage::profile(&root, false).unwrap();
         fs::write(&file, b"broken").unwrap();
         repair_data(&root).unwrap();
-        assert!(fs::read_dir(root.join("Data"))
+        assert!(fs::read_dir(file.parent().unwrap())
             .unwrap()
             .flatten()
             .any(|e| fs::read(e.path()).is_ok_and(|v| v == b"broken")));

@@ -78,6 +78,7 @@ pub(super) fn unregister_command() -> Result<(), String> {
 
 use super::{english, localized};
 mod administration;
+mod storage;
 mod upgrade;
 pub(crate) use administration::configure;
 
@@ -124,26 +125,31 @@ fn register(dll: &Path, checked_dll: &[u8]) -> io::Result<()> {
     {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
-    let directory = data_dir(&root);
     // Setup has already validated and backed up any retained data.
-    let prepared = shared && directory.join("UpgradeBackup/state").is_file();
+    let prepared = shared && root.join("UpgradeBackup/state").is_file();
     if prepared {
         upgrade::validate_prepared(&root)?;
-    } else {
-        create_protected_directory(&directory, None)?;
+    } else if !shared {
+        create_protected_directory(&root, None)?;
     }
     let result = (|| {
         if !shared {
             fs::copy(&agent, root.join(AGENT_EXE))?;
             fs::copy(service_binary, root.join(SERVICE_EXE))?;
-            install_editor(&directory, agent.parent().unwrap(), &owner)?;
+            install_editor(&root, agent.parent().unwrap(), &owner)?;
         }
         if !shared || dll != bundled(&root) {
-            fs::write(directory.join("SDL3.dll"), checked_dll)?;
+            fs::write(
+                storage::custom_dir(&root, true)?.join("SDL3.dll"),
+                checked_dll,
+            )?;
         }
-        administration::check_copy(&root, &sdl_path(&root))?;
+        administration::check_copy(&root, &sdl_path(&root)?)?;
         if !prepared {
-            fs::write(directory.join("Profile.json"), profile_bytes)?;
+            let path = storage::profile(&root, true)?;
+            if !path.try_exists()? {
+                fs::write(path, profile_bytes)?;
+            }
         }
         let binary = root.join(SERVICE_EXE);
         let command = service_command(&binary, &nonce, &owner);
@@ -176,8 +182,8 @@ fn register(dll: &Path, checked_dll: &[u8]) -> io::Result<()> {
         }
         Ok(())
     })();
-    if result.is_err() && !prepared {
-        let _ = clean_installation(&directory, false);
+    if result.is_err() && !shared {
+        let _ = clean_installation(&root, false);
     }
     result
 }
@@ -274,7 +280,7 @@ fn unregister(keep_profile: bool) -> io::Result<()> {
     }
     check(unsafe { DeleteService(service.as_raw()) })?;
     drop(service);
-    clean_installation(&data_dir(&directory), keep_profile)
+    storage::uninstall(&directory, keep_profile)
 }
 
 fn owned_installation(command: &str, program_files: &Path) -> Option<PathBuf> {
@@ -429,25 +435,21 @@ fn manager_for_agent(agent: &Path, parent: &Path, nonce: &str) -> Option<PathBuf
     (meta.is_file() && meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0).then_some(image)
 }
 
-pub(super) fn data_dir(root: &Path) -> PathBuf {
-    if root.file_name() == Some(OsStr::new(APP_DIR)) {
-        root.join("Data")
-    } else {
-        root.to_owned()
-    }
+pub(super) fn profile_path(root: &Path) -> io::Result<PathBuf> {
+    storage::profile(root, false)
 }
 
 fn bundled(root: &Path) -> PathBuf {
     root.join("SDL").join("SDL3.dll")
 }
 
-pub(super) fn sdl_path(root: &Path) -> PathBuf {
-    let custom = data_dir(root).join("SDL3.dll");
-    if custom.is_file() {
+pub(super) fn sdl_path(root: &Path) -> io::Result<PathBuf> {
+    let custom = storage::custom_dir(root, false)?.join("SDL3.dll");
+    Ok(if custom.is_file() {
         custom
     } else {
         bundled(root)
-    }
+    })
 }
 
 const EDITOR_FILES: &[&str] = &[
@@ -475,7 +477,11 @@ fn directory_acl(editor_user: Option<&str>) -> String {
 }
 
 fn create_protected_directory(path: &Path, editor_user: Option<&str>) -> io::Result<()> {
-    let acl = wide(directory_acl(editor_user));
+    create_with_acl(path, &directory_acl(editor_user))
+}
+
+fn create_with_acl(path: &Path, acl: &str) -> io::Result<()> {
+    let acl = wide(acl);
     let path = wide(path);
     let mut descriptor = null_mut();
     // Both strings are NUL-terminated. The descriptor must outlive CreateDirectoryW
@@ -581,25 +587,30 @@ mod tests {
             root.join(SERVICE_EXE).display()
         );
         assert_eq!(owned_installation(&command, parent), Some(root.clone()));
-        assert_eq!(data_dir(&root), root.join("Data"));
         assert!(owned_installation(&command.replace(APP_DIR, "Other"), parent).is_none());
         let temp = std::env::temp_dir().join(super::nonce().unwrap());
         let app = temp.join(APP_DIR);
-        let data = data_dir(&app);
-        fs::create_dir_all(&data).unwrap();
+        fs::create_dir_all(app.join("SDL")).unwrap();
         let agent = app.join(AGENT_EXE);
         fs::write(&agent, []).unwrap();
-        assert_eq!(sdl_path(&app), app.join("SDL").join("SDL3.dll"));
-        fs::write(data.join("SDL3.dll"), []).unwrap();
-        assert_eq!(sdl_path(&app), data.join("SDL3.dll"));
-        fs::write(data.join("Profile.json"), b"keep").unwrap();
-        clean_installation(&data, true).unwrap();
-        assert_eq!(fs::read(data.join("Profile.json")).unwrap(), b"keep");
-        assert!(!data.join("SDL3.dll").exists());
-        clean_installation(&data, false).unwrap();
-        assert!(!data.exists());
+        assert_eq!(sdl_path(&app).unwrap(), bundled(&app));
+        assert!(!app.join("SDL/Custom").exists());
+        let custom = storage::custom_dir(&app, true).unwrap().join("SDL3.dll");
+        fs::write(&custom, []).unwrap();
+        assert_eq!(sdl_path(&app).unwrap(), custom);
+        let profile = storage::profile(&app, true).unwrap();
+        assert_eq!(
+            profile,
+            temp.join("ProgramData/PadPal/Profiles/Default.json")
+        );
+        fs::write(&profile, b"keep").unwrap();
+        storage::uninstall(&app, true).unwrap();
+        assert_eq!(fs::read(&profile).unwrap(), b"keep");
+        assert!(!app.join("SDL/Custom").exists());
+        storage::uninstall(&app, false).unwrap();
+        assert!(!profile.exists());
         assert!(agent.is_file());
-        assert_eq!(sdl_path(&app), bundled(&app));
+        assert_eq!(sdl_path(&app).unwrap(), bundled(&app));
         fs::remove_dir_all(temp).unwrap();
     }
 

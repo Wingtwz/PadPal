@@ -242,18 +242,16 @@ fn apply(args: &[OsString]) -> io::Result<()> {
     if matches!(op, "start" | "install") {
         return start(&service);
     }
-    let data = data_dir(&root);
-    if fs::symlink_metadata(&data)?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-        return Err(io::ErrorKind::PermissionDenied.into());
-    }
+    let restore_default = selection
+        .as_ref()
+        .is_some_and(|(path, _)| root == package && *path == default_dll);
+    let data = storage::custom_dir(&root, selection.is_some() && !restore_default)?;
     let running = status(&service)?.dwCurrentState == SERVICE_RUNNING;
     let dll = data.join("SDL3.dll");
     let pending = data.join("SDL3.pending");
     let backup = data.join("SDL3.previous");
     let had_custom = dll.is_file();
-    let mut restore_default = false;
-    if let Some((path, bytes)) = selection {
-        restore_default = root == package && path == default_dll;
+    if let Some((_, bytes)) = selection {
         if restore_default {
             check_copy(&root, &default_dll)?;
         } else {
@@ -298,6 +296,9 @@ fn apply(args: &[OsString]) -> io::Result<()> {
     }
     if op == "sdl" && had_custom {
         fs::remove_file(backup)?;
+    }
+    if restore_default {
+        storage::remove_empty(&data)?;
     }
     Ok(())
 }
