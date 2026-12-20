@@ -111,7 +111,7 @@ fn run() -> Result<(), String> {
             }
             Some("--profile") => profile_path = arguments.next().map(PathBuf::from),
             Some("--sdl") => dll_path = arguments.next().map(PathBuf::from),
-            Some("--manager" | "--configurator") => {
+            Some("--manager") => {
                 manager = Some(PathBuf::from(arguments.next().ok_or(USAGE)?));
             }
             Some("--seconds") => {
