@@ -7,7 +7,7 @@ mod engine;
 #[allow(dead_code)]
 mod profile;
 #[cfg(windows)]
-mod service_probe;
+mod runtime;
 #[cfg(windows)]
 #[path = "../agent/windows/mod.rs"]
 #[allow(dead_code, unused_imports)]
@@ -15,7 +15,7 @@ mod windows;
 
 fn main() -> std::process::ExitCode {
     #[cfg(windows)]
-    let result = service_probe::run();
+    let result = runtime::run();
     #[cfg(not(windows))]
     let result: Result<(), String> = Err("This service requires Windows.".into());
     match result {
