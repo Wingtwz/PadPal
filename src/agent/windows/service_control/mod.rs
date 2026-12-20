@@ -48,8 +48,6 @@ const INSTALLED_FILES: &[&str] = &[
     AGENT_EXE,
     "Profile.json",
     "SDL3.dll",
-    "ProtectedDesktops",
-    "Instalar-Servicio.ps1",
     "SDL3.previous",
     "SDL3.pending",
 ];
