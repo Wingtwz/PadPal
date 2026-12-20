@@ -1,4 +1,5 @@
 mod engine;
+mod motion;
 mod profile;
 #[cfg(windows)]
 mod windows;

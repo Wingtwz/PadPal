@@ -552,6 +552,10 @@ impl Gamepad<'_> {
         unsafe { (self.sdl.connected)(self.joystick.as_ptr()) }
     }
 
+    pub fn stick_axes(&self, horizontal: i32) -> [i16; 2] {
+        [self.axis(horizontal), self.axis(horizontal + 1)]
+    }
+
     pub fn axis(&self, axis: i32) -> i16 {
         debug_assert!(!self.pad.is_null());
         unsafe { (self.sdl.get_axis)(self.pad, axis) }
