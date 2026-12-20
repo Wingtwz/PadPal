@@ -187,7 +187,7 @@ fn apply(args: &[OsString]) -> io::Result<()> {
     let package = installed.parent().unwrap();
     let default_dll = bundled(package);
     let manifest: serde_json::Value =
-        serde_json::from_str(include_str!("../../../../configurador/SDL3.json"))?;
+        serde_json::from_str(include_str!("../../../manager/SDL3.json"))?;
     let hash = manifest["dllSha256"]
         .as_str()
         .ok_or(io::ErrorKind::InvalidData)?;

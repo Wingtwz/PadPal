@@ -1,7 +1,7 @@
 use super::*;
 use windows_sys::Win32::Foundation::HANDLE;
 
-const GEOM: &[u8] = include_bytes!("../../../../configurador/Fonts/Geom.ttf");
+const GEOM: &[u8] = include_bytes!("../../../manager/Fonts/Geom.ttf");
 
 // LocalSettings.KeyboardFlags: low two bits select palette, then system font and English.
 // The stick comes from the active profile and is only part of the window state.

@@ -1,6 +1,6 @@
 #requires -Version 5.1
 param(
-    [string] $Cache = (Join-Path $PSScriptRoot '..\.tools'),
+    [string] $Cache = (Join-Path $PSScriptRoot '..\..\.tools'),
     [string] $Iscc,
     [switch] $SinRed
 )

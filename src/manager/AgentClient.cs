@@ -100,7 +100,7 @@ internal sealed partial class AgentClient : IDisposable
         // A manual launch must be elevated and come from the application or a local build.
         bool trusted = string.Equals(image, Path.Combine(AppContext.BaseDirectory, AgentFile), StringComparison.OrdinalIgnoreCase);
 #if DEBUG
-        var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../target/"));
+        var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../target/"));
         trusted |= image.StartsWith(root, StringComparison.OrdinalIgnoreCase);
 #endif
         if (!trusted || !OpenProcessToken(process, 8, out var token)) throw new UnauthorizedAccessException();

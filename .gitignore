@@ -1,6 +1,6 @@
 /.tools/
 /target/
-/configurador/**/bin/
-/configurador/**/obj/
+/src/manager/**/bin/
+/src/manager/**/obj/
 /tests/AgentReadCheck/bin/
 /tests/AgentReadCheck/obj/

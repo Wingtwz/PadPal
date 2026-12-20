@@ -1,7 +1,7 @@
 # Reúne WPF y los dos binarios Rust. Empaquetar.ps1 incorpora SDL al instalador.
 param([string]$Destino = (Join-Path $PSScriptRoot 'bin\Release\WPF'))
 $ErrorActionPreference = 'Stop'
-$root = Split-Path $PSScriptRoot
+$root = Split-Path (Split-Path $PSScriptRoot)
 $target = Join-Path $root 'target\apply'
 cargo build --locked --release --bins --manifest-path (Join-Path $root 'Cargo.toml') --target-dir $target
 if ($LASTEXITCODE) { throw 'No se pudieron compilar el agente y el servicio.' }
