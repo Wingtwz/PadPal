@@ -1,5 +1,6 @@
 //! Bind writes to a live process, never to an executable name supplied by IPC.
-use super::session_user::SessionUser;
+use super::session_user::start_editor;
+use desktop_controller_shared::windows::session::SessionUser;
 use std::{
     fs::File,
     io,
@@ -52,7 +53,7 @@ impl Editor {
         let image = Self::installed(profile)
             .image
             .ok_or(io::ErrorKind::NotFound)?;
-        user.start_editor(&image, true)?;
+        start_editor(&user, &image, true)?;
         Ok(())
     }
 
@@ -79,7 +80,7 @@ impl Editor {
             show_existing(pid);
             return Ok(pid);
         }
-        self.child = Some(user.start_editor(image, false)?);
+        self.child = Some(start_editor(&user, image, false)?);
         self.live_pid().ok_or(io::ErrorKind::BrokenPipe.into())
     }
 

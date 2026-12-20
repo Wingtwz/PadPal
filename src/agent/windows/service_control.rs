@@ -1,5 +1,6 @@
-use super::{integrity, session_user::SessionUser};
+use super::integrity;
 use desktop_controller_shared::protocol::{valid_nonce, AGENT_EXE, LAUNCH_AGENT};
+use desktop_controller_shared::windows::session::SessionUser;
 use desktop_controller_shared::windows::SERVICE_NAME as NAME;
 use std::{
     ffi::{OsStr, OsString},

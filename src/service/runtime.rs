@@ -417,7 +417,7 @@ fn launch_agent(
 }
 
 fn console_logon(session: u32, owner: &str) -> io::Result<Option<(i32, u32)>> {
-    let user = match crate::windows::session_user::SessionUser::query(session) {
+    let user = match desktop_controller_shared::windows::session::SessionUser::query(session) {
         Ok(user) => user,
         Err(error) if error.raw_os_error() == Some(ERROR_NO_TOKEN as i32) => return Ok(None),
         Err(error) => return Err(error),

@@ -1,5 +1,6 @@
 //! Resident protocol. No pipe I/O or serialization on the SDL thread.
-use super::{editor::Editor, service_control, session_user::SessionUser, tray};
+use super::{editor::Editor, service_control, tray};
+use desktop_controller_shared::windows::session::SessionUser;
 use serde_json::{json, Value};
 use std::{
     fs::File,
@@ -364,7 +365,7 @@ impl Server {
             || unsafe { WTSGetActiveConsoleSessionId() } != session
             || !tray::session_is_unlocked()
             || !tray::input_desktop_is_default()
-            || SessionUser::pipe_client(raw, session)?.sid()? != owner
+            || super::session_user::pipe_client_sid(raw, session)? != owner
             || (self.service_owner.is_some() && self.owner()? != owner)
         {
             return Err(io::ErrorKind::PermissionDenied.into());
