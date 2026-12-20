@@ -116,7 +116,7 @@ impl TrayWindow {
         let class = WNDCLASSW {
             hInstance: instance,
             lpfnWndProc: Some(window_proc),
-            lpszClassName: w!("DesktopControllerRustPrototype"),
+            lpszClassName: w!("DesktopControllerAgentTray"),
             ..Default::default()
         };
         if unsafe { RegisterClassW(&class) } == 0 {
@@ -126,7 +126,7 @@ impl TrayWindow {
             CreateWindowExW(
                 0,
                 class.lpszClassName,
-                w!("Desktop Controller Rust prototype"),
+                w!("Desktop Controller"),
                 0,
                 0,
                 0,
@@ -202,7 +202,7 @@ impl TrayWindow {
             println!("Notification area icon registered.");
         } else if !self.warned {
             self.warned = true;
-            eprintln!("The notification area is unavailable. The prototype will retry.");
+            eprintln!("The notification area is unavailable. The agent will retry.");
         }
     }
 }
