@@ -126,7 +126,7 @@ impl TrayWindow {
             CreateWindowExW(
                 0,
                 class.lpszClassName,
-                w!("Desktop Controller"),
+                super::product_title().as_ptr(),
                 0,
                 0,
                 0,
@@ -152,7 +152,7 @@ impl TrayWindow {
             hIcon: artwork.handle,
             ..Default::default()
         };
-        let title: Vec<_> = "Desktop Controller".encode_utf16().collect();
+        let title: Vec<_> = super::PRODUCT_NAME.encode_utf16().collect();
         icon.szTip[..title.len()].copy_from_slice(&title);
         let session_notifications =
             unsafe { WTSRegisterSessionNotification(window, NOTIFY_FOR_THIS_SESSION) != 0 };

@@ -10,7 +10,16 @@ internal static class ReleaseChecks
             if (!ok) throw new Exception("Release check failed");
         }
         static ProjectRelease Item(string version, bool preview = false) => new("v" + version, false, preview,
-            [new ReleaseAsset($"DesktopController-{version}-x64.exe", 4, "sha256:" + new string('0', 64))]);
+            [new ReleaseAsset($"PadPal-{version}-x64.exe", 4, "sha256:" + new string('0', 64))]);
+
+        var current = Item("1.0.0");
+        var legacy = current.Assets[0] with { Name = "DesktopController-1.0.0-x64.exe" };
+        Check(ProductInfo.Name == "PadPal");
+        Check(InstallerRelease.Select([current with { Assets = [legacy] }], "0.9.0")?.Asset == legacy);
+        var both = InstallerRelease.Select([current with { Assets = [legacy, .. current.Assets] }], "0.9.0");
+        Check(both?.Asset == current.Assets[0]);
+        Check(both?.NotesUrl.AbsoluteUri == "https://github.com/Wingtwz/PadPal/releases/tag/v1.0.0");
+        Check(InstallerRelease.Select([current with { Tag = "v1.0.1" }], "0.9.0") == null);
 
         ProjectRelease[] releases = [Item("0.1.4", true), Item("0.1.2"), Item("0.1.7") with { Draft = true },
             Item("0.1.9-dev"), Item("0.1.9-dev-winlogon"), Item("0.1.9-test.DeV.2"),

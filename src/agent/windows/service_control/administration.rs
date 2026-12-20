@@ -12,8 +12,8 @@ pub(crate) fn configure(args: Vec<OsString>) -> Result<(), String> {
         let message = format!(
             "{}\n{e}",
             localized(
-                "No se pudo actualizar Desktop Controller.",
-                "Could not update Desktop Controller."
+                concat!("No se pudo actualizar ", env!("CARGO_PKG_NAME"), "."),
+                concat!("Could not update ", env!("CARGO_PKG_NAME"), ".")
             )
         );
         if e.kind() != io::ErrorKind::Interrupted {
@@ -90,7 +90,7 @@ fn approve(path: &Path, sha: &OsStr, operation: &str) -> io::Result<()> {
         MessageBoxW(
             null_mut(),
             message.as_ptr(),
-            w!("Desktop Controller · SDL3"),
+            wide(concat!(env!("CARGO_PKG_NAME"), " · SDL3")).as_ptr(),
             MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING,
         )
     } != IDYES

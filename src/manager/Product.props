@@ -1,0 +1,10 @@
+<Project>
+  <!-- Both the user-facing name and release version come from Cargo's package section. -->
+  <PropertyGroup>
+    <Product>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../../Cargo.toml')), '(?m)^name\s*=\s*"([^"]+)"').Groups[1].Value)</Product>
+    <Version>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../../Cargo.toml')), '(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value)</Version>
+    <AssemblyTitle>$(Product)</AssemblyTitle>
+    <Description>$(Product)</Description>
+    <Company>$(Product)</Company>
+  </PropertyGroup>
+</Project>

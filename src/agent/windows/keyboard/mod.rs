@@ -310,7 +310,7 @@ impl Overlay {
             let window = CreateWindowExW(
                 WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
                 class.lpszClassName,
-                w!("Desktop Controller"),
+                super::product_title().as_ptr(),
                 WS_POPUP,
                 (work.left + work.right - width) / 2,
                 (work.bottom - height - 12).max(work.top),

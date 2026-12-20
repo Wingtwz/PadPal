@@ -1,7 +1,8 @@
 <Window x:Class="DesktopController.UpdatePrompt"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:local="clr-namespace:DesktopController"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- Title="Desktop Controller" Icon="/Assets/DesktopController.ico"
+ Title="{x:Static local:ProductInfo.Name}" Icon="/Assets/DesktopController.ico"
  Width="482" SizeToContent="Height" ResizeMode="NoResize" WindowStartupLocation="CenterScreen"
  Background="{DynamicResource Bg}" Foreground="{DynamicResource Ink}" FontSize="15" UseLayoutRounding="True">
  <Window.Resources>

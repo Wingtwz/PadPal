@@ -184,7 +184,7 @@ public partial class MainWindow
     private DockPanel About()
     {
         var stack = new StackPanel();
-        stack.Children.Add(Card("Desktop Controller",
+        stack.Children.Add(Card(ProductInfo.Name,
             Label($"{T("Manager")} {CurrentVersion} · Windows x64 · {T("JSON profile v1")}"),
             Label(T("Ctrl + S   Save and apply     ·     Ctrl + Z   Undo     ·     Ctrl + Y   Redo"), 14)));
         stack.Children.Add(Card(T("Agent status"), Label(agent == null

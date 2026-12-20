@@ -115,8 +115,8 @@ fn register(dll: &Path, checked_dll: &[u8]) -> io::Result<()> {
     match open_service(&manager, SERVICE_QUERY_STATUS) {
         Ok(_) => {
             return Err(io::Error::other(localized(
-                "DesktopController ya está registrado.",
-                "DesktopController is already registered.",
+                concat!(env!("CARGO_PKG_NAME"), " ya está registrado."),
+                concat!(env!("CARGO_PKG_NAME"), " is already registered."),
             )))
         }
         Err(error) if error.raw_os_error() == Some(ERROR_SERVICE_DOES_NOT_EXIST as i32) => {}
@@ -162,7 +162,7 @@ fn register(dll: &Path, checked_dll: &[u8]) -> io::Result<()> {
             CreateServiceW(
                 manager.as_raw(),
                 NAME,
-                NAME,
+                wide(super::PRODUCT_NAME).as_ptr(),
                 SERVICE_QUERY_STATUS | DELETE | 0x40000, // WRITE_DAC
                 SERVICE_WIN32_OWN_PROCESS,
                 SERVICE_DEMAND_START,
@@ -252,8 +252,14 @@ fn unregister(keep_profile: bool) -> io::Result<()> {
     let directory = owned_installation(&command, &known_folder(&FOLDERID_ProgramFiles)?)
         .ok_or_else(|| {
             io::Error::other(localized(
-                "DesktopController apunta a un ejecutable inesperado.",
-                "DesktopController points to an unexpected executable.",
+                concat!(
+                    env!("CARGO_PKG_NAME"),
+                    " apunta a un ejecutable inesperado."
+                ),
+                concat!(
+                    env!("CARGO_PKG_NAME"),
+                    " points to an unexpected executable."
+                ),
             ))
         })?;
     if status(&service)?.dwCurrentState != SERVICE_STOPPED {
@@ -520,15 +526,16 @@ fn check(result: i32) -> io::Result<()> {
 }
 
 fn show_error(message: &str) {
+    let title = wide(if english() {
+        concat!(env!("CARGO_PKG_NAME"), " service")
+    } else {
+        concat!("Servicio de ", env!("CARGO_PKG_NAME"))
+    });
     unsafe {
         MessageBoxW(
             null_mut(),
             wide(message).as_ptr(),
-            if english() {
-                w!("Desktop Controller service")
-            } else {
-                w!("Servicio de Desktop Controller")
-            },
+            title.as_ptr(),
             MB_ICONERROR,
         )
     };

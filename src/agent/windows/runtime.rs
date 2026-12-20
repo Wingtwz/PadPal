@@ -730,7 +730,7 @@ impl ResidentGuard {
         if mutex.try_acquire() {
             Ok(Self(mutex))
         } else {
-            Err("Stop the current Desktop Controller agent first.".into())
+            Err(concat!("Stop the current ", env!("CARGO_PKG_NAME"), " agent first.").into())
         }
     }
 }

@@ -2,7 +2,7 @@
 [Setup]
 ; Keep the original identity so future updates can recognize existing installations.
 AppId=DesktopControllerAlpha
-AppName=Desktop Controller
+AppName={#ProductName}
 AppVersion={#ReleaseVersion}
 SetupMutex=Global\DesktopController.Install
 CloseApplications=yes
@@ -15,7 +15,7 @@ DisableProgramGroupPage=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
-OutputBaseFilename=DesktopController-{#ReleaseVersion}-x64
+OutputBaseFilename={#ProductName}-{#ReleaseVersion}-x64
 SetupIconFile=..\src\manager\Assets\DesktopController.ico
 UninstallDisplayIcon={app}\DesktopController.exe
 Compression=lzma2/fast
@@ -27,12 +27,12 @@ Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
 Name: "en"; MessagesFile: "compiler:Default.isl"
 
 [CustomMessages]
-es.Existing=Comprueba la ruta de instalación y que no haya otra copia de Desktop Controller instalada.
-en.Existing=Check the installation path and make sure no other copy of Desktop Controller is installed.
-es.AgentRunning=El agente de Desktop Controller sigue activo. Haz clic derecho en su icono del área de notificación, selecciona «Detener agente» y vuelve a intentarlo.
-en.AgentRunning=The Desktop Controller agent is still running. Right-click its notification area icon, select “Stop agent”, then try again.
-es.UpgradeError=No se pudo completar la actualización de Desktop Controller.
-en.UpgradeError=Desktop Controller could not be updated.
+es.Existing=Comprueba la ruta de instalación y que no haya otra copia de {#ProductName} instalada.
+en.Existing=Check the installation path and make sure no other copy of {#ProductName} is installed.
+es.AgentRunning=El agente de {#ProductName} sigue activo. Haz clic derecho en su icono del área de notificación, selecciona «Detener agente» y vuelve a intentarlo.
+en.AgentRunning=The {#ProductName} agent is still running. Right-click its notification area icon, select “Stop agent”, then try again.
+es.UpgradeError=No se pudo completar la actualización de {#ProductName}.
+en.UpgradeError={#ProductName} could not be updated.
 es.RecoveryError=No se pudo completar la recuperación. Conserva la carpeta Data y su copia UpgradeBackup.
 en.RecoveryError=Recovery could not finish. Keep the Data folder and its UpgradeBackup copy.
 es.Runtime=No se pudo instalar .NET Desktop Runtime 10 x64.
@@ -42,8 +42,8 @@ en.RemoveService=Keep your profile for the next installation? The service and cu
 es.RemoveError=No se pudo verificar o quitar el servicio. Se conserva la aplicación.
 en.RemoveError=Could not verify or remove the service. The application will be kept.
 
-es.SetupServiceError=No se pudo registrar el servicio de Desktop Controller.
-en.SetupServiceError=Could not register the Desktop Controller service.
+es.SetupServiceError=No se pudo registrar el servicio de {#ProductName}.
+en.SetupServiceError=Could not register the {#ProductName} service.
 
 [Files]
 Source: "{#Payload}\desktop-controller-agent.exe"; DestName: "update-helper.exe"; Flags: dontcopy
@@ -64,10 +64,10 @@ Type: dirifempty; Name: "{app}\SDL"
 Type: dirifempty; Name: "{app}"
 
 [Icons]
-Name: "{autoprograms}\Desktop Controller"; Filename: "{app}\DesktopController.exe"
+Name: "{autoprograms}\{#ProductName}"; Filename: "{app}\DesktopController.exe"
 
 [Run]
-Filename: "{app}\DesktopController.exe"; Description: "{cm:LaunchProgram,Desktop Controller}"; Flags: postinstall nowait skipifsilent runasoriginaluser; Check: IsFreshInstall
+Filename: "{app}\DesktopController.exe"; Description: "{cm:LaunchProgram,{#ProductName}}"; Flags: postinstall nowait skipifsilent runasoriginaluser; Check: IsFreshInstall
 
 [Code]
 const

@@ -50,6 +50,12 @@ fn localized(es: &'static str, en: &'static str) -> &'static str {
     }
 }
 
+pub(crate) const PRODUCT_NAME: &str = env!("CARGO_PKG_NAME");
+
+fn product_title() -> Vec<u16> {
+    PRODUCT_NAME.encode_utf16().chain([0]).collect()
+}
+
 pub(crate) const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub(crate) const DEV: bool = is_dev_version(APP_VERSION);
 

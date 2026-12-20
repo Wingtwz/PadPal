@@ -111,7 +111,11 @@ pub(super) fn require_elevation() -> Result<(), String> {
     if level >= 0x3000 {
         Ok(())
     } else {
-        Err("Desktop Controller requires administrator privileges. Open it with Run as administrator.".into())
+        Err(concat!(
+            env!("CARGO_PKG_NAME"),
+            " requires administrator privileges. Open it with Run as administrator."
+        )
+        .into())
     }
 }
 

@@ -59,8 +59,11 @@ if ((Get-FileHash -LiteralPath $dll).Hash -ne $sdl.dllSha256) { throw 'SDL3.dll 
 $probe = & "$stage\desktop-controller-agent.exe" --check-sdl $dll
 if ($LASTEXITCODE -ne 0 -or !("$probe".StartsWith("SDL $v | "))) { throw "Incompatible SDL: $probe" }
 Write-Output $probe
-$releaseVersion = (Get-Item -LiteralPath "$stage\DesktopController.dll").VersionInfo.ProductVersion
+$metadata = (Get-Item -LiteralPath "$stage\DesktopController.dll").VersionInfo
+$releaseVersion = $metadata.ProductVersion
+$productName = $metadata.ProductName
+if ($productName -cnotmatch '^[A-Za-z][A-Za-z0-9]*$') { throw 'Invalid product name.' }
 if (!$releaseVersion) { throw 'Missing manager version.' }
-& $Iscc /Q "/DReleaseVersion=$releaseVersion" "/DPayload=$stage" "/DDesktopRuntime=$runtime" "/O$output" "$root\installer\DesktopController.iss"
+& $Iscc /Q "/DProductName=$productName" "/DReleaseVersion=$releaseVersion" "/DPayload=$stage" "/DDesktopRuntime=$runtime" "/O$output" "$root\installer\PadPal.iss"
 if ($LASTEXITCODE) { throw 'Failed to compile the installer.' }
-Get-FileHash -LiteralPath "$output\DesktopController-$releaseVersion-x64.exe" | Format-List Path,Hash
+Get-FileHash -LiteralPath "$output\$productName-$releaseVersion-x64.exe" | Format-List Path,Hash

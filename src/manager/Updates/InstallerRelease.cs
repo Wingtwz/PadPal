@@ -15,7 +15,7 @@ internal sealed record ProjectRelease([property: JsonPropertyName("tag_name")] s
 
 internal sealed record InstallerRelease(string Tag, string Version, bool Preview, ReleaseAsset Asset)
 {
-    internal const string Repository = "Wingtwz/Desktop-Controller";
+    internal const string Repository = "Wingtwz/PadPal";
     internal Uri NotesUrl => new($"https://github.com/{Repository}/releases/tag/{Tag}");
 
     internal void OpenNotes()
@@ -25,7 +25,7 @@ internal sealed record InstallerRelease(string Tag, string Version, bool Preview
 
     private static readonly HttpClient Client = new()
     {
-        DefaultRequestHeaders = { { "User-Agent", "DesktopController" }, { "Accept", "application/vnd.github+json" } }
+        DefaultRequestHeaders = { { "User-Agent", ProductInfo.Name }, { "Accept", "application/vnd.github+json" } }
     };
 
     // GitHub's "latest" endpoint excludes prereleases and the list is not ordered by version.
@@ -48,6 +48,9 @@ internal sealed record InstallerRelease(string Tag, string Version, bool Preview
         @"\A[vV]?(?<version>[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)\z",
         RegexOptions.NonBacktracking);
 
+    private static string InstallerName(string version, bool legacy = false) =>
+        $"{(legacy ? "DesktopController" : ProductInfo.Name)}-{version}-x64.exe";
+
     internal static InstallerRelease? Select(IEnumerable<ProjectRelease> releases, string current)
     {
         InstallerRelease? best = null;
@@ -58,7 +61,8 @@ internal sealed record InstallerRelease(string Tag, string Version, bool Preview
             if (version.Length == 0 || version.Contains("dev", StringComparison.OrdinalIgnoreCase)
                 || !System.Version.TryParse(version.Split('-')[0], out _)
                 || Compare(version, best?.Version ?? current) <= 0) continue;
-            var asset = release.Assets.FirstOrDefault(a => a.Name == $"DesktopController-{version}-x64.exe");
+            var asset = release.Assets.FirstOrDefault(a => a.Name == InstallerName(version))
+                ?? release.Assets.FirstOrDefault(a => a.Name == InstallerName(version, legacy: true));
             if (asset != null) best = new(release.Tag, version, release.Prerelease, asset);
         }
         return best;
@@ -88,7 +92,8 @@ internal sealed record InstallerRelease(string Tag, string Version, bool Preview
 
     internal async Task DownloadAsync(IProgress<int> progress, Action<string> launch, CancellationToken stop)
     {
-        if (!TagPattern.IsMatch(Tag) || Asset.Name != $"DesktopController-{TagPattern.Match(Tag).Groups["version"].Value}-x64.exe"
+        var version = TagPattern.Match(Tag).Groups["version"].Value;
+        if (version.Length == 0 || (Asset.Name != InstallerName(version) && Asset.Name != InstallerName(version, legacy: true))
             || Asset.Size is <= 0 or > 536870912 || Asset.Digest is not string digest
             || !Regex.IsMatch(digest, @"\Asha256:[0-9a-fA-F]{64}\z")) throw new InvalidDataException();
 
@@ -99,7 +104,7 @@ internal sealed record InstallerRelease(string Tag, string Version, bool Preview
         using var response = await Client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token);
         response.EnsureSuccessStatusCode();
         await using var input = await response.Content.ReadAsStreamAsync(token);
-        var folder = Directory.CreateTempSubdirectory("DesktopController-");
+        var folder = Directory.CreateTempSubdirectory(ProductInfo.Name + "-");
         var path = Path.Combine(folder.FullName, Asset.Name);
         try
         {
