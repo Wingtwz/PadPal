@@ -33,42 +33,21 @@ use windows_sys::{
             },
             RemoteDesktop::{ProcessIdToSessionId, WTSGetActiveConsoleSessionId},
             Services::*,
-            StationsAndDesktops::{GetThreadDesktop, GetUserObjectInformationW, UOI_NAME},
             Threading::{
                 CreateEventW, CreateProcessAsUserW, GetCurrentProcess, GetCurrentProcessId,
-                GetCurrentThreadId, GetExitCodeProcess, OpenProcessToken, SetEvent,
-                TerminateProcess, WaitForSingleObject, CREATE_NO_WINDOW, PROCESS_INFORMATION,
-                STARTUPINFOW,
+                GetExitCodeProcess, OpenProcessToken, SetEvent, TerminateProcess,
+                WaitForSingleObject, CREATE_NO_WINDOW, PROCESS_INFORMATION, STARTUPINFOW,
             },
         },
     },
 };
 
-const SERVICE: windows_sys::core::PCWSTR = w!("DesktopControllerSessionProbe");
 const DESKTOP_SERVICE: windows_sys::core::PCWSTR = w!("DesktopController");
 const NO_SESSION: u32 = u32::MAX;
 static STOP: AtomicBool = AtomicBool::new(false);
-static PERSISTENT: AtomicBool = AtomicBool::new(false);
-
-enum Mode {
-    Session,
-    Agent {
-        nonce: String,
-        owner: String,
-    },
-    WinlogonProbe {
-        nonce: String,
-        variant: &'static str,
-    },
-}
-
-impl Mode {
-    fn service_name(&self) -> windows_sys::core::PCWSTR {
-        match self {
-            Self::Agent { .. } => DESKTOP_SERVICE,
-            _ => SERVICE,
-        }
-    }
+struct LaunchConfig {
+    nonce: String,
+    owner: String,
 }
 
 fn nonce(value: &OsString) -> Option<&str> {
@@ -76,26 +55,17 @@ fn nonce(value: &OsString) -> Option<&str> {
     (value.len() == 32 && value.bytes().all(|byte| byte.is_ascii_hexdigit())).then_some(value)
 }
 
-fn mode(args: &[OsString]) -> Option<Mode> {
-    match args {
-        [] => Some(Mode::Session),
-        [arg, value, owner] if arg == "--launch-agent" => Some(Mode::Agent {
-            nonce: nonce(value)?.to_owned(),
-            owner: owner.to_str()?.to_owned(),
-        }),
-        [arg, value, variant] if arg == "--winlogon-probe" => Some(Mode::WinlogonProbe {
-            nonce: nonce(value)?.to_owned(),
-            variant: match variant.to_str()? {
-                "direct" => "direct",
-                "attached" => "attached",
-                "logon" => "logon",
-                "boot" => "boot",
-                "broker" => "broker",
-                _ => return None,
-            },
-        }),
-        _ => None,
+fn launch_config(args: &[OsString]) -> Option<LaunchConfig> {
+    let [arg, value, owner] = args else {
+        return None;
+    };
+    if arg != "--launch-agent" {
+        return None;
     }
+    Some(LaunchConfig {
+        nonce: nonce(value)?.to_owned(),
+        owner: owner.to_str()?.to_owned(),
+    })
 }
 
 fn stop_event_name(value: &str) -> Vec<u16> {
@@ -114,23 +84,10 @@ impl Drop for Handle {
 
 pub fn run() -> Result<(), String> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    PERSISTENT.store(
-        args.first().is_some_and(|arg| arg == "--launch-agent"),
-        Relaxed,
-    );
-    if let [mode, session] = args.as_slice() {
-        if mode == "--probe-default" {
-            let session = session
-                .to_str()
-                .and_then(|value| value.parse::<u32>().ok())
-                .ok_or("Invalid console session.")?;
-            return probe_default(session).map_err(|error| error.to_string());
-        }
-    }
-    let mode = mode(&args).ok_or("Unexpected service arguments.")?;
+    launch_config(&args).ok_or("Unexpected service arguments.")?;
     let entries = [
         SERVICE_TABLE_ENTRYW {
-            lpServiceName: mode.service_name() as *mut u16,
+            lpServiceName: DESKTOP_SERVICE as *mut u16,
             lpServiceProc: Some(service_main),
         },
         SERVICE_TABLE_ENTRYW {
@@ -161,14 +118,15 @@ unsafe extern "system" fn control(
 
 unsafe extern "system" fn service_main(_: u32, _: *mut *mut u16) {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    let Some(mode) = mode(&args) else { return };
-    let status =
-        unsafe { RegisterServiceCtrlHandlerExW(mode.service_name(), Some(control), null()) };
+    let Some(config) = launch_config(&args) else {
+        return;
+    };
+    let status = unsafe { RegisterServiceCtrlHandlerExW(DESKTOP_SERVICE, Some(control), null()) };
     if status.is_null() {
         return;
     }
     set_status(status, SERVICE_START_PENDING, 0, NO_ERROR);
-    let code = match serve(status, &mode) {
+    let code = match serve(status, &config) {
         Ok(()) => NO_ERROR,
         Err(error) => {
             event(
@@ -221,7 +179,7 @@ impl AgentLaunches {
     }
 }
 
-fn serve(status: SERVICE_STATUS_HANDLE, mode: &Mode) -> io::Result<()> {
+fn serve(status: SERVICE_STATUS_HANDLE, config: &LaunchConfig) -> io::Result<()> {
     let token = own_system_token(TOKEN_QUERY | TOKEN_DUPLICATE | TOKEN_ADJUST_PRIVILEGES)?;
     if process_session()? != 0 {
         return Err(io::Error::other("The service must run in session 0."));
@@ -234,64 +192,33 @@ fn serve(status: SERVICE_STATUS_HANDLE, mode: &Mode) -> io::Result<()> {
         SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN,
         NO_ERROR,
     );
-    let mut verified = NO_SESSION;
     let mut launches = AgentLaunches::default();
     let mut failed = None;
     let mut next_retry = Instant::now();
     // Changing the startup mode restarts the service.
-    let automatic =
-        matches!(mode, Mode::Agent { .. }) && crate::windows::service_control::automatic();
+    let automatic = crate::windows::service_control::automatic();
     while !STOP.load(Relaxed) {
         let session = unsafe { WTSGetActiveConsoleSessionId() };
-        if let Mode::Agent { owner, .. } = mode {
-            if session != NO_SESSION && session != 0 && Instant::now() >= next_retry {
-                let launch = console_logon(session, owner)
-                    .ok()
-                    .filter(|&logon| launches.should_launch(session, logon, automatic));
-                if let Some(logon) = launch {
-                    let agent = executable.with_file_name("desktop-controller-agent.exe");
-                    if let Err(error) =
-                        launch_probe(&token, &agent, session, mode, logon, &mut launches)
-                    {
-                        let message = format!("Console agent at {}: {error}", agent.display());
-                        if failed.as_ref() != Some(&message) {
-                            event(101, true, &message);
-                        }
-                        failed = Some(message);
-                        next_retry = Instant::now() + Duration::from_secs(3);
-                    } else if !automatic {
-                        // End the manual run with its agent. The next app launch can start it again.
-                        break;
-                    } else {
-                        failed = None;
-                    }
-                }
-            }
-        } else if session == NO_SESSION || session == 0 {
-            verified = NO_SESSION;
-        } else if session != verified && Instant::now() >= next_retry {
-            let child = if matches!(mode, Mode::WinlogonProbe { .. }) {
-                executable.with_file_name("desktop-controller-agent.exe")
-            } else {
-                executable.clone()
-            };
-            match launch_probe(&token, &child, session, mode, None, &mut launches) {
-                Ok(true) => {
-                    verified = session;
-                    failed = None;
-                    event(100, false, &format!("Verified LocalSystem auxiliary on Default in console session {session}."));
-                    if !matches!(mode, Mode::Session) {
-                        break;
-                    }
-                }
-                Ok(false) => break,
-                Err(error) => {
-                    let message = format!("Console session {session}: {error}");
+        if session != NO_SESSION && session != 0 && Instant::now() >= next_retry {
+            let launch = console_logon(session, &config.owner)
+                .ok()
+                .filter(|&logon| launches.should_launch(session, logon, automatic));
+            if let Some(logon) = launch {
+                let agent = executable.with_file_name("desktop-controller-agent.exe");
+                if let Err(error) =
+                    launch_agent(&token, &agent, session, config, logon, &mut launches)
+                {
+                    let message = format!("Console agent at {}: {error}", agent.display());
                     if failed.as_ref() != Some(&message) {
                         event(101, true, &message);
                     }
                     failed = Some(message);
-                    next_retry = Instant::now() + Duration::from_secs(5);
+                    next_retry = Instant::now() + Duration::from_secs(3);
+                } else if !automatic {
+                    // End the manual run with its agent. The next app launch can start it again.
+                    break;
+                } else {
+                    failed = None;
                 }
             }
         }
@@ -301,14 +228,14 @@ fn serve(status: SERVICE_STATUS_HANDLE, mode: &Mode) -> io::Result<()> {
     Ok(())
 }
 
-fn launch_probe(
+fn launch_agent(
     source_token: &Handle,
     executable: &Path,
     session: u32,
-    mode: &Mode,
+    config: &LaunchConfig,
     mut logon: Option<(i32, u32)>,
     launches: &mut AgentLaunches,
-) -> io::Result<bool> {
+) -> io::Result<()> {
     let mut token = null_mut();
     check_call("DuplicateTokenEx", unsafe {
         DuplicateTokenEx(
@@ -341,33 +268,21 @@ fn launch_probe(
         .encode_wide()
         .chain([0])
         .collect();
-    let (arguments, stop, seconds) = match mode {
-        Mode::Session => (format!(" --probe-default {session}"), None, Some(5)),
-        Mode::Agent { nonce, .. } | Mode::WinlogonProbe { nonce, .. } => {
-            let name = stop_event_name(nonce);
-            let (handle, error) = unsafe {
-                SetLastError(NO_ERROR);
-                let handle = CreateEventW(null(), 1, 0, name.as_ptr());
-                (handle, GetLastError())
-            };
-            if handle.is_null() {
-                return Err(io::Error::from_raw_os_error(error as i32));
-            }
-            let stop = Handle(handle);
-            if error == ERROR_ALREADY_EXISTS {
-                return Err(io::Error::other("The stop event already exists."));
-            }
-            let (arguments, timeout) = match mode {
-                Mode::Agent { owner, .. } => (format!(" --session-agent {nonce} {owner}"), None),
-                Mode::WinlogonProbe { variant, .. } => (
-                    format!(" --probe-winlogon-output {variant}"),
-                    Some(if *variant == "boot" { 130 } else { 70 }),
-                ),
-                Mode::Session => unreachable!(),
-            };
-            (arguments, Some(stop), timeout)
-        }
+    let LaunchConfig { nonce, owner } = config;
+    let name = stop_event_name(nonce);
+    let (handle, error) = unsafe {
+        SetLastError(NO_ERROR);
+        let handle = CreateEventW(null(), 1, 0, name.as_ptr());
+        (handle, GetLastError())
     };
+    if handle.is_null() {
+        return Err(io::Error::from_raw_os_error(error as i32));
+    }
+    let stop = Handle(handle);
+    if error == ERROR_ALREADY_EXISTS {
+        return Err(io::Error::other("The stop event already exists."));
+    }
+    let arguments = format!(" --session-agent {nonce} {owner}");
     let mut args: Vec<u16> = "\""
         .encode_utf16()
         .chain(executable.as_os_str().encode_wide())
@@ -375,12 +290,7 @@ fn launch_probe(
         .chain(arguments.encode_utf16())
         .chain([0])
         .collect();
-    let initial_desktop = if matches!(mode, Mode::WinlogonProbe { variant, .. } if !matches!(*variant, "attached" | "broker"))
-    {
-        r"winsta0\Winlogon"
-    } else {
-        r"winsta0\Default"
-    };
+    let initial_desktop = r"winsta0\Default";
     let mut desktop: Vec<u16> = initial_desktop.encode_utf16().chain([0]).collect();
     let start = STARTUPINFOW {
         cb: size_of::<STARTUPINFOW>() as u32,
@@ -395,34 +305,27 @@ fn launch_probe(
         lpSecurityDescriptor: null_mut(),
         bInheritHandle: 0,
     };
-    let security = if let Mode::Agent { owner, .. } = mode {
-        if !owner.starts_with("S-1-")
-            || !owner[4..].bytes().all(|b| b.is_ascii_digit() || b == b'-')
-        {
-            return Err(io::Error::other("Invalid service owner SID"));
-        }
-        let acl: Vec<u16> = format!("D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x1000;;;{owner})")
-            .encode_utf16()
-            .chain([0])
-            .collect();
-        check_call("Agent process ACL", unsafe {
-            ConvertStringSecurityDescriptorToSecurityDescriptorW(
-                acl.as_ptr(),
-                1,
-                &mut attributes.lpSecurityDescriptor,
-                null_mut(),
-            )
-        })?;
-        &attributes as *const SECURITY_ATTRIBUTES
-    } else {
-        null()
-    };
+    if !owner.starts_with("S-1-") || !owner[4..].bytes().all(|b| b.is_ascii_digit() || b == b'-') {
+        return Err(io::Error::other("Invalid service owner SID"));
+    }
+    let acl: Vec<u16> = format!("D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x1000;;;{owner})")
+        .encode_utf16()
+        .chain([0])
+        .collect();
+    check_call("Agent process ACL", unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            acl.as_ptr(),
+            1,
+            &mut attributes.lpSecurityDescriptor,
+            null_mut(),
+        )
+    })?;
     let created = check_call("CreateProcessAsUserW", unsafe {
         CreateProcessAsUserW(
             token.0,
             application.as_ptr(),
             args.as_mut_ptr(),
-            security,
+            &attributes,
             null(),
             0,
             CREATE_NO_WINDOW,
@@ -437,106 +340,85 @@ fn launch_probe(
     }
     created?;
     let _thread = Handle(process.hThread);
-    if matches!(mode, Mode::Agent { .. }) {
-        launches.record(session, logon);
-        event(
-            106,
-            false,
-            &format!(
-                "Launched agent PID {} in console session {session}.",
-                process.dwProcessId
-            ),
-        );
-    }
+    launches.record(session, logon);
+    event(
+        106,
+        false,
+        &format!(
+            "Launched agent PID {} in console session {session}.",
+            process.dwProcessId
+        ),
+    );
     let process = Handle(process.hProcess);
-    let expiry = seconds.map(|seconds| Instant::now() + Duration::from_secs(seconds));
     let mut transition = None;
     let result = loop {
         if STOP.load(Relaxed) {
-            break Ok(false);
+            break Ok(());
         }
-        if let Mode::Agent { owner, .. } = mode {
-            let active = unsafe { WTSGetActiveConsoleSessionId() };
-            if active != session && active != NO_SESSION {
+        let active = unsafe { WTSGetActiveConsoleSessionId() };
+        if active != session && active != NO_SESSION {
+            event(
+                107,
+                false,
+                "Stopping the agent because the active console changed.",
+            );
+            break Ok(());
+        }
+        match console_logon(session, &config.owner) {
+            Ok(current) if active == session && current == logon => transition = None,
+            Ok(Some(current)) if active == session && logon.is_none() => {
+                launches.record(session, Some(current));
+                logon = Some(current);
+                transition = None;
+                event(
+                    108,
+                    false,
+                    "The pre-sign-in agent continued into the registered user's session.",
+                );
+            }
+            Ok(Some(current)) if Some(current) != logon => {
+                event(107, false, "Stopping the agent because the logon changed.");
+                break Ok(());
+            }
+            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
                 event(
                     107,
                     false,
-                    "Stopping the agent because the active console changed.",
+                    "Stopping the agent because the console account could not be verified.",
                 );
-                break Ok(false);
+                break Ok(());
             }
-            match console_logon(session, owner) {
-                Ok(current) if active == session && current == logon => transition = None,
-                Ok(Some(current)) if active == session && logon.is_none() => {
-                    launches.record(session, Some(current));
-                    logon = Some(current);
-                    transition = None;
-                    event(
-                        108,
-                        false,
-                        "The pre-sign-in agent continued into the registered user's session.",
-                    );
-                }
-                Ok(Some(current)) if Some(current) != logon => {
-                    event(107, false, "Stopping the agent because the logon changed.");
-                    break Ok(false);
-                }
-                Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+            _ => {
+                // Windows can briefly detach the console or withhold the user token during sign-in.
+                if transition.get_or_insert_with(Instant::now).elapsed() >= Duration::from_secs(5) {
                     event(
                         107,
                         false,
-                        "Stopping the agent because the console account could not be verified.",
+                        "Stopping the agent after the console or logon remained unavailable.",
                     );
-                    break Ok(false);
-                }
-                _ => {
-                    // Windows can briefly detach the console or withhold the user token during sign-in.
-                    if transition.get_or_insert_with(Instant::now).elapsed()
-                        >= Duration::from_secs(5)
-                    {
-                        event(
-                            107,
-                            false,
-                            "Stopping the agent after the console or logon remained unavailable.",
-                        );
-                        break Ok(false);
-                    }
+                    break Ok(());
                 }
             }
-        } else if unsafe { WTSGetActiveConsoleSessionId() } != session {
-            break Ok(false);
         }
         match unsafe { WaitForSingleObject(process.0, 100) } {
             WAIT_OBJECT_0 => {
                 let mut code = 0;
                 check(unsafe { GetExitCodeProcess(process.0, &mut code) })?;
-                if matches!(mode, Mode::Agent { .. }) {
-                    event(109, code != 0, &format!("Agent exited with code {code}."));
-                }
+                event(109, code != 0, &format!("Agent exited with code {code}."));
                 return if code == 0 {
-                    Ok(true)
+                    Ok(())
                 } else {
-                    Err(io::Error::other(format!(
-                        "Auxiliary exited with code {code}."
-                    )))
+                    Err(io::Error::other(format!("Agent exited with code {code}.")))
                 };
             }
-            WAIT_TIMEOUT if expiry.is_none_or(|expiry| Instant::now() < expiry) => {}
-            WAIT_TIMEOUT => {
-                break Err(io::Error::new(
-                    io::ErrorKind::TimedOut,
-                    "Auxiliary timed out.",
-                ))
-            }
+            WAIT_TIMEOUT => {}
             _ => break Err(io::Error::last_os_error()),
         }
     };
-    if let Some(stop) = stop {
-        if unsafe { SetEvent(stop.0) } != 0
-            && unsafe { WaitForSingleObject(process.0, 1000) } == WAIT_OBJECT_0
-        {
-            return result;
-        }
+    if unsafe { SetEvent(stop.0) } != 0
+        && unsafe { WaitForSingleObject(process.0, 1000) } == WAIT_OBJECT_0
+    {
+        return result;
     }
     // Reap only the child we created if it failed to exit on request.
     unsafe {
@@ -591,40 +473,6 @@ fn check_call(operation: &str, result: i32) -> io::Result<()> {
     check(result).map_err(|error| io::Error::other(format!("{operation}: {error}")))
 }
 
-fn probe_default(expected: u32) -> io::Result<()> {
-    let _token = own_system_token(TOKEN_QUERY)?;
-    if expected == 0
-        || process_session()? != expected
-        || unsafe { WTSGetActiveConsoleSessionId() } != expected
-    {
-        return Err(io::Error::other(
-            "The auxiliary is outside the expected console session.",
-        ));
-    }
-    let desktop = unsafe { GetThreadDesktop(GetCurrentThreadId()) };
-    let mut name = [0u16; 64];
-    let mut returned = 0;
-    check(unsafe {
-        GetUserObjectInformationW(
-            desktop,
-            UOI_NAME,
-            name.as_mut_ptr().cast(),
-            size_of::<[u16; 64]>() as u32,
-            &mut returned,
-        )
-    })?;
-    if !name
-        .into_iter()
-        .take_while(|&unit| unit != 0)
-        .eq("Default".encode_utf16())
-    {
-        return Err(io::Error::other(
-            "The auxiliary is outside the Default desktop.",
-        ));
-    }
-    Ok(())
-}
-
 fn own_system_token(rights: u32) -> io::Result<Handle> {
     let mut token = null_mut();
     check(unsafe { OpenProcessToken(GetCurrentProcess(), rights, &mut token) })?;
@@ -675,12 +523,7 @@ fn check(result: i32) -> io::Result<()> {
 
 fn event(id: u32, warning: bool, message: &str) {
     let message: Vec<u16> = message.encode_utf16().chain([0]).collect();
-    let name = if PERSISTENT.load(Relaxed) {
-        DESKTOP_SERVICE
-    } else {
-        SERVICE
-    };
-    let source = unsafe { RegisterEventSourceW(null(), name) };
+    let source = unsafe { RegisterEventSourceW(null(), DESKTOP_SERVICE) };
     if source.is_null() {
         return;
     }
@@ -706,7 +549,30 @@ fn event(id: u32, warning: bool, message: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::AgentLaunches;
+    use super::{launch_config, AgentLaunches, OsString};
+    #[test]
+    fn only_accepts_the_installed_agent_command() {
+        let nonce = "0123456789abcdef0123456789abcdef";
+        let owner = "S-1-5-21-1-200";
+        let parse =
+            |args: &[&str]| launch_config(&args.iter().map(OsString::from).collect::<Vec<_>>());
+        let config = parse(&["--launch-agent", nonce, owner]).unwrap();
+        assert_eq!(config.nonce, nonce);
+        assert_eq!(config.owner, owner);
+        for args in [
+            &[][..],
+            &["--service", nonce],
+            &["--handoff", "1", "2"],
+            &["--admin-windows", nonce],
+            &["--winlogon-probe", nonce, "direct"],
+            &["--probe-default", "1"],
+            &["--launch-agent", nonce],
+            &["--launch-agent", "invalid", owner],
+            &["--launch-agent", nonce, owner, "extra"],
+        ] {
+            assert!(parse(args).is_none(), "{args:?}");
+        }
+    }
 
     #[test]
     fn prelogin_runs_once_per_console_session_across_repeated_sign_outs() {

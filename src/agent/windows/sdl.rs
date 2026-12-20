@@ -284,15 +284,6 @@ impl Sdl {
         }
     }
 
-    pub fn find_gamepad(
-        &self,
-        profile: &Profile,
-        filter: &str,
-        rejected: &mut HashSet<u32>,
-    ) -> Result<Option<Gamepad<'_>>, String> {
-        self.find_gamepad_with(profile, filter, rejected, |_| {})
-    }
-
     pub fn find_gamepad_with(
         &self,
         profile: &Profile,

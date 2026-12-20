@@ -77,18 +77,6 @@ fn run() -> Result<(), String> {
                     .ok_or("Invalid completion handle.")?,
             );
         }
-        (2, Some("--probe-winlogon-output")) => {
-            return match env::args().nth(2).as_deref() {
-                Some("direct") => windows::probe_winlogon_output(true, "direct", "consent.exe"),
-                Some("attached") => {
-                    windows::probe_winlogon_output(false, "attached", "consent.exe")
-                }
-                Some("logon") => windows::probe_winlogon_output(true, "logon", "logonui.exe"),
-                Some("boot") => windows::probe_winlogon_output(true, "boot", "logonui.exe"),
-                Some("broker") => windows::probe_winlogon_output(false, "broker", "consent.exe"),
-                _ => Err("Invalid Winlogon probe mode.".into()),
-            };
-        }
         (3, Some("--session-agent")) => {
             let nonce = env::args()
                 .nth(2)

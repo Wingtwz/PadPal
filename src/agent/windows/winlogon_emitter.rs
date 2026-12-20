@@ -1,5 +1,5 @@
 use super::{
-    exe_name, integrity::foreground_pid, secure_desktop::event, session_user::SessionUser,
+    event_log::event, exe_name, integrity::foreground_pid, session_user::SessionUser,
     tray::input_desktop_is,
 };
 use std::{

@@ -64,6 +64,7 @@ mod editor;
 mod gamepad_filter;
 mod games;
 use games::Foreground;
+mod event_log;
 mod integrity;
 pub(crate) mod ipc;
 #[cfg(feature = "ipc-probe")]
@@ -71,7 +72,6 @@ pub(crate) mod ipc_probe;
 mod keyboard;
 mod lock_xinput;
 mod sdl;
-mod secure_desktop;
 pub(crate) mod service_control;
 pub(crate) fn check_sdl(path: &Path) -> Result<(), String> {
     Sdl::load(path).map(|_| ())
@@ -86,96 +86,6 @@ pub use winlogon_emitter::run as run_winlogon_emitter;
 #[allow(dead_code)]
 pub fn unregister_service() -> Result<(), String> {
     service_control::unregister_command()
-}
-
-#[allow(dead_code)]
-pub fn probe_winlogon_output(
-    direct: bool,
-    variant: &str,
-    target: &'static str,
-) -> Result<(), String> {
-    integrity::require_elevation()?;
-    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
-    let profile =
-        Profile::load(&service_control::data_dir(exe.parent().unwrap()).join("Profile.json"))?;
-    let sdl = Sdl::load(&service_control::sdl_path(exe.parent().unwrap()))?;
-    let emitter = if variant == "broker" {
-        None
-    } else {
-        Some(
-            secure_desktop::WinlogonOutput::start_on_winlogon(direct, target)
-                .map_err(|error| error.to_string())?,
-        )
-    };
-    let axis = profile
-        .cursor
-        .as_ref()
-        .map(|cursor| cursor.horizontal_axis)
-        .ok_or("The probe requires a cursor stick.")?;
-
-    secure_desktop::event(121, false, &format!("Winlogon {variant} probe ready."));
-    let mut device = None;
-    let mut rejected = HashSet::new();
-    let mut armed = false;
-    let start = Instant::now();
-    let mut discovery = start;
-    while start.elapsed() < Duration::from_secs(if variant == "boot" { 120 } else { 60 }) {
-        sdl.pump();
-        if device
-            .as_ref()
-            .is_some_and(|pad: &Gamepad<'_>| !pad.connected())
-        {
-            device = None;
-            armed = false;
-        }
-        let now = Instant::now();
-        if device.is_none() && now >= discovery {
-            discovery = now + Duration::from_secs(1);
-            rejected.clear();
-            device = sdl.find_gamepad(&profile, "*", &mut rejected)?;
-        }
-        if tray::input_desktop_is("Winlogon")
-            && (target != "logonui.exe"
-                || exe_name(integrity::foreground_pid()).as_deref() == Some(target))
-        {
-            if let Some(pad) = device.as_ref() {
-                let value = pad.axis(axis).unsigned_abs();
-                if value < 5000 {
-                    armed = true;
-                } else if armed && value > 16000 {
-                    let inputs = [mouse(MOUSEEVENTF_MOVE, 15, 0, 0)];
-                    let sent = if let Some(emitter) = &emitter {
-                        emitter.send(&inputs)
-                    } else {
-                        match winlogon_emitter::Emitter::start() {
-                            Ok(mut emitter) => emitter.send(&inputs),
-                            Err(error) => {
-                                secure_desktop::event(111, true, &format!("Winlogon broker probe could not start the emitter: {error}"));
-                                return Err(error.to_string());
-                            }
-                        }
-                    };
-                    secure_desktop::event(
-                        122,
-                        sent == 0,
-                        &format!(
-                            "Winlogon {variant} probe: SendInput accepted {sent}/1 pointer events."
-                        ),
-                    );
-                    return Ok(());
-                }
-            }
-        } else {
-            armed = false;
-        }
-        std::thread::sleep(Duration::from_millis(16));
-    }
-    secure_desktop::event(
-        123,
-        true,
-        &format!("Winlogon {variant} probe timed out before sending pointer input."),
-    );
-    Ok(())
 }
 
 pub use integrity::diagnose_foreground;
@@ -553,7 +463,7 @@ fn run_agent(
             if lock_input.direct {
                 lock_input.attempted = true;
                 if let Err(error) = sdl.restart(sdl::InputMode::DirectInput) {
-                    secure_desktop::event(
+                    event_log::event(
                         114,
                         true,
                         &format!("Locked DirectInput unavailable: {error}"),
@@ -565,7 +475,7 @@ fn run_agent(
             }
             if !lock_input.direct {
                 if let Err(error) = sdl.restart(sdl::InputMode::Default) {
-                    secure_desktop::event(
+                    event_log::event(
                         114,
                         true,
                         &format!("SDL could not restore defaults: {error}"),
@@ -595,7 +505,7 @@ fn run_agent(
             }
             match sdl.find_gamepad_with(&engine.profile, "*", &mut rejected, |message| {
                 if service_stop.is_some() && discovery_reports.insert(message.to_owned()) {
-                    secure_desktop::event(114, false, message);
+                    event_log::event(114, false, message);
                 }
             }) {
                 Ok(found) => device = found,
@@ -643,7 +553,7 @@ fn run_agent(
             match winlogon_emitter::Emitter::start() {
                 Ok(emitter) => output.winlogon = Some(emitter),
                 Err(error) => {
-                    secure_desktop::event(
+                    event_log::event(
                         111,
                         true,
                         &format!("Winlogon emitter could not start: {error}"),
