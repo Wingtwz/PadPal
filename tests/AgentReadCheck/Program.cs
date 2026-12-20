@@ -37,7 +37,7 @@ if (args is ["--language"])
             if (actual != (english ? en : es))
                 throw new InvalidDataException($"Unexpected translation: {actual}");
         }
-        Expect(T("Manager"), "Manager", "Configurador");
+        Expect(T("Manager"), "Manager", "Manager");
         Expect(T("Gamepad"), "Gamepad", "Mando");
         Expect(T("Start service"), "Start service", "Iniciar");
         Expect(T("Save and apply"), "Save and apply", "Guardar y aplicar");
