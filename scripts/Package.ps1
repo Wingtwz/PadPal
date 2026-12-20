@@ -46,12 +46,17 @@ $runtime = Get-VerifiedDependency 'https://builds.dotnet.microsoft.com/dotnet/Wi
 & "$PSScriptRoot\Build.ps1" -Destination $stage -Offline:$Offline
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $folder = [IO.Directory]::CreateDirectory("$stage\SDL").FullName
+$licenses = [IO.Directory]::CreateDirectory("$stage\Licenses").FullName
+Copy-Item -LiteralPath "$root\LICENSE" -Destination "$licenses\PadPal.txt"
+Copy-Item -LiteralPath "$root\src\manager\Fonts\OFL.txt" -Destination "$licenses\Geom.txt"
+& "$PSScriptRoot\ThirdPartyNotices.ps1" -Destination "$licenses\THIRD-PARTY-NOTICES.txt"
 $archive = [IO.Compression.ZipFile]::OpenRead($zip)
 try {
     foreach ($name in 'SDL3.dll','LICENSE.txt') {
         $entry = $archive.GetEntry($name)
         if (!$entry -or !$entry.Length) { throw "Missing $name in $zip" }
-        [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, "$folder\$name")
+        $destination = if ($name -eq "LICENSE.txt") { "$licenses\SDL3.txt" } else { "$folder\$name" }
+        [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $destination)
     }
 } finally { $archive.Dispose() }
 $dll = "$folder\SDL3.dll"

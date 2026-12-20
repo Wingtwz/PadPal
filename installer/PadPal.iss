@@ -54,12 +54,14 @@ Source: "{#Payload}\PadPal.deps.json"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Payload}\PadPal.runtimeconfig.json"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Payload}\PadPal-Agent.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Payload}\PadPal-Service.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#Payload}\Fonts\OFL.txt"; DestDir: "{app}\Fonts"; Flags: ignoreversion
 Source: "{#Payload}\SDL\SDL3.dll"; DestDir: "{app}\SDL"; Flags: ignoreversion
-Source: "{#Payload}\SDL\LICENSE.txt"; DestDir: "{app}\SDL"; Flags: ignoreversion; AfterInstall: ActivateUpdate
+Source: "{#Payload}\Licenses\PadPal.txt"; DestDir: "{app}\Licenses"; Flags: ignoreversion
+Source: "{#Payload}\Licenses\Geom.txt"; DestDir: "{app}\Licenses"; Flags: ignoreversion
+Source: "{#Payload}\Licenses\SDL3.txt"; DestDir: "{app}\Licenses"; Flags: ignoreversion
+Source: "{#Payload}\Licenses\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}\Licenses"; Flags: ignoreversion; AfterInstall: ActivateUpdate
 
 [UninstallDelete]
-Type: dirifempty; Name: "{app}\Fonts"
+Type: dirifempty; Name: "{app}\Licenses"
 Type: dirifempty; Name: "{app}\SDL"
 Type: dirifempty; Name: "{app}"
 
@@ -110,8 +112,10 @@ begin
   VerifyPayload('PadPal-Agent.exe', '{#GetSHA256OfFile(Payload + "\PadPal-Agent.exe")}');
   VerifyPayload('PadPal-Service.exe', '{#GetSHA256OfFile(Payload + "\PadPal-Service.exe")}');
   VerifyPayload('SDL\SDL3.dll', '{#GetSHA256OfFile(Payload + "\SDL\SDL3.dll")}');
-  VerifyPayload('SDL\LICENSE.txt', '{#GetSHA256OfFile(Payload + "\SDL\LICENSE.txt")}');
-  VerifyPayload('Fonts\OFL.txt', '{#GetSHA256OfFile(Payload + "\Fonts\OFL.txt")}');
+  VerifyPayload('Licenses\PadPal.txt', '{#GetSHA256OfFile(Payload + "\Licenses\PadPal.txt")}');
+  VerifyPayload('Licenses\Geom.txt', '{#GetSHA256OfFile(Payload + "\Licenses\Geom.txt")}');
+  VerifyPayload('Licenses\SDL3.txt', '{#GetSHA256OfFile(Payload + "\Licenses\SDL3.txt")}');
+  VerifyPayload('Licenses\THIRD-PARTY-NOTICES.txt', '{#GetSHA256OfFile(Payload + "\Licenses\THIRD-PARTY-NOTICES.txt")}');
   { An independent agent may have started while Setup copied the files. }
   if AgentRunning then RaiseException(CustomMessage('AgentRunning'));
   if Updating then Activated := UpdateHelper('activate')

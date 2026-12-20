@@ -11,9 +11,11 @@ const PAYLOAD: &[&str] = &[
     "PadPal.dll",
     "PadPal.deps.json",
     "PadPal.runtimeconfig.json",
-    "Fonts/OFL.txt",
+    "Licenses/Geom.txt",
     "SDL/SDL3.dll",
-    "SDL/LICENSE.txt",
+    "Licenses/SDL3.txt",
+    "Licenses/PadPal.txt",
+    "Licenses/THIRD-PARTY-NOTICES.txt",
 ];
 const DATA: &[&str] = &[PROFILE, CUSTOM];
 const OPTIONAL: &[&str] = &["unins000.exe", "unins000.dat", "unins000.msg"];
@@ -27,7 +29,7 @@ fn invalid() -> io::Error {
 
 fn check_dirs(root: &Path) -> io::Result<()> {
     regular(root, true)?;
-    for dir in ["SDL", "Fonts"] {
+    for dir in ["SDL", "Licenses"] {
         regular(&root.join(dir), true)?;
     }
     Ok(())
@@ -68,7 +70,7 @@ fn prepare_dirs(root: &Path) -> io::Result<()> {
         fs::create_dir(root)?;
     }
     regular(root, true)?;
-    for dir in ["SDL", "Fonts"] {
+    for dir in ["SDL", "Licenses"] {
         let path = root.join(dir);
         if !exists(&path)? {
             fs::create_dir(&path)?;
@@ -256,13 +258,33 @@ impl Resident for ScHandle {
     }
 }
 
+// Keep the previous layout intact until Setup has committed the update.
+fn finish(root: &Path) -> io::Result<()> {
+    check_dirs(root)?;
+    discard(root)?;
+    for (folder, file) in [("Fonts", "OFL.txt"), ("SDL", "LICENSE.txt")] {
+        let dir = root.join(folder);
+        if !exists(&dir)? {
+            continue;
+        }
+        regular(&dir, true)?;
+        let old = dir.join(file);
+        if exists(&old)? {
+            regular(&old, false)?;
+            fs::remove_file(old)?;
+        }
+        if folder == "Fonts" {
+            storage::remove_empty(&dir)?;
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn run(op: &str) -> io::Result<()> {
     let parent = known_folder(&FOLDERID_ProgramFiles)?;
     let root = parent.join(APP_DIR);
     if op == "upgrade-finish" {
-        check_dirs(&root)?;
-
-        return discard(&root);
+        return finish(&root);
     }
     let manager = manager(SC_MANAGER_CONNECT)?;
     let service = match open_service(
@@ -411,7 +433,7 @@ mod tests {
     fn fixture(active: bool) -> (PathBuf, FakeService) {
         let parent = std::env::temp_dir().join(nonce().unwrap());
         let root = parent.join(APP_DIR);
-        for dir in ["SDL", "Fonts"] {
+        for dir in ["SDL", "Licenses"] {
             fs::create_dir_all(root.join(dir)).unwrap();
         }
         storage::profile(&root, true).unwrap();
@@ -439,6 +461,39 @@ mod tests {
                 fail_start: Cell::new(false),
             },
         )
+    }
+
+    #[test]
+    fn legacy_notices_survive_rollback_and_are_retired_only_after_commit() {
+        let (parent, service) = fixture(false);
+        let root = parent.join(APP_DIR);
+        fs::remove_dir_all(root.join("Licenses")).unwrap();
+        fs::create_dir(root.join("Fonts")).unwrap();
+        let old = [root.join("Fonts/OFL.txt"), root.join("SDL/LICENSE.txt")];
+        for path in &old {
+            fs::write(path, b"old").unwrap();
+        }
+        let run = |op| update(op, &parent, Some(&service));
+        run("upgrade-prepare").unwrap();
+        fs::write(root.join("Licenses/Geom.txt"), b"new").unwrap();
+        assert!(run("upgrade-activate").is_err());
+        run("upgrade-rollback").unwrap();
+        assert!(!root.join("Licenses/Geom.txt").exists());
+        for path in &old {
+            assert_eq!(fs::read(path).unwrap(), b"old");
+        }
+        run("upgrade-prepare").unwrap();
+        for file in PAYLOAD {
+            fs::write(root.join(file), b"new").unwrap();
+        }
+        run("upgrade-activate").unwrap();
+        finish(&root).unwrap();
+        assert!(!root.join("Fonts").exists());
+        assert!(!root.join("SDL/LICENSE.txt").exists());
+        for file in PAYLOAD {
+            assert_eq!(fs::read(root.join(file)).unwrap(), b"new");
+        }
+        fs::remove_dir_all(parent).unwrap();
     }
 
     #[test]
@@ -554,10 +609,10 @@ mod tests {
         let (parent, mut service) = fixture(false);
         service.mode = SERVICE_DISABLED;
         let root = parent.join(APP_DIR);
-        fs::remove_file(root.join("Fonts/OFL.txt")).unwrap();
+        fs::remove_file(root.join("Licenses/Geom.txt")).unwrap();
         fs::create_dir(root.join(SNAPSHOT)).unwrap();
         update("upgrade-prepare", &parent, Some(&service)).unwrap();
-        fs::write(root.join("Fonts/OFL.txt"), b"license").unwrap();
+        fs::write(root.join("Licenses/Geom.txt"), b"license").unwrap();
         fs::write(root.join(AGENT_EXE), b"new").unwrap();
         update("upgrade-activate", &parent, Some(&service)).unwrap();
         validate_profile(&root).unwrap();
