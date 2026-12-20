@@ -78,6 +78,7 @@ pub(super) fn unregister_command() -> Result<(), String> {
 
 use super::{english, localized};
 mod administration;
+mod owner;
 mod storage;
 mod upgrade;
 pub(crate) use administration::configure;
@@ -86,7 +87,7 @@ fn register(dll: &Path, checked_dll: &[u8]) -> io::Result<()> {
     let agent = std::env::current_exe()?;
     let service_binary = agent.with_file_name(SERVICE_EXE);
     let manager_path = agent.with_file_name("PadPal.exe");
-    let owner = SessionUser::current_sid()?;
+    let owner = owner::interactive_sid()?;
     let profile_bytes = include_bytes!("../../../../profiles/Base.json");
     let source = std::str::from_utf8(profile_bytes).map_err(io::Error::other)?;
     crate::profile::Profile::parse(source).map_err(io::Error::other)?;

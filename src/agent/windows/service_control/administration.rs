@@ -232,7 +232,7 @@ fn apply(args: &[OsString]) -> io::Result<()> {
                 "Unknown service path.",
             ))
         })?;
-    let owner = SessionUser::current_sid()?;
+    let owner = owner::interactive_sid()?;
     if !command.contains(&format!("\" {LAUNCH_AGENT} "))
         || command.split_ascii_whitespace().last() != Some(&owner)
         || fs::symlink_metadata(&root)?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
