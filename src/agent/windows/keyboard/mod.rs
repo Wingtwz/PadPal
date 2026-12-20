@@ -288,7 +288,7 @@ impl Overlay {
             let class = WNDCLASSW {
                 hInstance: instance,
                 lpfnWndProc: Some(window_proc),
-                lpszClassName: w!("DesktopControllerKeyboard"),
+                lpszClassName: w!("PadPalKeyboard"),
                 ..Default::default()
             };
             if RegisterClassW(&class) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS {

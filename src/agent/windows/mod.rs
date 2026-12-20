@@ -1,6 +1,6 @@
 use crate::profile::Profile;
-use desktop_controller_shared::windows::event_log;
 use handles::KernelHandle;
+use padpal_shared::windows::event_log;
 use std::path::Path;
 
 mod editor;
@@ -33,7 +33,7 @@ pub fn unregister_service() -> Result<(), String> {
 }
 
 fn appearance_flags() -> u32 {
-    session_user::console_dword(r"Software\DesktopController", "KeyboardV1")
+    session_user::console_dword(r"Software\PadPal", "KeyboardV1")
         .filter(|v| *v < 16)
         .unwrap_or_default()
 }

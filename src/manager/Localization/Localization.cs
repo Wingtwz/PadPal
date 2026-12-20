@@ -1,6 +1,6 @@
-global using static DesktopController.Localization;
+global using static PadPal.Localization;
 
-namespace DesktopController;
+namespace PadPal;
 
 internal static class Localization
 {

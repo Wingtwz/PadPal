@@ -4,14 +4,14 @@ using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Windows;
 
-namespace DesktopController;
+namespace PadPal;
 
 public partial class UpdatePrompt : Window
 {
     private readonly InstallerRelease release;
     private CancellationTokenSource? download;
     private static readonly StartupUpdates Updates = new(LocalSettings.FileName);
-    internal const string BusyMarker = @"Local\DesktopController.EditorBusy";
+    internal const string BusyMarker = @"Local\PadPal.EditorBusy";
 
     [DllImport("shell32.dll")]
     private static extern int SHQueryUserNotificationState(out int state);
@@ -31,7 +31,7 @@ public partial class UpdatePrompt : Window
     {
         try
         {
-            using var single = new Mutex(false, @"Local\DesktopController.UpdatePrompt", out bool first);
+            using var single = new Mutex(false, @"Local\PadPal.UpdatePrompt", out bool first);
             if (!first) return;
             var found = await Updates.FindAsync(App.IsDev, MainWindow.CurrentVersion, InstallerRelease.FindAsync);
             if (found == null) return;

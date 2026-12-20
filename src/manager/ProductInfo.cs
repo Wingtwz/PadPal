@@ -1,6 +1,6 @@
 using System.Reflection;
 
-namespace DesktopController;
+namespace PadPal;
 
 public static class ProductInfo
 {

@@ -3,7 +3,7 @@
 pub(crate) mod probe;
 
 use super::{editor::Editor, service_control, tray};
-use desktop_controller_shared::windows::session::SessionUser;
+use padpal_shared::windows::session::SessionUser;
 use serde_json::{json, Value};
 use std::{
     fs::File,
@@ -97,7 +97,7 @@ impl Staged {
             return Err("ERR_CONFLICT");
         }
         let temp = path.with_file_name(format!(
-            ".DesktopController-{}.tmp",
+            ".PadPal-{}.tmp",
             service_control::nonce().map_err(|_| "ERR_SAVE")?
         ));
         let mut file = File::create_new(&temp).map_err(|_| "ERR_SAVE")?;
@@ -203,8 +203,7 @@ fn start_listener(
     let editor = Arc::new(Mutex::new(editor));
     let mut server = Server {
         editor: editor.clone(),
-        protected: service_owner.is_some()
-            && desktop_controller_shared::windows::service_config::automatic(),
+        protected: service_owner.is_some() && padpal_shared::windows::service_config::automatic(),
         path: path.map(Path::to_owned),
         revision: 0,
         session,
@@ -215,7 +214,7 @@ fn start_listener(
         requests,
         stop: stop.clone(),
     };
-    let path = format!(r"\\.\pipe\DesktopController.{namespace}.{session}");
+    let path = format!(r"\\.\pipe\PadPal.{namespace}.{session}");
     thread::Builder::new()
         .name("manager".into())
         .spawn(move || {
@@ -616,7 +615,7 @@ mod tests {
             0
         );
         let instance = service_control::nonce().unwrap();
-        let name = format!(r"\\.\pipe\DesktopController.Test.{instance}");
+        let name = format!(r"\\.\pipe\PadPal.Test.{instance}");
         let (requests, incoming) = mpsc::sync_channel(1);
         let stop = Arc::new(AtomicBool::new(false));
         let queries = Queries {

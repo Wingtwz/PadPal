@@ -7,7 +7,7 @@ mod windows;
 use profile::Profile;
 use std::{env, path::PathBuf, process::ExitCode, time::Duration};
 
-const USAGE: &str = "desktop-controller-agent [--profile PATH [--validate-only | --sdl PATH [--seconds N] [--manager PATH]]]\ndesktop-controller-agent --diagnose-foreground\ndesktop-controller-agent --version";
+const USAGE: &str = "PadPal-Agent [--profile PATH [--validate-only | --sdl PATH [--seconds N] [--manager PATH]]]\nPadPal-Agent --diagnose-foreground\nPadPal-Agent --version";
 
 fn main() -> ExitCode {
     match run() {
@@ -78,7 +78,7 @@ fn run() -> Result<(), String> {
                     .ok_or("Invalid completion handle.")?,
             );
         }
-        (3, Some(desktop_controller_shared::protocol::SESSION_AGENT)) => {
+        (3, Some(padpal_shared::protocol::SESSION_AGENT)) => {
             let nonce = env::args()
                 .nth(2)
                 .ok_or("Missing service launch identifier.")?;

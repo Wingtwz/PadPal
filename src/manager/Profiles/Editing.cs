@@ -4,7 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Controls.Primitives;
 
-namespace DesktopController;
+namespace PadPal;
 
 public partial class MainWindow
 {

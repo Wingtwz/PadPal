@@ -2,7 +2,7 @@ using System.ComponentModel;
 using System.IO;
 using System.Windows;
 
-namespace DesktopController;
+namespace PadPal;
 
 public partial class MainWindow
 {

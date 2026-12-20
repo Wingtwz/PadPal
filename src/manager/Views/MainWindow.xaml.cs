@@ -6,7 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
 
-namespace DesktopController;
+namespace PadPal;
 
 public partial class MainWindow : Window
 {
@@ -87,8 +87,8 @@ public partial class MainWindow : Window
         bool darkCaption = Microsoft.Win32.Registry.GetValue(key, "AppsUseLightTheme", 1) is 0;
         if (dark != darkTaskbar)
         {
-            string file = dark ? "DesktopController.Dark.ico" : "DesktopController.ico";
-            var uri = new Uri($"pack://application:,,,/DesktopController;component/Assets/{file}");
+            string file = dark ? "PadPal.Dark.ico" : "PadPal.ico";
+            var uri = new Uri($"pack://application:,,,/PadPal;component/Assets/{file}");
             Icon = System.Windows.Media.Imaging.BitmapFrame.Create(uri);
             darkTaskbar = dark;
         }
@@ -106,8 +106,8 @@ public partial class MainWindow : Window
             SendWindowMessage(window, 0x80, 0, captionIcon);
             return;
         }
-        string name = useDarkCaption == 1 ? "DesktopController.Dark.ico" : "DesktopController.ico";
-        var resource = Application.GetResourceStream(new Uri($"pack://application:,,,/DesktopController;component/Assets/{name}"));
+        string name = useDarkCaption == 1 ? "PadPal.Dark.ico" : "PadPal.ico";
+        var resource = Application.GetResourceStream(new Uri($"pack://application:,,,/PadPal;component/Assets/{name}"));
         using var reader = new System.IO.BinaryReader(resource.Stream);
         reader.BaseStream.Position = 4;
         int count = reader.ReadUInt16();
@@ -178,7 +178,7 @@ public partial class MainWindow : Window
     private void SetFont(bool custom) => FontFamily = InterfaceFont(custom);
 
     private static FontFamily InterfaceFont(bool custom) => custom
-        ? new FontFamily(new Uri("pack://application:,,,/DesktopController;component/"), "./Fonts/#Geom")
+        ? new FontFamily(new Uri("pack://application:,,,/PadPal;component/"), "./Fonts/#Geom")
         : SystemFonts.MessageFontFamily;
 
     private void ResizeLayout(object sender, SizeChangedEventArgs args)

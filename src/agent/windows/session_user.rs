@@ -1,4 +1,4 @@
-use desktop_controller_shared::windows::session::SessionUser;
+use padpal_shared::windows::session::SessionUser;
 use std::{
     io,
     os::windows::{

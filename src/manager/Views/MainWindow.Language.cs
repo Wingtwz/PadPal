@@ -1,4 +1,4 @@
-namespace DesktopController;
+namespace PadPal;
 
 public partial class MainWindow
 {

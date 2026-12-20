@@ -2,8 +2,8 @@ use super::super::session_user::console_dword;
 use std::ptr::null_mut;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-const LIGHT: &[u8] = include_bytes!("../../../manager/Assets/DesktopController.ico");
-const DARK: &[u8] = include_bytes!("../../../manager/Assets/DesktopController.Dark.ico");
+const LIGHT: &[u8] = include_bytes!("../../../manager/Assets/PadPal.ico");
+const DARK: &[u8] = include_bytes!("../../../manager/Assets/PadPal.Dark.ico");
 
 fn dark_taskbar() -> bool {
     console_dword(

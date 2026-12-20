@@ -13,7 +13,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 if (-not $AgentProcessId) {
-    $runtime = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'DesktopController'
+    $runtime = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'PadPal'
     $log = Join-Path $runtime 'agente.log'
     $identity = Get-Content -LiteralPath $log -TotalCount 3 -ErrorAction SilentlyContinue |
         Select-String '^Agent PID: ([0-9]+) \| started ([0-9]+)$' | Select-Object -First 1

@@ -1,6 +1,6 @@
 //! Bind writes to a live process, never to an executable name supplied by IPC.
 use super::session_user::start_editor;
-use desktop_controller_shared::windows::session::SessionUser;
+use padpal_shared::windows::session::SessionUser;
 use std::{
     fs::File,
     io,
@@ -23,16 +23,14 @@ pub(super) struct Editor {
 
 impl Editor {
     pub fn installed(profile: &Path) -> Self {
-        let path = profile
-            .with_file_name("Editor")
-            .join("DesktopController.exe");
+        let path = profile.with_file_name("Editor").join("PadPal.exe");
         let path = if path.is_file() {
             path
         } else {
             let Ok(installed) = super::service_control::installed_editor() else {
                 return Self::default();
             };
-            let recorded = std::fs::read_to_string(profile.with_file_name("ConfiguratorPath.txt"));
+            let recorded = std::fs::read_to_string(profile.with_file_name("ManagerPath.txt"));
             if recorded.as_deref().map(Path::new).ok() != Some(installed.as_path()) {
                 return Self::default();
             }
@@ -150,15 +148,11 @@ mod tests {
         let root = std::env::temp_dir().join(format!("dc-editor-{}", std::process::id()));
         fs::create_dir(&root).unwrap();
         let profile = root.join("Profile.json");
-        let portable = root.join("DesktopController.exe");
+        let portable = root.join("PadPal.exe");
         fs::write(&portable, []).unwrap();
-        fs::write(
-            root.join("ConfiguratorPath.txt"),
-            portable.to_str().unwrap(),
-        )
-        .unwrap();
+        fs::write(root.join("ManagerPath.txt"), portable.to_str().unwrap()).unwrap();
         assert!(!Editor::installed(&profile).available());
-        let protected = root.join("Editor").join("DesktopController.exe");
+        let protected = root.join("Editor").join("PadPal.exe");
         fs::create_dir(root.join("Editor")).unwrap();
         fs::write(&protected, []).unwrap();
         assert_eq!(Editor::installed(&profile).image, Some(protected));

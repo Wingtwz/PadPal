@@ -7,7 +7,7 @@ using System.Security.Cryptography;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
-namespace DesktopController;
+namespace PadPal;
 
 internal sealed record ReleaseAsset(string Name, long Size, string? Digest);
 internal sealed record ProjectRelease([property: JsonPropertyName("tag_name")] string Tag,
@@ -48,8 +48,8 @@ internal sealed record InstallerRelease(string Tag, string Version, bool Preview
         @"\A[vV]?(?<version>[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)\z",
         RegexOptions.NonBacktracking);
 
-    private static string InstallerName(string version, bool legacy = false) =>
-        $"{(legacy ? "DesktopController" : ProductInfo.Name)}-{version}-x64.exe";
+    private static string InstallerName(string version) =>
+        $"{ProductInfo.Name}-{version}-x64.exe";
 
     internal static InstallerRelease? Select(IEnumerable<ProjectRelease> releases, string current)
     {
@@ -61,8 +61,7 @@ internal sealed record InstallerRelease(string Tag, string Version, bool Preview
             if (version.Length == 0 || version.Contains("dev", StringComparison.OrdinalIgnoreCase)
                 || !System.Version.TryParse(version.Split('-')[0], out _)
                 || Compare(version, best?.Version ?? current) <= 0) continue;
-            var asset = release.Assets.FirstOrDefault(a => a.Name == InstallerName(version))
-                ?? release.Assets.FirstOrDefault(a => a.Name == InstallerName(version, legacy: true));
+            var asset = release.Assets.FirstOrDefault(a => a.Name == InstallerName(version));
             if (asset != null) best = new(release.Tag, version, release.Prerelease, asset);
         }
         return best;
@@ -93,7 +92,7 @@ internal sealed record InstallerRelease(string Tag, string Version, bool Preview
     internal async Task DownloadAsync(IProgress<int> progress, Action<string> launch, CancellationToken stop)
     {
         var version = TagPattern.Match(Tag).Groups["version"].Value;
-        if (version.Length == 0 || (Asset.Name != InstallerName(version) && Asset.Name != InstallerName(version, legacy: true))
+        if (version.Length == 0 || Asset.Name != InstallerName(version)
             || Asset.Size is <= 0 or > 536870912 || Asset.Digest is not string digest
             || !Regex.IsMatch(digest, @"\Asha256:[0-9a-fA-F]{64}\z")) throw new InvalidDataException();
 

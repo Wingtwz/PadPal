@@ -1,10 +1,8 @@
 use super::integrity;
-use desktop_controller_shared::protocol::{valid_nonce, AGENT_EXE, LAUNCH_AGENT};
-use desktop_controller_shared::windows::service_config::{
-    installed_config, manager, open_service, ScHandle,
-};
-use desktop_controller_shared::windows::session::SessionUser;
-use desktop_controller_shared::windows::SERVICE_NAME as NAME;
+use padpal_shared::protocol::{valid_nonce, AGENT_EXE, LAUNCH_AGENT};
+use padpal_shared::windows::service_config::{installed_config, manager, open_service, ScHandle};
+use padpal_shared::windows::session::SessionUser;
+use padpal_shared::windows::SERVICE_NAME as NAME;
 use std::{
     ffi::{OsStr, OsString},
     fs, io,
@@ -43,20 +41,20 @@ use windows_sys::{
     },
 };
 
-const INSTALL_PREFIX: &str = "DesktopController-Service";
-const SERVICE_EXE: &str = "desktop-controller-service.exe";
+const INSTALL_PREFIX: &str = "PadPal-Service";
+const SERVICE_EXE: &str = "PadPal-Service.exe";
 const INSTALLED_FILES: &[&str] = &[
     SERVICE_EXE,
     AGENT_EXE,
     "Profile.json",
     "SDL3.dll",
-    "ConfiguratorPath.txt",
+    "ManagerPath.txt",
     "ProtectedDesktops",
     "Instalar-Servicio.ps1",
     "SDL3.previous",
     "SDL3.pending",
 ];
-const APP_DIR: &str = "Desktop Controller";
+const APP_DIR: &str = "PadPal";
 
 fn status(service: &ScHandle) -> io::Result<SERVICE_STATUS> {
     let mut status = SERVICE_STATUS::default();
@@ -87,7 +85,7 @@ pub(crate) use administration::configure;
 fn register(dll: &Path, checked_dll: &[u8]) -> io::Result<()> {
     let agent = std::env::current_exe()?;
     let service_binary = agent.with_file_name(SERVICE_EXE);
-    let manager_path = agent.with_file_name("DesktopController.exe");
+    let manager_path = agent.with_file_name("PadPal.exe");
     let owner = SessionUser::current_sid()?;
     let profile_bytes = include_bytes!("../../../../profiles/Base.json");
     let source = std::str::from_utf8(profile_bytes).map_err(io::Error::other)?;
@@ -155,7 +153,7 @@ fn register(dll: &Path, checked_dll: &[u8]) -> io::Result<()> {
         if !prepared {
             fs::write(directory.join("Profile.json"), profile_bytes)?;
         }
-        fs::write(directory.join("ConfiguratorPath.txt"), manager_path)?;
+        fs::write(directory.join("ManagerPath.txt"), manager_path)?;
         let binary = root.join(SERVICE_EXE);
         let command = service_command(&binary, &nonce, &owner);
         let service = unsafe {
@@ -311,13 +309,11 @@ fn owned_installation(command: &str, program_files: &Path) -> Option<PathBuf> {
     let name = directory.file_name()?.to_str()?;
     let fields: Vec<_> = args.split_ascii_whitespace().collect();
     let launch_nonce = match fields.as_slice() {
-        ["--service", nonce] | [LAUNCH_AGENT, nonce, _] if valid_nonce(nonce) => nonce,
+        [LAUNCH_AGENT, nonce, _] if valid_nonce(nonce) => nonce,
         _ => return None,
     };
-    ((name == APP_DIR && matches!(fields.as_slice(), [LAUNCH_AGENT, _, _]))
-        || name.eq_ignore_ascii_case(INSTALL_PREFIX)
-        || name.eq_ignore_ascii_case(&format!("{INSTALL_PREFIX}-{launch_nonce}")))
-    .then(|| directory.to_owned())
+    (name == APP_DIR || name.eq_ignore_ascii_case(&format!("{INSTALL_PREFIX}-{launch_nonce}")))
+        .then(|| directory.to_owned())
 }
 
 fn clean_installation(directory: &Path, keep_profile: bool) -> io::Result<()> {
@@ -410,7 +406,7 @@ fn known_folder(id: &GUID) -> io::Result<PathBuf> {
 pub(super) fn installed_editor() -> io::Result<PathBuf> {
     Ok(known_folder(&FOLDERID_ProgramFiles)?
         .join(APP_DIR)
-        .join("DesktopController.exe"))
+        .join("PadPal.exe"))
 }
 
 pub(super) fn data_dir(root: &Path) -> PathBuf {
@@ -436,10 +432,10 @@ pub(super) fn sdl_path(root: &Path) -> PathBuf {
 
 const EDITOR_FILES: &[&str] = &[
     AGENT_EXE,
-    "DesktopController.exe",
-    "DesktopController.dll",
-    "DesktopController.deps.json",
-    "DesktopController.runtimeconfig.json",
+    "PadPal.exe",
+    "PadPal.dll",
+    "PadPal.deps.json",
+    "PadPal.runtimeconfig.json",
 ];
 fn install_editor(directory: &Path, source: &Path, owner: &str) -> io::Result<()> {
     let path = directory.join("Editor");
@@ -596,12 +592,9 @@ mod tests {
         let command = service_command(&binary, nonce, "S-1-5-21-1-200");
         let command = String::from_utf16(&command[..command.len() - 1]).unwrap();
         assert_eq!(owned_installation(&command, parent), Some(directory));
-        let legacy = parent.join(INSTALL_PREFIX);
-        let legacy_command = format!(
-            "\"{}\" --service {nonce}",
-            legacy.join(SERVICE_EXE).display()
+        assert!(
+            owned_installation(&command.replace("--launch-agent", "--service"), parent).is_none()
         );
-        assert_eq!(owned_installation(&legacy_command, parent), Some(legacy));
         assert!(owned_installation(&command, Path::new(r"C:\Somewhere Else")).is_none());
         assert!(
             owned_installation(&command.replace("--launch-agent", "--handoff"), parent).is_none()

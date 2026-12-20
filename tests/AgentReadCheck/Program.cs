@@ -1,4 +1,4 @@
-using DesktopController;
+using PadPal;
 using System.Diagnostics;
 
 Localization.English = false;
@@ -110,7 +110,7 @@ if (args is ["--settings", var dll])
             throw new InvalidDataException("SDL source path persisted");
         if (LocalSettings.Load(preferences, out warning) != selection || warning != null)
             throw new InvalidDataException("Preferences");
-        using var stream = typeof(ProfileDraft).Assembly.GetManifestResourceStream("DesktopController.Base.json")!;
+        using var stream = typeof(ProfileDraft).Assembly.GetManifestResourceStream("PadPal.Base.json")!;
         using var document = System.Text.Json.JsonDocument.Parse(stream);
         var draft = new ProfileDraft(AppliedProfile.Parse(document.RootElement));
         draft.Edit(root => root["desktop"]!["vibrateOnToggle"] = false);
@@ -192,7 +192,7 @@ var nonce = Guid.NewGuid().ToString("N");
 if (args is ["--apply-temp"])
 {
     using var probe = Process.Start(new ProcessStartInfo(
-        Path.Combine(AppContext.BaseDirectory, "desktop-controller-agent.exe"), $"--local-apply-probe {nonce} {Environment.ProcessId}")
+        Path.Combine(AppContext.BaseDirectory, "PadPal-Agent.exe"), $"--local-apply-probe {nonce} {Environment.ProcessId}")
         { UseShellExecute = false, CreateNoWindow = true })!;
     using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
     string? instance = null;
@@ -235,7 +235,7 @@ if (args is ["--apply-temp"])
 }
 
 using var child = args is ["--local"] ? Process.Start(new ProcessStartInfo(
-    Path.Combine(AppContext.BaseDirectory, "desktop-controller-agent.exe"), $"--local-read-probe {nonce}")
+    Path.Combine(AppContext.BaseDirectory, "PadPal-Agent.exe"), $"--local-read-probe {nonce}")
     { UseShellExecute = false, CreateNoWindow = true }) : null;
 
 AgentInfo? first = null;

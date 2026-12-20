@@ -1,5 +1,5 @@
 use super::{event_log::event, exe_name, integrity::foreground_pid, tray::input_desktop_is};
-use desktop_controller_shared::windows::session::SessionUser;
+use padpal_shared::windows::session::SessionUser;
 use std::{
     collections::HashMap,
     fs::File,

@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace DesktopController;
+namespace PadPal;
 
 internal record PadAction(string Kind, string Value, string Mode = "Hold", double DeadZone = 20, double Speed = 900, double Acceleration = 1);
 
@@ -9,7 +9,7 @@ internal sealed class AppliedProfile
 {
     private static readonly Lazy<AppliedProfile> EmbeddedBase = new(() =>
     {
-        using var stream = typeof(AppliedProfile).Assembly.GetManifestResourceStream("DesktopController.Base.json")!;
+        using var stream = typeof(AppliedProfile).Assembly.GetManifestResourceStream("PadPal.Base.json")!;
         using var document = JsonDocument.Parse(stream);
         return Parse(document.RootElement);
     });

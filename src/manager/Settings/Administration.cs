@@ -6,14 +6,14 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 
-namespace DesktopController;
+namespace PadPal;
 
 public partial class MainWindow
 {
     private LocalSettings preferences = new();
     private string? notice;
     private bool managing;
-    private const string ServiceKey = @"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\DesktopController";
+    private const string ServiceKey = @"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\PadPal";
     internal static int? StartupMode
     {
         get

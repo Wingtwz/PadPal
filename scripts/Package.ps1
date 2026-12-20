@@ -56,10 +56,10 @@ try {
 } finally { $archive.Dispose() }
 $dll = "$folder\SDL3.dll"
 if ((Get-FileHash -LiteralPath $dll).Hash -ne $sdl.dllSha256) { throw 'SDL3.dll does not match the manifest.' }
-$probe = & "$stage\desktop-controller-agent.exe" --check-sdl $dll
+$probe = & "$stage\PadPal-Agent.exe" --check-sdl $dll
 if ($LASTEXITCODE -ne 0 -or !("$probe".StartsWith("SDL $v | "))) { throw "Incompatible SDL: $probe" }
 Write-Output $probe
-$metadata = (Get-Item -LiteralPath "$stage\DesktopController.dll").VersionInfo
+$metadata = (Get-Item -LiteralPath "$stage\PadPal.dll").VersionInfo
 $releaseVersion = $metadata.ProductVersion
 $productName = $metadata.ProductName
 if ($productName -cnotmatch '^[A-Za-z][A-Za-z0-9]*$') { throw 'Invalid product name.' }

@@ -15,7 +15,7 @@
     <Compile Include="../../src/manager/Updates/InstallerRelease.cs" Link="InstallerRelease.cs"/>
     <Compile Include="../../src/manager/Settings/LocalSettings.cs" Link="LocalSettings.cs"/>
     <Compile Include="../../src/manager/Localization/Localization.cs" Link="Localization.cs"/>
-    <EmbeddedResource Include="../../src/manager/SDL3.json" LogicalName="DesktopController.SDL3.json" />
-    <EmbeddedResource Include="../../profiles/Base.json" LogicalName="DesktopController.Base.json" />
+    <EmbeddedResource Include="../../src/manager/SDL3.json" LogicalName="PadPal.SDL3.json" />
+    <EmbeddedResource Include="../../profiles/Base.json" LogicalName="PadPal.Base.json" />
   </ItemGroup>
 </Project>

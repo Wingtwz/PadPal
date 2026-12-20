@@ -3,7 +3,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 
-namespace DesktopController;
+namespace PadPal;
 
 public partial class MainWindow
 {
@@ -196,7 +196,7 @@ public partial class MainWindow
             Label("Geom · SIL Open Font License 1.1"),
             CommandButton(T("Geom license"), () =>
             {
-                using var stream = typeof(MainWindow).Assembly.GetManifestResourceStream("DesktopController.OFL.txt")!;
+                using var stream = typeof(MainWindow).Assembly.GetManifestResourceStream("PadPal.OFL.txt")!;
                 using var reader = new System.IO.StreamReader(stream);
                 Prompt("Geom", reader.ReadToEnd(), ["Close"]);
             })));

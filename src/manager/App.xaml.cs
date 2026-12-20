@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 
-namespace DesktopController;
+namespace PadPal;
 
 public partial class App : System.Windows.Application
 {
@@ -17,7 +17,7 @@ public partial class App : System.Windows.Application
     protected override async void OnStartup(System.Windows.StartupEventArgs e)
     {
         // Keep the running window independent of the static Start menu shortcut icon.
-        SetCurrentProcessExplicitAppUserModelID("DesktopController.Configurator");
+        SetCurrentProcessExplicitAppUserModelID("PadPal.Manager");
         base.OnStartup(e);
         if (e.Args is ["--check-updates"])
         {
@@ -30,7 +30,7 @@ public partial class App : System.Windows.Application
         {
             try
             {
-                if (DesktopController.MainWindow.StartupMode is 2 or 3 && File.Exists(SdlCheck.Helper))
+                if (PadPal.MainWindow.StartupMode is 2 or 3 && File.Exists(SdlCheck.Helper))
                 {
                     using var start = Process.Start(new ProcessStartInfo(SdlCheck.Helper, "--start-installed")
                     {

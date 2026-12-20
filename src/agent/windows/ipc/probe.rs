@@ -62,7 +62,7 @@ pub(crate) fn apply_probe(nonce: &str, pid: u32) -> Result<(), String> {
     engine.desktop_on = false;
     let mut output = Recorder::default();
     let path = std::env::temp_dir().join(format!(
-        "DesktopController-{}.json",
+        "PadPal-{}.json",
         crate::windows::service_control::nonce().map_err(|e| e.to_string())?
     ));
     File::create_new(&path)
@@ -142,7 +142,7 @@ fn session(pid: u32) -> io::Result<u32> {
 }
 
 fn connect(pid: u32, nonce: &str) -> io::Result<File> {
-    let name = format!(r"\\.\pipe\DesktopController.Probe.{nonce}");
+    let name = format!(r"\\.\pipe\PadPal.Probe.{nonce}");
     // An unprivileged listener must never impersonate the elevated peer.
     let pipe = OpenOptions::new()
         .read(true)

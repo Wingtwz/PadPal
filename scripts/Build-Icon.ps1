@@ -63,5 +63,5 @@ function Write-WindowIcon($name, $taskbarBrush) {
     }
 }
 
-Write-WindowIcon 'DesktopController.ico' $ink
-Write-WindowIcon 'DesktopController.Dark.ico' $light
+Write-WindowIcon 'PadPal.ico' $ink
+Write-WindowIcon 'PadPal.Dark.ico' $light

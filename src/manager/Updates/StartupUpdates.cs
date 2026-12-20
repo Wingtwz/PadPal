@@ -2,7 +2,7 @@ using System.IO;
 using System.Net.Http;
 using System.Text.Json;
 
-namespace DesktopController;
+namespace PadPal;
 
 // Keep the skipped version separate so an open editor cannot overwrite it with stale preferences.
 internal sealed class StartupUpdates(string preferences)

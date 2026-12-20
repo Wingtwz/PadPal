@@ -8,7 +8,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 
-namespace DesktopController;
+namespace PadPal;
 
 internal sealed record GamepadInfo(uint Id, string Name, bool Active, int Kind, int Buttons, int Axes, int Hats,
     int[] Mapped, int[] MappedAxes, bool Rumble, string[] Missing);
@@ -25,7 +25,7 @@ internal sealed partial class AgentClient : IDisposable
     private const int Version = 2;
     private const int MaxFrameBytes = 512 * 1024;
     private const int MaxProfileBytes = 256 * 1024;
-    private const string AgentFile = "desktop-controller-agent.exe";
+    private const string AgentFile = "PadPal-Agent.exe";
     private readonly NamedPipeClientStream pipe;
     private readonly int pid;
     private readonly bool service;
@@ -58,7 +58,7 @@ internal sealed partial class AgentClient : IDisposable
         using var current = Process.GetCurrentProcess();
         int session = current.SessionId;
         // Read/write data + synchronize. Overlapped I/O, SECURITY_IDENTIFICATION only.
-        var handle = CreateFileW($@"\\.\pipe\DesktopController.Agent.{session}", 0x100003, 0, IntPtr.Zero,
+        var handle = CreateFileW($@"\\.\pipe\PadPal.Agent.{session}", 0x100003, 0, IntPtr.Zero,
             3, 0x40000000 | 0x100000 | 0x10000, IntPtr.Zero);
         if (handle.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error());
         try
@@ -87,13 +87,12 @@ internal sealed partial class AgentClient : IDisposable
 
         // For SYSTEM the token may be inaccessible. Pin the protected installation to SCM.
         string? command = Microsoft.Win32.Registry.GetValue(
-            @"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\DesktopController", "ImagePath", null) as string;
+            @"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\PadPal", "ImagePath", null) as string;
         if (string.Equals(Path.GetDirectoryName(folder), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
                 StringComparison.OrdinalIgnoreCase)
-            && (Path.GetFileName(folder).Equals("Desktop Controller", StringComparison.OrdinalIgnoreCase)
-                || Path.GetFileName(folder).Equals("Desktop Controller Alpha", StringComparison.OrdinalIgnoreCase)
-                || Path.GetFileName(folder).StartsWith("DesktopController-Service-", StringComparison.OrdinalIgnoreCase))
-            && command?.StartsWith($"\"{Path.Combine(folder, "desktop-controller-service.exe")}\" --launch-agent ",
+            && (Path.GetFileName(folder).Equals("PadPal", StringComparison.OrdinalIgnoreCase)
+                || Path.GetFileName(folder).StartsWith("PadPal-Service-", StringComparison.OrdinalIgnoreCase))
+            && command?.StartsWith($"\"{Path.Combine(folder, "PadPal-Service.exe")}\" --launch-agent ",
                 StringComparison.OrdinalIgnoreCase) == true)
             return true;
 

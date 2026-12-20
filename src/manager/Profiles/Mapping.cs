@@ -2,7 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 
-namespace DesktopController;
+namespace PadPal;
 
 public partial class MainWindow
 {

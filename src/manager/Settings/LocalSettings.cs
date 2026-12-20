@@ -3,7 +3,7 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text.Json;
 
-namespace DesktopController;
+namespace PadPal;
 
 internal sealed record LocalSettings(string Theme = "Salvia", bool CustomFont = true, bool CustomSdl = false, string Language = "es",
     bool AutoCheckUpdates = true)
@@ -14,13 +14,13 @@ internal sealed record LocalSettings(string Theme = "Salvia", bool CustomFont = 
 
     internal void PublishKeyboard()
     {
-        using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\DesktopController");
+        using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\PadPal");
         if (key.GetValue("KeyboardV1") is not int flags || flags != KeyboardFlags)
             key.SetValue("KeyboardV1", KeyboardFlags, Microsoft.Win32.RegistryValueKind.DWord);
     }
 
     internal static string FileName => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData,
-        Environment.SpecialFolderOption.DoNotVerify), "DesktopController", "Preferences.json");
+        Environment.SpecialFolderOption.DoNotVerify), "PadPal", "Preferences.json");
 
     internal static LocalSettings Load(string path, out string? warning)
     {
@@ -64,7 +64,7 @@ internal sealed record LocalSettings(string Theme = "Salvia", bool CustomFont = 
 
 internal sealed record SdlCheck(string FileName, string Version, string Hash)
 {
-    internal static string Helper => Path.Combine(AppContext.BaseDirectory, "desktop-controller-agent.exe");
+    internal static string Helper => Path.Combine(AppContext.BaseDirectory, "PadPal-Agent.exe");
     internal static string Bundled => Path.Combine(AppContext.BaseDirectory, "SDL", "SDL3.dll");
 
     internal static async Task<SdlCheck> Inspect(string path, CancellationToken stop)
@@ -90,7 +90,7 @@ internal sealed record SdlCheck(string FileName, string Version, string Hash)
         var hash = Convert.ToHexString(await SHA256.HashDataAsync(file, stop));
         if (string.Equals(path, Bundled, StringComparison.OrdinalIgnoreCase))
         {
-            using var manifest = typeof(SdlCheck).Assembly.GetManifestResourceStream("DesktopController.SDL3.json")!;
+            using var manifest = typeof(SdlCheck).Assembly.GetManifestResourceStream("PadPal.SDL3.json")!;
             using var json = JsonDocument.Parse(manifest);
             if (hash != json.RootElement.GetProperty("dllSha256").GetString())
                 throw new InvalidDataException(T("The bundled SDL has changed. Reinstall the app or select another DLL."));

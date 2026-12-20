@@ -1,14 +1,14 @@
 ; Build with scripts/Package.ps1.
 [Setup]
-; Keep the original identity so future updates can recognize existing installations.
-AppId=DesktopControllerAlpha
+; Keep this ID stable across PadPal releases.
+AppId=PadPal
 AppName={#ProductName}
 AppVersion={#ReleaseVersion}
-SetupMutex=Global\DesktopController.Install
+SetupMutex=Global\PadPal.Install
 CloseApplications=yes
-CloseApplicationsFilter=DesktopController.exe,DesktopController.dll
+CloseApplicationsFilter=PadPal.exe,PadPal.dll
 RestartApplications=no
-DefaultDirName={autopf}\Desktop Controller
+DefaultDirName={autopf}\PadPal
 DisableDirPage=yes
 UsePreviousAppDir=no
 DisableProgramGroupPage=yes
@@ -16,8 +16,8 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
 OutputBaseFilename={#ProductName}-{#ReleaseVersion}-x64
-SetupIconFile=..\src\manager\Assets\DesktopController.ico
-UninstallDisplayIcon={app}\DesktopController.exe
+SetupIconFile=..\src\manager\Assets\PadPal.ico
+UninstallDisplayIcon={app}\PadPal.exe
 Compression=lzma2/fast
 SolidCompression=yes
 WizardStyle=modern
@@ -46,14 +46,14 @@ es.SetupServiceError=No se pudo registrar el servicio de {#ProductName}.
 en.SetupServiceError=Could not register the {#ProductName} service.
 
 [Files]
-Source: "{#Payload}\desktop-controller-agent.exe"; DestName: "update-helper.exe"; Flags: dontcopy
+Source: "{#Payload}\PadPal-Agent.exe"; DestName: "PadPal-UpdateHelper.exe"; Flags: dontcopy
 Source: "{#DesktopRuntime}"; DestName: "runtime.exe"; Flags: dontcopy noencryption nocompression
-Source: "{#Payload}\DesktopController.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#Payload}\DesktopController.dll"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#Payload}\DesktopController.deps.json"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#Payload}\DesktopController.runtimeconfig.json"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#Payload}\desktop-controller-agent.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#Payload}\desktop-controller-service.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Payload}\PadPal.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Payload}\PadPal.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Payload}\PadPal.deps.json"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Payload}\PadPal.runtimeconfig.json"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Payload}\PadPal-Agent.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Payload}\PadPal-Service.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Payload}\Fonts\OFL.txt"; DestDir: "{app}\Fonts"; Flags: ignoreversion
 Source: "{#Payload}\SDL\SDL3.dll"; DestDir: "{app}\SDL"; Flags: ignoreversion
 Source: "{#Payload}\SDL\LICENSE.txt"; DestDir: "{app}\SDL"; Flags: ignoreversion; AfterInstall: ActivateUpdate
@@ -64,15 +64,15 @@ Type: dirifempty; Name: "{app}\SDL"
 Type: dirifempty; Name: "{app}"
 
 [Icons]
-Name: "{autoprograms}\{#ProductName}"; Filename: "{app}\DesktopController.exe"
+Name: "{autoprograms}\{#ProductName}"; Filename: "{app}\PadPal.exe"
 
 [Run]
-Filename: "{app}\DesktopController.exe"; Description: "{cm:LaunchProgram,{#ProductName}}"; Flags: postinstall nowait skipifsilent runasoriginaluser; Check: IsFreshInstall
+Filename: "{app}\PadPal.exe"; Description: "{cm:LaunchProgram,{#ProductName}}"; Flags: postinstall nowait skipifsilent runasoriginaluser; Check: IsFreshInstall
 
 [Code]
 const
-  ServiceKey = 'SYSTEM\CurrentControlSet\Services\DesktopController';
-  UninstallKey = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\DesktopControllerAlpha_is1';
+  ServiceKey = 'SYSTEM\CurrentControlSet\Services\PadPal';
+  UninstallKey = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PadPal_is1';
 var
   Updating, Prepared, Activated, Committed, Extracted: Boolean;
 
@@ -85,7 +85,7 @@ function UpdateHelper(Action: String): Boolean;
 var
   Code: Integer;
 begin
-  Result := Exec(ExpandConstant('{tmp}\update-helper.exe'), '--manage-editor upgrade-' + Action,
+  Result := Exec(ExpandConstant('{tmp}\PadPal-UpdateHelper.exe'), '--manage-editor upgrade-' + Action,
     ExpandConstant('{sys}'), SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
 end;
 
@@ -97,18 +97,18 @@ end;
 
 function AgentRunning: Boolean;
 begin
-  Result := CheckForMutexes('Local\DesktopController.ResidentAgent');
+  Result := CheckForMutexes('Local\PadPal.ResidentAgent');
 end;
 
 procedure ActivateUpdate;
 begin
   if not Prepared then Exit;
-  VerifyPayload('DesktopController.exe', '{#GetSHA256OfFile(Payload + "\DesktopController.exe")}');
-  VerifyPayload('DesktopController.dll', '{#GetSHA256OfFile(Payload + "\DesktopController.dll")}');
-  VerifyPayload('DesktopController.deps.json', '{#GetSHA256OfFile(Payload + "\DesktopController.deps.json")}');
-  VerifyPayload('DesktopController.runtimeconfig.json', '{#GetSHA256OfFile(Payload + "\DesktopController.runtimeconfig.json")}');
-  VerifyPayload('desktop-controller-agent.exe', '{#GetSHA256OfFile(Payload + "\desktop-controller-agent.exe")}');
-  VerifyPayload('desktop-controller-service.exe', '{#GetSHA256OfFile(Payload + "\desktop-controller-service.exe")}');
+  VerifyPayload('PadPal.exe', '{#GetSHA256OfFile(Payload + "\PadPal.exe")}');
+  VerifyPayload('PadPal.dll', '{#GetSHA256OfFile(Payload + "\PadPal.dll")}');
+  VerifyPayload('PadPal.deps.json', '{#GetSHA256OfFile(Payload + "\PadPal.deps.json")}');
+  VerifyPayload('PadPal.runtimeconfig.json', '{#GetSHA256OfFile(Payload + "\PadPal.runtimeconfig.json")}');
+  VerifyPayload('PadPal-Agent.exe', '{#GetSHA256OfFile(Payload + "\PadPal-Agent.exe")}');
+  VerifyPayload('PadPal-Service.exe', '{#GetSHA256OfFile(Payload + "\PadPal-Service.exe")}');
   VerifyPayload('SDL\SDL3.dll', '{#GetSHA256OfFile(Payload + "\SDL\SDL3.dll")}');
   VerifyPayload('SDL\LICENSE.txt', '{#GetSHA256OfFile(Payload + "\SDL\LICENSE.txt")}');
   VerifyPayload('Fonts\OFL.txt', '{#GetSHA256OfFile(Payload + "\Fonts\OFL.txt")}');
@@ -150,10 +150,10 @@ var
   ExistingDir: String;
 begin
   Result := CustomMessage('Existing');
-  if CompareText(ExpandConstant('{app}'), ExpandConstant('{autopf}\Desktop Controller')) <> 0 then Exit;
+  if CompareText(ExpandConstant('{app}'), ExpandConstant('{autopf}\PadPal')) <> 0 then Exit;
   if RegQueryStringValue(HKLM64, UninstallKey, 'Inno Setup: App Path', ExistingDir)
     and (ExistingDir <> '') and (CompareText(RemoveBackslashUnlessRoot(ExistingDir), ExpandConstant('{app}')) <> 0)
-    and FileExists(AddBackslash(ExistingDir) + 'DesktopController.exe') then Exit;
+    and FileExists(AddBackslash(ExistingDir) + 'PadPal.exe') then Exit;
   Updating := RegKeyExists(HKLM64, ServiceKey);
   if not HasDesktopRuntime then begin
     Result := CustomMessage('Runtime');
@@ -165,7 +165,7 @@ begin
   end;
   if not Prepared then begin
     if not Extracted then begin
-      ExtractTemporaryFile('update-helper.exe');
+      ExtractTemporaryFile('PadPal-UpdateHelper.exe');
       Extracted := True;
     end;
     Result := CustomMessage('UpgradeError');
@@ -188,7 +188,7 @@ begin
   if Step <> ssPostInstall then Exit;
   if not Activated then RaiseException(CustomMessage('UpgradeError'));
   if not Updating then begin
-    if not Exec(ExpandConstant('{app}\desktop-controller-agent.exe'), '--manage-editor setup',
+    if not Exec(ExpandConstant('{app}\PadPal-Agent.exe'), '--manage-editor setup',
       ExpandConstant('{sys}'), SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
       RaiseException(CustomMessage('SetupServiceError'));
   end;
@@ -208,11 +208,11 @@ begin
   if (EndQuote < 3) or (Command[1] <> '"') then Exit;
   Folder := ExtractFileDir(Copy(Command, 2, EndQuote - 2));
   if CompareText(Folder, ExpandConstant('{app}')) <> 0 then Exit;
-  if not LoadStringFromFile(Folder + '\Data\ConfiguratorPath.txt', PathBytes) then Exit;
-  if CompareText(UTF8Decode(PathBytes), ExpandConstant('{app}\DesktopController.exe')) <> 0 then Exit;
+  if not LoadStringFromFile(Folder + '\Data\ManagerPath.txt', PathBytes) then Exit;
+  if CompareText(UTF8Decode(PathBytes), ExpandConstant('{app}\PadPal.exe')) <> 0 then Exit;
   Arguments := '--unregister-service';
   if KeepProfile then Arguments := '--manage-editor uninstall-keep-profile';
-  if not Exec(ExpandConstant('{app}\desktop-controller-agent.exe'), Arguments,
+  if not Exec(ExpandConstant('{app}\PadPal-Agent.exe'), Arguments,
     ExpandConstant('{sys}'), SW_HIDE, ewWaitUntilTerminated, Code) then Exit;
   Result := Code = 0;
 end;

@@ -80,9 +80,9 @@ fn run_agent(
     let sdl = Sdl::load(dll)?;
     let identity = agent_identity()?;
     let mut tray = Tray::new(profile.desktop_on_start, manager.is_some())?;
-    let stop = KernelHandle::event(w!(r"Local\DesktopController.ManagedStop"), true)?;
-    let vibration = KernelHandle::event(w!(r"Local\DesktopController.VibrationTest"), false)?;
-    let capture = KernelHandle::mutex(w!(r"Local\DesktopController.ControlCapture"))?;
+    let stop = KernelHandle::event(w!(r"Local\PadPal.ManagedStop"), true)?;
+    let vibration = KernelHandle::event(w!(r"Local\PadPal.VibrationTest"), false)?;
+    let capture = KernelHandle::mutex(w!(r"Local\PadPal.ControlCapture"))?;
     let _console = ConsoleHandler::install();
     print!("{identity}");
     if let Some(log) = log {
@@ -112,8 +112,7 @@ fn run_agent(
     let mut keyboard = keyboard::Keyboard::default();
     let mut gamepad_filter = gamepad_filter::Filter::default();
     let mut output = WindowsOutput::default();
-    let protected =
-        service_stop.is_some() && desktop_controller_shared::windows::service_config::automatic();
+    let protected = service_stop.is_some() && padpal_shared::windows::service_config::automatic();
     let mut secure_requested = false;
     let mut lock_input = LockInput::default();
     let mut companion: Option<lock_xinput::Companion> = None;
@@ -629,7 +628,7 @@ fn run_agent(
 }
 
 pub fn run_from_service(nonce: &str, owner: String) -> Result<(), String> {
-    use desktop_controller_shared::protocol::{stop_event_name, valid_nonce};
+    use padpal_shared::protocol::{stop_event_name, valid_nonce};
     if !valid_nonce(nonce) {
         return Err("Invalid service launch identifier.".into());
     }
@@ -642,8 +641,8 @@ pub fn run_from_service(nonce: &str, owner: String) -> Result<(), String> {
     }
     let stop = KernelHandle(handle);
     let data = service_control::data_dir(folder);
-    let image = std::fs::read_to_string(data.join("ConfiguratorPath.txt"))
-        .map_err(|error| error.to_string())?;
+    let image =
+        std::fs::read_to_string(data.join("ManagerPath.txt")).map_err(|error| error.to_string())?;
     let profile = data.join("Profile.json");
     let settings = Profile::load(&profile)?;
     run_agent(
@@ -659,14 +658,14 @@ pub fn run_from_service(nonce: &str, owner: String) -> Result<(), String> {
 
 pub fn run_saved() -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|error| error.to_string())?;
-    let editor = exe.with_file_name("DesktopController.exe");
+    let editor = exe.with_file_name("PadPal.exe");
     if editor.is_file() {
         return Command::new(editor)
             .spawn()
             .map(|_| ())
             .map_err(|error| error.to_string());
     }
-    Err("Missing DesktopController.exe.".into())
+    Err("Missing PadPal.exe.".into())
 }
 
 fn agent_identity() -> Result<String, String> {
@@ -726,7 +725,7 @@ struct ResidentGuard(KernelHandle);
 
 impl ResidentGuard {
     fn acquire() -> Result<Self, String> {
-        let mutex = KernelHandle::mutex(w!(r"Local\DesktopController.ResidentAgent"))?;
+        let mutex = KernelHandle::mutex(w!(r"Local\PadPal.ResidentAgent"))?;
         if mutex.try_acquire() {
             Ok(Self(mutex))
         } else {

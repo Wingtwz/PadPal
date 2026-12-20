@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace DesktopController;
+namespace PadPal;
 
 // Store complete snapshots so editing one binding preserves every unedited property.
 internal sealed class ProfileDraft

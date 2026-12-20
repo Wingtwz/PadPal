@@ -1,7 +1,7 @@
-use desktop_controller_shared::protocol::{
+use padpal_shared::protocol::{
     stop_event_name, valid_nonce, AGENT_EXE, LAUNCH_AGENT, SESSION_AGENT,
 };
-use desktop_controller_shared::windows::{event_log::event, SERVICE_NAME};
+use padpal_shared::windows::{event_log::event, SERVICE_NAME};
 use std::{
     collections::HashSet,
     ffi::OsString,
@@ -184,7 +184,7 @@ fn serve(status: SERVICE_STATUS_HANDLE, config: &LaunchConfig) -> io::Result<()>
     let mut failed = None;
     let mut next_retry = Instant::now();
     // Changing the startup mode restarts the service.
-    let automatic = desktop_controller_shared::windows::service_config::automatic();
+    let automatic = padpal_shared::windows::service_config::automatic();
     while !STOP.load(Relaxed) {
         let session = unsafe { WTSGetActiveConsoleSessionId() };
         if session != NO_SESSION && session != 0 && Instant::now() >= next_retry {
@@ -417,7 +417,7 @@ fn launch_agent(
 }
 
 fn console_logon(session: u32, owner: &str) -> io::Result<Option<(i32, u32)>> {
-    let user = match desktop_controller_shared::windows::session::SessionUser::query(session) {
+    let user = match padpal_shared::windows::session::SessionUser::query(session) {
         Ok(user) => user,
         Err(error) if error.raw_os_error() == Some(ERROR_NO_TOKEN as i32) => return Ok(None),
         Err(error) => return Err(error),

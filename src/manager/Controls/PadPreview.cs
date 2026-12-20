@@ -5,7 +5,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 
-namespace DesktopController;
+namespace PadPal;
 
 
 internal record PadControl(string Id, string Name, int X, int Y, int Radius, int HalfHeight = 0, string? Symbol = null)

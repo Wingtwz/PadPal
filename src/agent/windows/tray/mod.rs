@@ -116,7 +116,7 @@ impl TrayWindow {
         let class = WNDCLASSW {
             hInstance: instance,
             lpfnWndProc: Some(window_proc),
-            lpszClassName: w!("DesktopControllerAgentTray"),
+            lpszClassName: w!("PadPalAgentTray"),
             ..Default::default()
         };
         if unsafe { RegisterClassW(&class) } == 0 {
