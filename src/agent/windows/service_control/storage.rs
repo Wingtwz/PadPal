@@ -173,14 +173,22 @@ pub(super) fn uninstall(root: &Path, keep: bool) -> io::Result<()> {
         }
     }
     remove_empty(&dir)?;
-    if !keep && exists(&program_data(root)?)? {
-        let profile = profile(root, false)?;
-        if exists(&profile)? {
-            fs::remove_file(&profile)?;
+    if !keep {
+        let base = program_data(root)?;
+        if !exists(&base)? {
+            return Ok(());
         }
-        let profiles = profile.parent().unwrap();
-        remove_empty(profiles)?;
-        remove_empty(profiles.parent().unwrap())?;
+        regular(&base, true)?;
+        check_acl(&base)?;
+        let profiles = base.join("Profiles");
+        if exists(&profiles)? {
+            let profile = profile(root, false)?;
+            if exists(&profile)? {
+                fs::remove_file(&profile)?;
+            }
+            remove_empty(&profiles)?;
+        }
+        remove_empty(&base)?;
     }
     Ok(())
 }
@@ -188,6 +196,21 @@ pub(super) fn uninstall(root: &Path, keep: bool) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn uninstall_can_retry_after_the_profile_directory_was_removed() {
+        let temp = std::env::temp_dir().join(nonce().unwrap());
+        let root = temp.join(APP_DIR);
+        fs::create_dir_all(root.join("SDL")).unwrap();
+        let file = profile(&root, true).unwrap();
+        let unrelated = program_data(&root).unwrap().join("keep.txt");
+        fs::write(&unrelated, b"keep").unwrap();
+        fs::remove_dir(file.parent().unwrap()).unwrap();
+        uninstall(&root, false).unwrap();
+        uninstall(&root, false).unwrap();
+        assert_eq!(fs::read(unrelated).unwrap(), b"keep");
+        fs::remove_dir_all(temp).unwrap();
+    }
 
     #[test]
     fn rejects_preexisting_unprotected_directories() {

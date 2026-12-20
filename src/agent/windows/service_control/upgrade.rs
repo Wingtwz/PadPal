@@ -41,38 +41,6 @@ fn target(root: &Path, name: &str) -> io::Result<PathBuf> {
     }
 }
 
-// Older PadPal builds kept both files under Data. Keep those originals until
-// activation succeeds so rollback can always restart the previous agent.
-fn migrate(root: &Path, committed: bool) -> io::Result<()> {
-    let old = root.join("Data");
-    if !exists(&old)? {
-        return Ok(());
-    }
-    regular(&old, true)?;
-    for (name, destination) in [("Profile.json", PROFILE), ("SDL3.dll", CUSTOM)] {
-        let source = old.join(name);
-        if !exists(&source)? {
-            continue;
-        }
-        regular(&source, false)?;
-        let file = target(root, destination)?;
-        if committed {
-            if exists(&file)? && fs::read(&source)? == fs::read(&file)? {
-                fs::remove_file(source)?;
-            }
-        } else if !exists(&file)? {
-            if destination == CUSTOM {
-                storage::custom_dir(root, true)?;
-            }
-            copy_checked(&source, &file)?;
-        }
-    }
-    if committed {
-        storage::remove_empty(&old)?;
-    }
-    Ok(())
-}
-
 fn validate_profile(root: &Path) -> io::Result<()> {
     crate::profile::Profile::load(&storage::profile(root, false)?).map_err(io::Error::other)?;
     Ok(())
@@ -293,7 +261,7 @@ pub(super) fn run(op: &str) -> io::Result<()> {
     let root = parent.join(APP_DIR);
     if op == "upgrade-finish" {
         check_dirs(&root)?;
-        migrate(&root, true)?;
+
         return discard(&root);
     }
     let manager = manager(SC_MANAGER_CONNECT)?;
@@ -377,7 +345,7 @@ fn update(op: &str, parent: &Path, service: Option<&dyn Resident>) -> io::Result
                 regular(&root.join(file), false)?;
             }
             verify_user_data(&root)?;
-            migrate(&root, false)?;
+
             repair_data(&root)?;
             if let Some(s) = service {
                 s.verify(&root)?;
@@ -474,40 +442,26 @@ mod tests {
     }
 
     #[test]
-    fn previous_layout_is_preserved_until_commit_and_restored_on_rollback() {
-        for rollback in [false, true] {
-            let (parent, service) = fixture(true);
-            let root = parent.join(APP_DIR);
-            let old = root.join("Data");
-            fs::create_dir(&old).unwrap();
-            let profile = storage::profile(&root, false).unwrap();
-            let mut original = fs::read(&profile).unwrap();
-            original.push(b' ');
-            fs::write(old.join("Profile.json"), &original).unwrap();
-            fs::remove_file(&profile).unwrap();
-            fs::rename(root.join(CUSTOM), old.join("SDL3.dll")).unwrap();
-            fs::remove_dir(root.join("SDL/Custom")).unwrap();
-            let run = |op| update(op, &parent, Some(&service)).unwrap();
-            run("upgrade-prepare");
-            fs::write(root.join(AGENT_EXE), b"new").unwrap();
-            run("upgrade-activate");
-            assert_eq!(fs::read(&profile).unwrap(), original);
-            assert_eq!(fs::read(root.join(CUSTOM)).unwrap(), b"custom");
-            assert!(old.join("Profile.json").is_file());
-            if rollback {
-                run("upgrade-rollback");
-                assert_eq!(fs::read(old.join("Profile.json")).unwrap(), original);
-                assert_eq!(fs::read(old.join("SDL3.dll")).unwrap(), b"custom");
-                assert!(!profile.exists());
-                assert!(!root.join("SDL/Custom").exists());
-            } else {
-                migrate(&root, true).unwrap();
-                discard(&root).unwrap();
-                assert!(!old.exists());
-                assert_eq!(fs::read(&profile).unwrap(), original);
-            }
-            fs::remove_dir_all(parent).unwrap();
-        }
+    fn updates_ignore_obsolete_data_even_when_custom_sdl_was_removed() {
+        let (parent, service) = fixture(false);
+        let root = parent.join(APP_DIR);
+        let old = root.join("Data");
+        fs::create_dir(&old).unwrap();
+        fs::write(old.join("SDL3.dll"), b"obsolete").unwrap();
+        fs::write(old.join("Profile.json"), b"obsolete").unwrap();
+        fs::remove_file(root.join(CUSTOM)).unwrap();
+        fs::remove_dir(root.join("SDL/Custom")).unwrap();
+        fs::remove_file(storage::profile(&root, false).unwrap()).unwrap();
+        update("upgrade-prepare", &parent, Some(&service)).unwrap();
+        fs::write(root.join(AGENT_EXE), b"new").unwrap();
+        update("upgrade-activate", &parent, Some(&service)).unwrap();
+        discard(&root).unwrap();
+        validate_profile(&root).unwrap();
+        assert_eq!(sdl_path(&root).unwrap(), bundled(&root));
+        assert!(!root.join("SDL/Custom").exists());
+        assert_eq!(fs::read(old.join("SDL3.dll")).unwrap(), b"obsolete");
+        assert_eq!(fs::read(old.join("Profile.json")).unwrap(), b"obsolete");
+        fs::remove_dir_all(parent).unwrap();
     }
 
     #[test]

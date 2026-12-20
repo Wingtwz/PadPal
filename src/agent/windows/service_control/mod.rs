@@ -279,9 +279,9 @@ fn unregister(keep_profile: bool) -> io::Result<()> {
             thread::sleep(Duration::from_millis(100));
         }
     }
-    check(unsafe { DeleteService(service.as_raw()) })?;
-    drop(service);
-    storage::uninstall(&directory, keep_profile)
+    // Keep the registration available for a retry if cleanup fails.
+    storage::uninstall(&directory, keep_profile)?;
+    check(unsafe { DeleteService(service.as_raw()) })
 }
 
 fn owned_installation(command: &str, program_files: &Path) -> Option<PathBuf> {
