@@ -37,6 +37,9 @@ if (args is ["--language"])
             if (actual != (english ? en : es))
                 throw new InvalidDataException($"Unexpected translation: {actual}");
         }
+        Expect(T("PadPal license"), "PadPal license", "Licencia de PadPal");
+        Expect(T("Source code on GitHub"), "Source code on GitHub", "Código fuente en GitHub");
+        Expect(T("Open licenses folder"), "Open licenses folder", "Abrir carpeta de licencias");
         Expect(T("Enable the Desktop layer when PadPal starts."),
             "Enable the Desktop layer when PadPal starts.", "Activa la capa Escritorio al iniciar PadPal.");
         Expect(T("Use the Shift layer while holding its modifier."),
