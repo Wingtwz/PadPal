@@ -1,4 +1,5 @@
 /.tools/
+/target/
 /configurador/**/bin/
 /configurador/**/obj/
 /tests/AgentReadCheck/bin/

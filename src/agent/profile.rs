@@ -499,7 +499,7 @@ fn parse_key(value: &str) -> Result<u16, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const BASE: &str = include_str!("../../agent/Base.json");
+    const BASE: &str = include_str!("../../profiles/Base.json");
 
     #[test]
     fn profile_read_stops_after_the_first_excess_byte() {

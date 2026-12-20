@@ -2,8 +2,8 @@
 param([string]$Destino = (Join-Path $PSScriptRoot 'bin\Release\WPF'))
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
-$target = Join-Path $root 'agent-rust\target\apply'
-cargo build --locked --release --manifest-path (Join-Path $root 'agent-rust\Cargo.toml') --target-dir $target
+$target = Join-Path $root 'target\apply'
+cargo build --locked --release --bins --manifest-path (Join-Path $root 'Cargo.toml') --target-dir $target
 if ($LASTEXITCODE) { throw 'No se pudieron compilar el agente y el servicio.' }
 dotnet build (Join-Path $PSScriptRoot 'DesktopController.csproj') -c Release -o $Destino
 if ($LASTEXITCODE) { throw 'No se pudo compilar el configurador.' }

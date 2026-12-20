@@ -14,6 +14,6 @@
     <Compile Include="../../configurador/LocalSettings.cs" Link="LocalSettings.cs"/>
     <Compile Include="../../configurador/Localization.cs" Link="Localization.cs"/>
     <EmbeddedResource Include="../../configurador/SDL3.json" LogicalName="DesktopController.SDL3.json" />
-    <EmbeddedResource Include="../../agent/Base.json" LogicalName="DesktopController.Base.json" />
+    <EmbeddedResource Include="../../profiles/Base.json" LogicalName="DesktopController.Base.json" />
   </ItemGroup>
 </Project>

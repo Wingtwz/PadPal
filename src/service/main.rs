@@ -1,16 +1,15 @@
 #[cfg(windows)]
-#[path = "../engine.rs"]
+#[path = "../agent/engine.rs"]
 #[allow(dead_code)]
 mod engine;
 #[cfg(windows)]
-#[path = "../profile.rs"]
+#[path = "../agent/profile.rs"]
 #[allow(dead_code)]
 mod profile;
 #[cfg(windows)]
-#[path = "../windows/service_probe.rs"]
 mod service_probe;
 #[cfg(windows)]
-#[path = "../windows/mod.rs"]
+#[path = "../agent/windows/mod.rs"]
 #[allow(dead_code, unused_imports)]
 mod windows;
 

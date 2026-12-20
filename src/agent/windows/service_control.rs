@@ -119,7 +119,7 @@ fn register(dll: &Path, checked_dll: &[u8]) -> io::Result<()> {
     let service_binary = agent.with_file_name(SERVICE_EXE);
     let configurator = agent.with_file_name("DesktopController.exe");
     let owner = SessionUser::current_sid()?;
-    let profile_bytes = include_bytes!("../../../agent/Base.json");
+    let profile_bytes = include_bytes!("../../../profiles/Base.json");
     let source = std::str::from_utf8(profile_bytes).map_err(io::Error::other)?;
     crate::profile::Profile::parse(source).map_err(io::Error::other)?;
     let configurator = std::path::absolute(configurator)?;

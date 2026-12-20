@@ -131,7 +131,7 @@ fn repair_data(root: &Path) -> io::Result<()> {
         }
     }
     if !exists(&profile)? {
-        fs::write(&profile, include_bytes!("../../../../agent/Base.json"))?;
+        fs::write(&profile, include_bytes!("../../../../profiles/Base.json"))?;
     }
     let path = root.join("Data/ConfiguratorPath.txt");
     if exists(&path)? {
@@ -453,7 +453,7 @@ mod tests {
         }
         fs::write(
             root.join("Data/Profile.json"),
-            include_bytes!("../../../../agent/Base.json"),
+            include_bytes!("../../../../profiles/Base.json"),
         )
         .unwrap();
         fs::write(root.join("Data/ConfiguratorPath.txt"), editor_path(&root)).unwrap();
@@ -490,7 +490,7 @@ mod tests {
             assert_eq!(fs::read(sdl_path(&root)).unwrap(), b"custom");
             assert_eq!(
                 fs::read(root.join("Data/Profile.json")).unwrap(),
-                include_bytes!("../../../../agent/Base.json")
+                include_bytes!("../../../../profiles/Base.json")
             );
             assert_eq!(fs::read(root.join("user.txt")).unwrap(), b"keep");
             assert!(!root.join(SNAPSHOT).exists());

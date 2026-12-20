@@ -303,7 +303,7 @@ mod tests {
     #[test]
     fn disabled_setting_and_manual_off_never_enable_output() {
         let mut fg = Foreground::default();
-        let mut profile = Profile::parse(include_str!("../../../agent/Base.json")).unwrap();
+        let mut profile = Profile::parse(include_str!("../../../profiles/Base.json")).unwrap();
         profile.pause_on_fullscreen = false;
         fg.refresh(0, &profile, Instant::now());
         assert!(fg.next_check.is_none());

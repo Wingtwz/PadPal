@@ -151,7 +151,11 @@ mod tests {
         let profile = root.join("Profile.json");
         let portable = root.join("DesktopController.exe");
         fs::write(&portable, []).unwrap();
-        fs::write(root.join("ConfiguratorPath.txt"), portable.to_str().unwrap()).unwrap();
+        fs::write(
+            root.join("ConfiguratorPath.txt"),
+            portable.to_str().unwrap(),
+        )
+        .unwrap();
         assert!(!Editor::installed(&profile).available());
         let protected = root.join("Editor").join("DesktopController.exe");
         fs::create_dir(root.join("Editor")).unwrap();

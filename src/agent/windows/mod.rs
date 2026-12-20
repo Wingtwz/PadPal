@@ -60,6 +60,10 @@ fn development_flag_matches_version() {
     assert!(!is_dev_version("0.1.3-beta.1"));
 }
 
+#[allow(
+    dead_code,
+    reason = "Only the service calls this module through the shared Windows code"
+)]
 mod admin_windows;
 mod editor;
 mod gamepad_filter;

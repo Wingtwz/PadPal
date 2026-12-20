@@ -21,7 +21,7 @@ use windows_sys::Win32::{
 /// Exercise the production server without opening SDL, the service or Windows output.
 pub(crate) fn read_probe(test_name: Option<&str>) -> Result<(), String> {
     let profile =
-        Profile::parse(include_str!("../../../agent/Base.json").trim_start_matches('\u{feff}'))?;
+        Profile::parse(include_str!("../../../profiles/Base.json").trim_start_matches('\u{feff}'))?;
     let queries = match test_name {
         Some(name) => super::ipc::listen_test(&profile.source, name, None, Default::default()),
         None => {

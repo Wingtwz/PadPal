@@ -291,7 +291,7 @@ mod tests {
                 self.pointer_attempts == 2
             }
         }
-        let profile = Profile::parse(include_str!("../../agent/Base.json")).unwrap();
+        let profile = Profile::parse(include_str!("../../profiles/Base.json")).unwrap();
         let mut engine = Engine::new(&profile);
         engine.pressed = vec![17, 13];
         let mut sink = Sink::default();
