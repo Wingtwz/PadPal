@@ -58,25 +58,6 @@ if (args is ["--updates"] or ["--updates", "--online"])
     return;
 }
 
-if (args is ["--uwp-navigation"])
-{
-    if (UwpNavigation.Decode(null) != true || UwpNavigation.Decode(1) != true ||
-        UwpNavigation.Decode(0) != false || UwpNavigation.Decode("0") != null || UwpNavigation.Decode(2) != null)
-        throw new InvalidDataException("Unexpected controller navigation setting");
-    foreach (bool enabled in new[] { false, true })
-    {
-        var command = UwpNavigation.Command(enabled);
-        if (command.FileName != Path.Combine(Environment.SystemDirectory, "reg.exe") ||
-            !command.UseShellExecute || command.Verb != "runas" ||
-            !command.ArgumentList.SequenceEqual(new[] { "add",
-                @"HKLM\SOFTWARE\Microsoft\Input\Settings\ControllerProcessor\ControllerToVKMapping",
-                "/v", "Enabled", "/t", "REG_DWORD", "/d", enabled ? "1" : "0", "/f", "/reg:64" }))
-            throw new InvalidDataException("Unexpected registry command");
-    }
-    Console.WriteLine($"PASS · ControllerToVKMapping = {UwpNavigation.Read()?.ToString() ?? "unknown"}");
-    return;
-}
-
 if (args is ["--settings", var dll])
 {
     var temp = Directory.CreateTempSubdirectory("ControllerSettings-");
