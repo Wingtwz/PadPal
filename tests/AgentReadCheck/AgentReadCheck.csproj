@@ -7,6 +7,9 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../src/manager/Controls/KeyboardPicker/WindowsKeyboard.cs" Link="WindowsKeyboard.cs"/>
+    <Compile Include="../../src/manager/Controls/KeyboardPicker/KeyboardLayout.cs" Link="KeyboardLayout.cs"/>
+    <Compile Include="../../src/manager/Controls/KeyboardPicker/KeyboardSelection.cs" Link="KeyboardSelection.cs"/>
     <Compile Include="../../src/manager/ProductInfo.cs" Link="ProductInfo.cs"/>
     <Compile Include="../../src/manager/Agent/AgentClient.cs" Link="AgentClient.cs"/>
     <Compile Include="../../src/manager/Profiles/AppliedProfile.cs" Link="AppliedProfile.cs"/>

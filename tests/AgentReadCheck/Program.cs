@@ -3,6 +3,85 @@ using System.Diagnostics;
 
 Localization.English = false;
 
+if (args is ["--keyboard-picker"])
+{
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern int GetKeyboardLayoutList(int count, [System.Runtime.InteropServices.Out] nint[] layouts);
+    var handles = new nint[64];
+    int count = GetKeyboardLayoutList(handles.Length, handles);
+    if (count < 1) throw new InvalidDataException("No Windows keyboard layout");
+    foreach (var handle in handles.Take(count))
+    foreach (bool english in new[] { false, true })
+    {
+        var input = new WindowsKeyboard(handle);
+        var layout = KeyboardLayout.Build(english, input);
+        Console.WriteLine($"{handle:X} {input.Language} ISO={input.Iso} {string.Join(" ", layout.Where(k => k.Y is 1.3 or 3.3).Take(29).Select(k => k.Label))}");
+        KeyboardKey Key(int vk) => layout.First(k => k.Vk == vk);
+        void Check(bool ok)
+        {
+            if (!ok) throw new InvalidDataException("Keyboard selection failed");
+        }
+        Check(Key(20).Label == (english ? "Caps Lock" : "Bloq Mayús"));
+        if ((handle & 0xffff) == 0x0c0a) Check(Key(192).Label == "Ñ" && input.Iso);
+        Check(KeyboardLayout.Build(english, input, true).Any(k => k.X == 1.25 && k.Y == 4.3));
+        Check(!KeyboardLayout.Build(english, input, false).Any(k => k.X == 1.25 && k.Y == 4.3));
+        var retained = new KeyboardSelection(KeyboardPickerMode.Combination);
+        retained.Initialize(KeyboardLayout.Build(english, input, false), "Ctrl+Oem102", null);
+        Check(retained.Value == "Ctrl+Oem102");
+        Check(layout.All(k => k.X + k.Width <= 22.71 && k.Y + k.Height <= 7.61));
+        var single = new KeyboardSelection(KeyboardPickerMode.SingleKey);
+        single.Click(Key(144));
+        Check(single.Vk == 144 && single.Highlight(Key(144)));
+        single.Physical(27, []);
+        Check(single.Vk == 27 && !single.Highlight(Key(144)));
+        single.Clear();
+        Check(single.Vk == null && single.CanAccept);
+        var chord = new KeyboardSelection(KeyboardPickerMode.Combination);
+        chord.Click(Key(162));
+        chord.Physical(67, []);
+        Check(chord.Value == "Ctrl+C");
+        chord.Physical(67, [162]);
+        Check(chord.Value == "Ctrl+C");
+        chord.Click(Key(163));
+        Check(chord.Value == "C");
+        chord.Physical(135, [160, 162]);
+        Check(chord.Value == "Ctrl+Shift+F24");
+        chord.Initialize(layout, "Ctrl+NumLock", null);
+        Check(chord.Highlight(Key(144)) && chord.Value == "Ctrl+NumLock");
+        chord.Clear();
+        Check(!chord.CanAccept);
+        chord.Click(Key(65));
+        chord.Click(Key(66));
+        chord.Click(Key(162));
+        Check(chord.Value == "Ctrl+A+B");
+        chord.Click(Key(65));
+        Check(chord.Value == "Ctrl+B");
+        chord.Clear();
+        chord.Physical(66, [162, 65, 66]);
+        Check(chord.Value == "Ctrl+A+B");
+        chord.Physical(113, [112, 113]);
+        Check(chord.Value == "F1+F2");
+        chord.Initialize(layout, "Ctrl+A+B+VolumeUp", null);
+        Check(chord.Value == "Ctrl+A+B+VolumeUp");
+        chord.Clear();
+        foreach (int vk in new[] { 162, 65, 66, 67, 68, 69 }) chord.Click(Key(vk));
+        Check(chord.LimitReached && chord.Value == "Ctrl+A+B+C+D");
+        chord.Click(Key(68));
+        chord.Click(Key(69));
+        Check(!chord.LimitReached && chord.Value == "Ctrl+A+B+C+E");
+        chord.Clear();
+        chord.Physical(68, [162, 65, 66, 67]);
+        chord.Physical(69, [162, 65, 66, 67, 68]);
+        Check(chord.LimitReached && chord.Value == "Ctrl+A+B+C+D");
+        chord.Initialize(layout, "Ctrl+A+B+C+D+E", null);
+        Check(!chord.CanAccept && chord.Value == "Ctrl+A+B+C+D+E");
+        chord.Click(Key(69));
+        Check(chord.CanAccept && !chord.LimitReached);
+    }
+    Console.WriteLine("PASS");
+    return;
+}
+
 if (args is ["--import-profile", var helperPath, var importFile])
 {
     var draft = new ProfileDraft(AppliedProfile.Base);
