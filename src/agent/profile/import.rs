@@ -156,6 +156,7 @@ pub(crate) fn merge(current: &str, bytes: &[u8]) -> Result<(Value, bool), String
         }
     }
     let shortcuts = fields(&["/desktop/toggle", "/shift/modifier", "/shift/enabled"]);
+    apply(&mut out, fields(&["/shift/keyboardKey"]));
     apply(&mut out, shortcuts);
 
     if let Some(s) = src.get("foregroundSuspension").filter(|s| s.is_object()) {

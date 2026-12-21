@@ -10,6 +10,7 @@ pub struct Engine {
     pub(crate) profile: Profile,
     pub desktop_on: bool,
     pub shift_on: bool,
+    pub shift_key_down: bool,
     previous: Vec<bool>,
     initialized: bool,
     shortcut_latched: bool,
@@ -28,6 +29,7 @@ impl Engine {
             profile: profile.clone(),
             desktop_on: profile.desktop_on_start,
             shift_on: profile.shift_enabled,
+            shift_key_down: false,
             previous: vec![false; profile.controls.len()],
             initialized: false,
             shortcut_latched: false,
@@ -49,9 +51,7 @@ impl Engine {
         commit: impl FnOnce() -> Result<(), &'static str>,
     ) -> Result<(), &'static str> {
         next.desktop_on = self.desktop_on;
-        if self.profile.shift_enabled == next.profile.shift_enabled
-            && !next.profile.shift.is_empty()
-        {
+        if self.profile.shift_enabled == next.profile.shift_enabled && next.profile.has_shift() {
             next.shift_on = self.shift_on;
         }
         if !self.release_inputs(output) {
@@ -64,8 +64,9 @@ impl Engine {
 
     pub fn shift_active(&self, down: &[bool]) -> bool {
         self.shift_on
-            && !self.profile.shift.is_empty()
-            && self.profile.shift.iter().all(|&index| down[index])
+            && ((self.profile.shift_key.is_some() && self.shift_key_down)
+                || (!self.profile.shift.is_empty()
+                    && self.profile.shift.iter().all(|&index| down[index])))
     }
 
     fn release_inputs(&mut self, output: &mut impl Output) -> bool {
@@ -456,6 +457,32 @@ mod tests {
         engine.reset(&mut output);
         assert_eq!(engine.keyboard_trigger(&down, false), None);
         assert!(engine.desktop_on);
+    }
+
+    #[test]
+    fn keyboard_shift_is_an_alternative_to_the_whole_chord() {
+        let json = r#"{"version":1,"name":"Test",
+            "desktop":{"enabled":false,"toggle":["button:0"],"bindings":{}},
+            "shift":{"enabled":true,"keyboardKey":145,"modifier":["button:1","button:2"],"bindings":{
+                "button:3":{"type":"keyboard","keys":["Enter"],"mode":"hold"}}}}"#;
+        let profile = Profile::parse(json).unwrap();
+        let mut engine = Engine::new(&profile);
+        let partial = [false, true, false, false];
+        assert!(!engine.shift_active(&partial));
+        engine.shift_key_down = true;
+        assert!(engine.shift_active(&partial));
+        engine.shift_key_down = false;
+        assert!(engine.shift_active(&[false, true, true, false]));
+        assert!(!engine.shift_active(&partial));
+        let only = json.replace(r#""modifier":["button:1","button:2"],"#, "");
+        let profile = Profile::parse(&only).unwrap();
+        assert!(profile.has_shift() && profile.control_is_needed(1, false));
+        let mut engine = Engine::new(&profile);
+        engine.shift_key_down = true;
+        assert!(engine.shift_active(&[false; 2]));
+        engine.shift_on = false;
+        assert!(!engine.shift_active(&[false; 2]));
+        assert!(Profile::parse(&only.replace("145", "255")).is_err());
     }
 
     #[test]

@@ -182,6 +182,7 @@ internal static class Localization
         "Clear selection" => "Limpiar selección",
         "Click or press one key. Clear the selection to disable it." => "Haz clic en una tecla o púlsala en el teclado. Limpia la selección para desactivarla.",
         "Unsupported key. Press another key." => "Tecla no admitida. Pulsa otra tecla.",
+        "Hold to activate Shift. PadPal blocks this key on all keyboards while the gamepad is connected and Shift is enabled." => "Mantén la tecla pulsada para activar Shift. PadPal la bloquea en todos los teclados mientras el mando esté conectado y Shift esté habilitado.",
         "Import profile" => "Importar perfil",
         "Load a JSON file into the draft. Review or undo the changes before saving." => "Carga un archivo JSON en el borrador. Puedes revisar o deshacer los cambios antes de guardar.",
         "JSON profile|*.json" => "Perfil JSON|*.json",

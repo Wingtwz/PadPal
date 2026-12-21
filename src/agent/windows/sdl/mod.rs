@@ -454,7 +454,7 @@ impl Gamepad<'_> {
         for &index in &profile.shift {
             let control = &profile.controls[index];
             if self.resolve(control).is_none() {
-                unavailable.push(format!("Shift disabled: {control:?}"));
+                unavailable.push(format!("Shift gamepad modifier unavailable: {control:?}"));
                 shift_available = false;
             }
         }

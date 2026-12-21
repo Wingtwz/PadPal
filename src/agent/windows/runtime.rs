@@ -82,7 +82,7 @@ fn run_agent(
     let mut tray = Tray::new(
         profile.desktop_on_start,
         manager.is_some(),
-        (!profile.shift.is_empty()).then_some(profile.shift_enabled),
+        profile.has_shift().then_some(profile.shift_enabled),
     )?;
     let stop = KernelHandle::event(w!(r"Local\PadPal.ManagedStop"), true)?;
     let vibration = KernelHandle::event(w!(r"Local\PadPal.VibrationTest"), false)?;
@@ -384,6 +384,15 @@ fn run_agent(
         } else {
             lock_button = None;
         }
+        let key = engine.profile.shift_key.filter(|_| {
+            engine.shift_on
+                && normal
+                && output_ready
+                && device.is_some()
+                && !keyboard.is_open()
+                && !locked
+        });
+        engine.shift_key_down = gamepad_filter.shift_key(key);
         let mut effective = false;
         let mut paused = false;
         let mut fullscreen_paused = false;
@@ -508,7 +517,7 @@ fn run_agent(
                         scroll.reset();
                         engine.replace(next, &mut output, || staged.commit())?;
                         tray.set_shift_enabled(
-                            (!engine.profile.shift.is_empty()).then_some(engine.shift_on),
+                            engine.profile.has_shift().then_some(engine.shift_on),
                         );
                         if let (Some(pad), Some(readers)) = (&mut device, readers) {
                             pad.readers = readers;

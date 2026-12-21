@@ -5,6 +5,7 @@
 ### Added
 
 - Choose up to five keys for a Desktop or Shift binding by clicking the visual keyboard or pressing the keys together. The picker follows the active Windows keyboard layout and lets you switch between ISO and ANSI.
+- Set an optional keyboard key as an alternative Shift modifier in **General → Advanced**.
 
 ### Changed
 

@@ -34,6 +34,7 @@ pub struct Profile {
     pub toggle: Vec<usize>,
     pub toggle_hold_ms: u64,
     pub shift_enabled: bool,
+    pub shift_key: Option<u16>,
     pub shift: Vec<usize>,
     pub desktop: HashMap<usize, Action>,
     pub shift_map: HashMap<usize, Action>,
@@ -95,6 +96,8 @@ struct Desktop {
 struct Shift {
     enabled: bool,
     modifier: Option<Modifier>,
+    #[serde(rename = "keyboardKey")]
+    keyboard_key: Option<u16>,
     bindings: Bindings,
 }
 
@@ -268,6 +271,12 @@ impl Profile {
         if !(300..=2000).contains(&doc.desktop.toggle_hold_ms) {
             return Err("Desktop hold time must be between 300 and 2000 ms.".into());
         }
+        if let Some(vk) = doc.shift.keyboard_key {
+            if !matches!(vk, 0x08..=0x09 | 0x0c..=0x0d | 0x13..=0x14 | 0x1b | 0x20..=0x28 | 0x2c..=0x2e | 0x30..=0x39 | 0x41..=0x5a | 0x5d | 0x60..=0x87 | 0x90..=0x91 | 0xa0..=0xb7 | 0xba..=0xc0 | 0xdb..=0xdf | 0xe2)
+            {
+                return Err("Invalid Shift keyboard key.".into());
+            }
+        }
         let dedicated = doc.dedicated_sticks;
         let mut profile = Self {
             source: source.to_owned(),
@@ -279,6 +288,7 @@ impl Profile {
             toggle: vec![],
             toggle_hold_ms: doc.desktop.toggle_hold_ms,
             shift_enabled: doc.shift.enabled,
+            shift_key: doc.shift.keyboard_key,
             shift: vec![],
             desktop: HashMap::new(),
             shift_map: HashMap::new(),
@@ -296,7 +306,7 @@ impl Profile {
         let modifiers = match doc.shift.modifier {
             Some(Modifier::Single(id)) => vec![id],
             Some(Modifier::Chord(ids)) if (1..=2).contains(&ids.len()) => ids,
-            None if !doc.shift.enabled => Vec::new(),
+            None if !doc.shift.enabled || doc.shift.keyboard_key.is_some() => Vec::new(),
             _ => return Err("Choose one or two distinct buttons for Shift.".into()),
         };
         let mut named_shift = Vec::new();
@@ -362,9 +372,14 @@ impl Profile {
         Ok(profile)
     }
 
+    pub fn has_shift(&self) -> bool {
+        self.shift_key.is_some() || !self.shift.is_empty()
+    }
+
     pub fn control_is_needed(&self, index: usize, available_shift: bool) -> bool {
         self.desktop.contains_key(&index)
             || self.toggle.contains(&index)
+            || (self.shift_key.is_some() && self.shift_map.contains_key(&index))
             || (available_shift
                 && (self.shift.contains(&index) || self.shift_map.contains_key(&index)))
     }

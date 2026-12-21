@@ -161,6 +161,34 @@ public partial class MainWindow
         finally { managing = false; Navigate(0); }
     }
 
+    private void AddShiftKey(Window popup, StackPanel box)
+    {
+        string Caption() => T("Shift key") + " · " + (Preview.ShiftKey is int vk
+            ? KeyboardPicker.KeyLabel(vk) : T("Off"));
+        var button = new Button { Content = Caption(), IsEnabled = Editable, Margin = new Thickness(0, 16, 0, 6) };
+        void Assign(int? vk)
+        {
+            Change(d => d.Edit(root =>
+            {
+                var shift = root["shift"]!.AsObject();
+                if (vk is int code) shift["keyboardKey"] = code;
+                else
+                {
+                    shift.Remove("keyboardKey");
+                    if (shift["modifier"] == null) shift["enabled"] = false;
+                }
+            }), rebuild: false);
+            button.Content = Caption();
+        }
+        button.Click += (_, _) =>
+        {
+            if (PickKeys(popup, KeyboardPickerMode.SingleKey, vk: Preview.ShiftKey) is { } result)
+                Assign(result.Vk);
+        };
+        box.Children.Add(button);
+        box.Children.Add(Label(T("Hold to activate Shift. PadPal blocks this key on all keyboards while the gamepad is connected and Shift is enabled."), 14));
+    }
+
     private void Advanced()
     {
         bool import = false;
@@ -174,6 +202,7 @@ public partial class MainWindow
                 importButton.Margin = new Thickness(0, 0, 0, 6);
                 box.Children.Add(importButton);
                 box.Children.Add(Label(T("Load a JSON file into the draft. Review or undo the changes before saving."), 14));
+                AddShiftKey(popup, box);
             }, separateLastAction: true);
         if (import) { ImportProfile(); return; }
         if (action == "Reset")
