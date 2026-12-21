@@ -27,6 +27,8 @@ Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
 Name: "en"; MessagesFile: "compiler:Default.isl"
 
 [CustomMessages]
+es.Changelog=Historial de cambios (en inglés)
+en.Changelog=Changelog
 es.Existing=Comprueba la ruta de instalación y que no haya otra copia de {#ProductName} instalada.
 en.Existing=Check the installation path and make sure no other copy of {#ProductName} is installed.
 es.AgentRunning=El agente de {#ProductName} sigue activo. Haz clic derecho en su icono del área de notificación, selecciona «Detener {#ProductName}» y vuelve a intentarlo.
@@ -46,6 +48,7 @@ es.SetupServiceError=No se pudo registrar el servicio de {#ProductName}.
 en.SetupServiceError=Could not register the {#ProductName} service.
 
 [Files]
+Source: "{#Payload}\Changelog.txt"; Flags: dontcopy
 Source: "{#Payload}\PadPal-Agent.exe"; DestName: "PadPal-UpdateHelper.exe"; Flags: dontcopy
 Source: "{#DesktopRuntime}"; DestName: "runtime.exe"; Flags: dontcopy noencryption nocompression
 Source: "{#Payload}\PadPal.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -77,6 +80,25 @@ const
   UninstallKey = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PadPal_is1';
 var
   Updating, Prepared, Activated, Committed, Extracted: Boolean;
+
+function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo,
+  MemoComponentsInfo, MemoGroupInfo, MemoTasksInfo: String): String;
+var
+  History: TStringList;
+begin
+  Result := '';
+  if WizardSilent then Exit;
+  if not FileExists(ExpandConstant('{tmp}\Changelog.txt')) then
+    ExtractTemporaryFile('Changelog.txt');
+  History := TStringList.Create;
+  try
+    History.LoadFromFile(ExpandConstant('{tmp}\Changelog.txt'));
+    Result := CustomMessage('Changelog') + '  -  {#ProductName} {#ReleaseVersion}' +
+      NewLine + NewLine + History.Text;
+  finally
+    History.Free;
+  end;
+end;
 
 function IsFreshInstall: Boolean;
 begin

@@ -44,6 +44,14 @@ $zip = Get-VerifiedDependency "https://github.com/libsdl-org/SDL/releases/downlo
 $runtime = Get-VerifiedDependency 'https://builds.dotnet.microsoft.com/dotnet/WindowsDesktop/10.0.16/windowsdesktop-runtime-10.0.16-win-x64.exe' '1E4789B5CAE57483BF4F2F1E8FE7580E0FEC466FB440EEFD39230765B2EED77F32BCBE661CA3BC68450446FFB082798C3E628A0388F53096A738A464BF13D58D' SHA512
 
 & "$PSScriptRoot\Build.ps1" -Destination $stage -Offline:$Offline
+# Convert the repository changelog to plain text for Setup's scrollable Ready memo.
+$history = Get-Content -LiteralPath "$root\CHANGELOG.md" -Encoding UTF8 |
+    Where-Object { $_ -notmatch '^# ' -and $_ -notmatch '^\[[^\]]+\]:' } |
+    ForEach-Object {
+        $_ -replace '^## \[([^\]]+)\]', '$1' -replace '^### (.+)$', '$1:' -replace '\*\*|`', '' -replace '^- ', "$([char]0x2022) "
+    }
+[IO.File]::WriteAllText("$stage\Changelog.txt", ($history -join "`r`n").Trim(), [Text.UTF8Encoding]::new($true))
+
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $folder = [IO.Directory]::CreateDirectory("$stage\SDL").FullName
 $licenses = [IO.Directory]::CreateDirectory("$stage\Licenses").FullName
