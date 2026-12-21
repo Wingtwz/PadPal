@@ -356,34 +356,43 @@ public partial class MainWindow
                 Hint(T("Reserved for a shortcut. Change the shortcut to assign an action."));
                 return;
             }
-            Choice(T("Action"), ["Unassigned", "Keyboard", "Mouse", "Media", "On-screen keyboard"], action?.Kind ?? "Unassigned",
-                kind => Bind(kind switch
+            Choice(T("Action"), ["Unassigned", "Keyboard", "Mouse", "Open virtual keyboard"], action?.Kind ?? "Unassigned",
+                kind =>
                 {
-                    "Keyboard" => new("Keyboard", "Enter"),
-                    "Mouse" => new("Mouse", "Left click"),
-                    "Media" => new("Media", AppliedProfile.MediaKeys.Keys.First(), "Tap"),
-                    "On-screen keyboard" => new("On-screen keyboard", "Keyboard"),
-                    _ => null
-                }));
+                    if (kind == "Keyboard")
+                    {
+                        if (PickKeys(this, KeyboardPickerMode.Combination) is { } result)
+                        {
+                            bool media = AppliedProfile.MediaKeys.Values.Contains(result.Value);
+                            Bind(new("Keyboard", result.Value, media ? "Tap" : "Hold"));
+                        }
+                        else Navigate(layer);
+                        return;
+                    }
+                    Bind(kind switch
+                    {
+                        "Mouse" => new("Mouse", "Left click"),
+                        "Open virtual keyboard" => new(kind, kind),
+                        _ => null
+                    });
+                });
             if (action?.Kind == "Keyboard")
             {
                 Field(T("Key"));
-                var key = CommandButton(action.Value, () =>
+                var key = CommandButton("", () =>
                 {
-                    if (CaptureKeys() is string keys) Bind(action with { Value = keys });
+                    if (PickKeys(this, KeyboardPickerMode.Combination, action.Value) is { } result)
+                        Bind(action with { Value = result.Value });
                 }, Editable);
-                key.HorizontalContentAlignment = HorizontalAlignment.Left;
+                string shortcut = AppliedProfile.KeyboardLabel(action.Value);
+                key.Content = new TextBlock { Text = shortcut, TextWrapping = TextWrapping.Wrap };
+                key.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+                System.Windows.Automation.AutomationProperties.SetName(key, shortcut);
                 editor.Children.Add(key);
                 Choice(T("Mode"), ["Hold", "Tap"], action.Mode, mode => Bind(action with { Mode = mode }));
                 Hint(action.Mode == "Hold" ? T("The key is released when you release the button.") : T("Each tap sends one keystroke."));
             }
-            else if (action?.Kind == "Media")
-            {
-                Choice(T("Function"), [.. AppliedProfile.MediaKeys.Keys], action.Value, value => Bind(action with { Value = value }));
-                Hint(AppliedProfile.MediaKeys[action.Value] is "BrowserBack" or "BrowserForward"
-                    ? T("Navigate the active app’s history if it supports navigation keys.")
-                    : T("Each tap sends a media key to Windows."));
-            }
+
             else if (action?.Kind == "Mouse")
                 Choice(T("Button"), ["Left click", "Right click", "Middle click"], action.Value, button => Bind(action with { Value = button }));
         }

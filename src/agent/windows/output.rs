@@ -45,7 +45,7 @@ impl WindowsOutput {
 impl Output for WindowsOutput {
     fn key(&mut self, key: u16, pressed: bool) -> bool {
         let mut flags = if pressed { 0 } else { KEYEVENTF_KEYUP };
-        if matches!(key, 0x5b | 0x2d..=0x2e | 0x21..=0x28 | 0xa6 | 0xa7 | 0xad..=0xb3) {
+        if matches!(key, 0x5b | 0x5d | 0x6f | 0x90 | 0xa5 | 0x2c..=0x2e | 0x21..=0x28 | 0xa6 | 0xa7 | 0xad..=0xb3) {
             flags |= KEYEVENTF_EXTENDEDKEY;
         }
         let mut input = INPUT {

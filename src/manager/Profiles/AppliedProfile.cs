@@ -29,14 +29,16 @@ internal sealed class AppliedProfile
         ["Browser forward"] = "BrowserForward"
     };
 
+    internal static string KeyboardLabel(string value) => string.Join(" + ",
+        value.Split('+', StringSplitOptions.TrimEntries).Select(token =>
+            MediaKeys.FirstOrDefault(pair => pair.Value.Equals(token, StringComparison.OrdinalIgnoreCase)).Key
+                is string label ? T(label) : token));
+
     private static PadAction ReadKeyboard(JsonElement action)
     {
         var keys = action.GetProperty("keys");
         bool tap = action.GetProperty("mode").GetString() == "tap";
-        if (tap && keys.GetArrayLength() == 1)
-            foreach (var (label, code) in MediaKeys)
-                if (code.Equals(keys[0].GetString()?.Trim(), StringComparison.OrdinalIgnoreCase))
-                    return new("Media", label, "Tap");
+
         return new("Keyboard", string.Join("+", keys.EnumerateArray().Select(key => key.GetString())),
             tap ? "Tap" : "Hold");
     }
@@ -146,7 +148,7 @@ internal sealed class AppliedProfile
                 profile.Actions[(layer, Id(binding.Name))] = action.GetProperty("type").GetString() switch
                 {
                     "keyboard" => ReadKeyboard(action),
-                    "onScreenKeyboard" => new("On-screen keyboard", "Keyboard"),
+                    "onScreenKeyboard" => new("Open virtual keyboard", "Open virtual keyboard"),
                     "mouse" => new("Mouse", action.GetProperty("button").GetString() switch { "left" => "Left click", "middle" => "Middle click", _ => "Right click" }),
                     _ => throw new NotSupportedException()
                 };

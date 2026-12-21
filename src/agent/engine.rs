@@ -819,6 +819,30 @@ mod tests {
     }
 
     #[test]
+    fn five_key_chord_releases_in_reverse_order() {
+        for mode in ["tap", "hold"] {
+            let profile = Profile::parse(&r#"{"version":1,"name":"Test",
+                "desktop":{"enabled":true,"toggle":["button:0"],"bindings":{
+                    "button:1":{"type":"keyboard","keys":["Ctrl","Shift","A","B","C"],"mode":"MODE"}}},
+                "shift":{"enabled":false,"bindings":{}}}"#.replace("MODE", mode)).unwrap();
+            let mut engine = Engine::new(&profile);
+            let mut output = Recording::default();
+            let now = Instant::now();
+            engine.update(&[false, false], false, now, &mut output);
+            engine.update(&[false, true], false, now, &mut output);
+            assert_eq!(output.0.len(), if mode == "tap" { 10 } else { 5 });
+            engine.update(&[false, false], false, now, &mut output);
+            let keys = [0xa2, 0xa0, 65, 66, 67];
+            let expected: Vec<_> = keys
+                .iter()
+                .map(|&k| (k, true))
+                .chain(keys.iter().rev().map(|&k| (k, false)))
+                .collect();
+            assert_eq!(output.0, expected);
+        }
+    }
+
+    #[test]
     fn taps_combinations_clicks_once_and_releases_holds_on_reset() {
         let profile = Profile::parse(
             r#"{"version":1,"name":"Test",

@@ -80,11 +80,7 @@ internal sealed class ProfileDraft
         if (action == null) { map.Remove(key); return; }
         map[key] = action.Kind switch
         {
-            "Media" => new JsonObject
-            {
-                ["type"] = "keyboard", ["keys"] = new JsonArray(AppliedProfile.MediaKeys[action.Value]),
-                ["mode"] = "tap"
-            },
+
             "Keyboard" => new JsonObject
             {
                 ["type"] = "keyboard", ["keys"] = JsonSerializer.SerializeToNode(action.Value.Split('+', StringSplitOptions.TrimEntries)),
@@ -95,7 +91,7 @@ internal sealed class ProfileDraft
                 ["type"] = "mouse",
                 ["button"] = action.Value switch { "Right click" => "right", "Middle click" => "middle", _ => "left" }
             },
-            "On-screen keyboard" => new JsonObject { ["type"] = "onScreenKeyboard" },
+            "Open virtual keyboard" => new JsonObject { ["type"] = "onScreenKeyboard" },
             _ => throw new ArgumentException(T("Unknown action"))
         };
     });

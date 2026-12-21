@@ -77,6 +77,14 @@ if (args is ["--keyboard-picker"])
         Check(!chord.CanAccept && chord.Value == "Ctrl+A+B+C+D+E");
         chord.Click(Key(69));
         Check(chord.CanAccept && !chord.LimitReached);
+        var draft = new ProfileDraft(AppliedProfile.Base);
+        draft.Bind(1, "A", new("Keyboard", chord.Value, "Hold"));
+        Check(draft.Current.Actions[(1, "A")].Value == chord.Value);
+        foreach (string media in AppliedProfile.MediaKeys.Values)
+        {
+            draft.Bind(1, "A", new("Keyboard", media, "Tap"));
+            Check(draft.Current.Actions[(1, "A")] == new PadAction("Keyboard", media, "Tap"));
+        }
     }
     Console.WriteLine("PASS");
     return;
@@ -439,7 +447,7 @@ static async Task CheckDraft(AgentClient client)
             var d = new ProfileDraft(info.Profile);
             d.Bind(1, "A", new("Keyboard", "Ctrl+Shift+Z", "Tap"));
             d.Bind(2, "R4", new("Mouse", "Middle click"));
-            d.Bind(2, "L5", new("On-screen keyboard", "Keyboard"));
+            d.Bind(2, "L5", new("Open virtual keyboard", "Open virtual keyboard"));
             d.Edit(root => { root["shift"]!["modifier"] = "pad:misc1"; root["shift"]!["enabled"] = true; });
             d.Stick("LeftStick", "Scroll");
             var candidate = d.Current.Json;

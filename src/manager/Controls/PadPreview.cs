@@ -179,12 +179,13 @@ internal sealed class PadPreview : Canvas
         button.SetResourceReference(StyleProperty, "PadButton");
         AutomationProperties.SetName(button, T(c.Name));
         AutomationProperties.SetAutomationId(button, "Pad." + c.Id);
-        AutomationProperties.SetHelpText(button, T(action?.Value ?? "Unassigned"));
+        var description = action?.Kind == "Keyboard" ? AppliedProfile.KeyboardLabel(action.Value) : T(action?.Value ?? "Unassigned");
+        AutomationProperties.SetHelpText(button, description);
         button.Click += (_, _) => select(c);
         buttons.Add(c.Id, button);
         Place(button, c.X - r, c.Y - h);
 
-        var label = action == null ? null : AddCallout(c, action.Kind == "Keyboard" ? action.Value : T(action.Value), button, row);
+        var label = action == null ? null : AddCallout(c, description, button, row);
         void Update()
         {
             bool active = pressed.Contains(c.Id) || c == selected || button.IsMouseOver || label?.IsMouseOver == true;

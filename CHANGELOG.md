@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- Choose up to five keys for a Desktop or Shift binding by clicking the visual keyboard or pressing the keys together. The picker follows the active Windows keyboard layout and lets you switch between ISO and ANSI.
+
+### Changed
+
+- Media and browser controls are now under **Keyboard → Additional keys**. Existing bindings keep working. Choose **Open virtual keyboard** to bring up the on-screen keyboard.
+
 ## [0.2.0] - 2026-12-21
 
 ### Added
