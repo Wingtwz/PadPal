@@ -5,35 +5,55 @@
  Title="{x:Static local:ProductInfo.Name}" Icon="/Assets/PadPal.ico" Width="1280" Height="800" MinWidth="580" MinHeight="460"
  WindowStartupLocation="CenterScreen" Background="{DynamicResource Bg}" Foreground="{DynamicResource Ink}"
  FontSize="15" UseLayoutRounding="True">
+ <WindowChrome.WindowChrome>
+  <WindowChrome CaptionHeight="41" ResizeBorderThickness="5" GlassFrameThickness="1"
+                CornerRadius="8" UseAeroCaptionButtons="False"/>
+ </WindowChrome.WindowChrome>
  <Window.Resources>
   <ResourceDictionary Source="/Styles/Styles.xaml"/>
  </Window.Resources>
  <Grid Background="{DynamicResource Bg}">
- <DockPanel x:Name="Layout">
-  <DockPanel.LayoutTransform><ScaleTransform x:Name="Scale"/></DockPanel.LayoutTransform>
-  <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource Rule}" BorderThickness="0,0,0,1" Padding="21,9">
-   <DockPanel VerticalAlignment="Center">
+ <DockPanel x:Name="WindowContent">
+  <Border DockPanel.Dock="Top" Height="46" Background="{DynamicResource Low}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1">
+   <DockPanel Margin="21,0,0,0">
+    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" WindowChrome.IsHitTestVisibleInChrome="True">
+     <Button x:Name="MinimizeButton" Style="{StaticResource CaptionButton}" Content="&#xE921;"/>
+     <Button x:Name="MaximizeButton" Style="{StaticResource CaptionButton}" Content="&#xE922;"/>
+     <Button x:Name="CloseButton" Style="{StaticResource CaptionButton}" Content="&#xE8BB;" Tag="Close"/>
+    </StackPanel>
     <Viewbox Width="28" Height="28" Margin="0,0,12,0">
      <Path Width="64" Height="64" Data="{StaticResource AppMark}" Stroke="{DynamicResource Ink}"
            StrokeThickness="4.3" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
     </Viewbox>
     <TextBlock Text="{x:Static local:ProductInfo.Name}" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
-    <DockPanel x:Name="Connection" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="12,0,0,0"
+   </DockPanel>
+  </Border>
+  <DockPanel x:Name="Layout">
+   <DockPanel.LayoutTransform><ScaleTransform x:Name="Scale"/></DockPanel.LayoutTransform>
+  <Border DockPanel.Dock="Bottom" Background="{DynamicResource Low}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="17,8">
+   <Grid TextElement.FontSize="14">
+    <Grid.ColumnDefinitions>
+     <ColumnDefinition Width="*"/>
+     <ColumnDefinition Width="Auto"/>
+    </Grid.ColumnDefinitions>
+    <Grid.RowDefinitions>
+     <RowDefinition Height="Auto"/>
+     <RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+    <DockPanel x:Name="StatusDetails" VerticalAlignment="Center">
+     <TextBlock x:Name="AgentState" Margin="0,0,12,0" TextWrapping="Wrap" MaxWidth="440"/>
+     <Border BorderBrush="{DynamicResource Rule}" BorderThickness="1,0,0,0" Padding="14,0,0,0">
+      <TextBlock x:Name="DeviceState" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+     </Border>
+    </DockPanel>
+    <DockPanel x:Name="Connection" HorizontalAlignment="Right" VerticalAlignment="Center" Grid.Column="1" Margin="12,0,0,0"
                Background="Transparent">
      <Ellipse x:Name="ConnectionDot" Width="9" Height="9" VerticalAlignment="Center" Margin="0,0,7,0"
               Fill="{DynamicResource Connecting}"/>
      <TextBlock x:Name="AgentBadge" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                 FontSize="12.5" Foreground="{DynamicResource Muted}"/>
     </DockPanel>
-   </DockPanel>
-  </Border>
-  <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource Rule}" BorderThickness="0,1,0,0" Padding="17,8">
-   <DockPanel TextElement.FontSize="14">
-    <TextBlock x:Name="AgentState" Margin="0,0,12,0" TextWrapping="Wrap" MaxWidth="440"/>
-    <Border BorderBrush="{DynamicResource Rule}" BorderThickness="1,0,0,0" Padding="14,0,0,0">
-     <TextBlock x:Name="DeviceState" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-    </Border>
-   </DockPanel>
+   </Grid>
   </Border>
   <Border DockPanel.Dock="Bottom" x:Name="Changes" Visibility="Collapsed" Background="{DynamicResource Card}"
           CornerRadius="10" Margin="19,6,19,12" Padding="14,8">
@@ -58,6 +78,7 @@
     <ContentControl x:Name="Page" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" Focusable="False"/>
    </ScrollViewer>
   </DockPanel>
+ </DockPanel>
  </DockPanel>
  </Grid>
 </Window>

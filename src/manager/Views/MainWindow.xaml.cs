@@ -47,6 +47,14 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        MinimizeButton.Click += (_, _) => SystemCommands.MinimizeWindow(this);
+        MaximizeButton.Click += (_, _) =>
+        {
+            if (WindowState == WindowState.Maximized) SystemCommands.RestoreWindow(this);
+            else SystemCommands.MaximizeWindow(this);
+        };
+        CloseButton.Click += (_, _) => Close();
+        StateChanged += (_, _) => UpdateCaption();
         ContentRendered += StartMonitoring;
         Activated += (_, _) => RefreshCapture();
         Deactivated += (_, _) => RefreshCapture();
@@ -63,7 +71,7 @@ public partial class MainWindow : Window
         Closed += (_, _) => { lifetime.Cancel(); busyMarker?.Dispose(); };
         UpdateWindowIcon();
         SourceInitialized += (_, _) => UpdateWindowIcon();
-        DpiChanged += (_, _) => Dispatcher.InvokeAsync(UpdateWindowIcon);
+        DpiChanged += (_, _) => Dispatcher.InvokeAsync(() => { UpdateWindowIcon(); UpdateCaption(); });
         Closed += (_, _) => { if (captionIcon != 0) DestroyIcon(captionIcon); };
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += OnPreferenceChanged;
         Closed += (_, _) => Microsoft.Win32.SystemEvents.UserPreferenceChanged -= OnPreferenceChanged;
@@ -74,6 +82,27 @@ public partial class MainWindow : Window
         ApplyTheme(Themes.FirstOrDefault(t => t.Name == preferences.Theme) ?? Themes[0]);
         SetFont(preferences.CustomFont);
         Navigate(0);
+    }
+
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetricsForDpi(int index, uint dpi);
+
+    private void UpdateCaption()
+    {
+        bool maximized = WindowState == WindowState.Maximized;
+        // A maximized window extends beyond the work area by the frame plus its padded border.
+        double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        uint dpi = (uint)Math.Round(96 * scale);
+        const int sizeFrame = 32, paddedBorder = 92;
+        double inset = maximized ? (GetSystemMetricsForDpi(sizeFrame, dpi) +
+            GetSystemMetricsForDpi(paddedBorder, dpi)) / scale : 0;
+        WindowContent.Margin = new Thickness(inset);
+        var chrome = System.Windows.Shell.WindowChrome.GetWindowChrome(this);
+        chrome.CaptionHeight = 46 + inset - chrome.ResizeBorderThickness.Top;
+        MaximizeButton.Content = maximized ? "\uE923" : "\uE922";
+        MaximizeButton.ToolTip = maximized ? T("Restore") : T("Maximize");
+        MinimizeButton.ToolTip = T("Minimize");
+        CloseButton.ToolTip = T("Close");
     }
 
     private void OnPreferenceChanged(object sender, Microsoft.Win32.UserPreferenceChangedEventArgs args)
@@ -95,6 +124,12 @@ public partial class MainWindow : Window
 
         var window = new WindowInteropHelper(this).Handle;
         if (window == 0) return;
+        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
+        {
+            const uint cornerPreference = 33; // DWMWA_WINDOW_CORNER_PREFERENCE
+            int round = 2; // DWMWCP_ROUND, ignored by Windows when maximized or snapped
+            DwmSetWindowAttribute(window, cornerPreference, ref round, sizeof(int));
+        }
         const uint immersiveDarkMode = 20;
         int useDarkCaption = darkCaption && !SystemParameters.HighContrast ? 1 : 0;
         DwmSetWindowAttribute(window, immersiveDarkMode, ref useDarkCaption, sizeof(int));
@@ -194,6 +229,11 @@ public partial class MainWindow : Window
         var mode = (width <= 1050, width <= 780, args.NewSize.Height <= 820);
         if (mode == (compact, narrow, shortWindow)) return;
         (compact, narrow, shortWindow) = mode;
+        Grid.SetColumnSpan(StatusDetails, narrow ? 2 : 1);
+        Grid.SetRow(Connection, narrow ? 1 : 0);
+        Grid.SetColumn(Connection, narrow ? 0 : 1);
+        Grid.SetColumnSpan(Connection, narrow ? 2 : 1);
+        Connection.Margin = narrow ? new Thickness(0, 4, 0, 0) : new Thickness(12, 0, 0, 0);
         Navigate(section);
     }
 

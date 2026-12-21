@@ -7,6 +7,7 @@ public partial class MainWindow
     private void SetLanguage()
     {
         English = preferences.Language == "en";
+        UpdateCaption();
         Titles = SectionTitles();
         Language = System.Windows.Markup.XmlLanguage.GetLanguage(English ? "en-US" : "es-ES");
         UndoButton.Content = T("↶ Undo");

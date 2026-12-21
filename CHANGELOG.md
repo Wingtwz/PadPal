@@ -15,6 +15,7 @@ All notable changes to PadPal are documented here. Versions 0.1.0 through 0.1.2 
 
 - Renamed Desktop Controller to PadPal. Uninstall Desktop Controller manually before installing PadPal. Settings and profiles are not migrated automatically.
 - Moved the shared profile to `%ProgramData%\PadPal\Profiles`. Preferences remain per user.
+- Integrated the window controls into the manager's title bar and moved the agent and SDL versions to the bottom right of the status bar. Both bars now use a darker shade of the selected theme.
 - The on-screen keyboard now supports eight-way navigation without returning the stick to the center between moves.
 - The default Desktop shortcut now takes 700 ms to trigger. Distinct vibration patterns indicate whether the layer is on or off.
 - In the default profile, Y now opens the Windows task switcher with Ctrl + Alt + Tab on both layers.

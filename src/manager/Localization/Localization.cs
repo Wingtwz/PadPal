@@ -55,6 +55,8 @@ internal static class Localization
     {
         "Temporary preferences" => "Preferencias temporales",
         "Could not save changes for this session.\n" => "No se pudieron guardar los cambios de esta sesión.\n",
+        "Minimize" => "Minimizar",
+        "Maximize" => "Maximizar",
         "Close" => "Cerrar",
         "Could not sync keyboard preferences." => "No se pudieron sincronizar las preferencias del teclado.",
         "Start with Windows to use the gamepad on the lock screen, at sign-in and on UAC prompts. When off, the service starts when you open the app and only controls the desktop." => "Al iniciar con Windows podrás usar el mando en el bloqueo, el inicio de sesión y los avisos de UAC. Si lo desactivas, el servicio arrancará al abrir la aplicación y solo controlará el escritorio.",
