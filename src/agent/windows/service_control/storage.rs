@@ -100,9 +100,11 @@ pub(super) fn protected(path: &Path) -> io::Result<()> {
 }
 
 // Explicit elevated repair only. Keep both directory handles open until the
-// new file is in place and preserve the original bytes without parsing them.
+// validated replacement is in place. Never write through the old file's ACL.
 pub(super) fn repair_profile(root: &Path) -> io::Result<()> {
-    use std::io::Write;
+    use crate::profile::{import, read_profile};
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ};
     if profile(root, false).is_ok_and(|p| crate::profile::Profile::load(&p).is_ok()) {
         return Ok(());
     }
@@ -116,18 +118,42 @@ pub(super) fn repair_profile(root: &Path) -> io::Result<()> {
         guards.push(profile_acl::repair_directory(dir)?);
     }
     let path = base.join(PROFILE);
+    let mut source = import::BASE.to_owned();
     if exists(&path)? {
         regular(&path, false)?;
-        let backup = profiles.join(format!("Default-{}.json", nonce()?));
-        check(unsafe {
-            windows_sys::Win32::Storage::FileSystem::MoveFileW(
-                wide(&path).as_ptr(),
-                wide(&backup).as_ptr(),
-            )
-        })?;
+        let file = fs::File::options()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(&path)?;
+        if file.metadata()?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let bytes = read_profile(file)?;
+        if let Ok((recovered, _)) = import::merge(import::BASE, &bytes) {
+            source = recovered.to_string();
+        }
     }
-    fs::File::create_new(&path)?.write_all(include_bytes!("../../../../profiles/Base.json"))?;
-    profile(root, false).map(|_| ())
+    replace_profile(&path, &source)
+}
+
+// Setup also uses this after checking the existing directory permissions.
+pub(super) fn replace_profile(path: &Path, source: &str) -> io::Result<()> {
+    use std::io::Write;
+    let temp = path.with_file_name(format!("{}.tmp", nonce()?));
+    let mut file = fs::File::create_new(&temp)?;
+    let result = (|| {
+        file.write_all(source.as_bytes())?;
+        file.sync_all()?;
+        drop(file);
+        profile_acl::check_path(&temp, false)?;
+        crate::profile::Profile::load(&temp).map_err(io::Error::other)?;
+        fs::rename(&temp, path)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(temp);
+    }
+    result
 }
 
 pub(super) fn profile(root: &Path, create: bool) -> io::Result<PathBuf> {
@@ -256,17 +282,50 @@ mod tests {
         let profiles = base.join("Profiles");
         create_with_acl(&profiles, &acl).unwrap();
         let old = base.join(PROFILE);
-        fs::write(&old, b"preserve").unwrap();
+        let custom = crate::profile::import::BASE.replace("1600", "1875");
+        fs::write(&old, custom).unwrap();
         fs::write(base.join("other.txt"), b"keep").unwrap();
         assert!(profile(&root, false).is_err());
         assert!(startup_profile(&root).unwrap().0.is_none());
         repair_profile(&root).unwrap();
-        assert_eq!(startup_profile(&root).unwrap().0, Some(old));
+        assert_eq!(startup_profile(&root).unwrap().0, Some(old.clone()));
+        assert_eq!(
+            crate::profile::Profile::load(&old)
+                .unwrap()
+                .cursor
+                .unwrap()
+                .speed,
+            1875.
+        );
         assert_eq!(fs::read(base.join("other.txt")).unwrap(), b"keep");
-        assert!(fs::read_dir(profiles)
-            .unwrap()
-            .flatten()
-            .any(|entry| fs::read(entry.path()).unwrap() == b"preserve"));
+        assert_eq!(fs::read_dir(profiles).unwrap().count(), 1);
+        fs::remove_dir_all(temp).unwrap();
+    }
+
+    #[test]
+    fn failed_replacement_preserves_the_original_and_cleans_up() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let temp = std::env::temp_dir().join(nonce().unwrap());
+        let root = temp.join(APP_DIR);
+        let path = profile(&root, true).unwrap();
+        let input = br#"{"desktop":{"enabled":false,"toggleHoldMs":0}}"#;
+        fs::write(&path, input).unwrap();
+        let lock = fs::File::options()
+            .read(true)
+            .share_mode(1)
+            .open(&path)
+            .unwrap();
+        assert!(repair_profile(&root).is_err());
+        assert_eq!(fs::read(&path).unwrap(), input);
+        assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
+        drop(lock);
+        repair_profile(&root).unwrap();
+        assert!(
+            !crate::profile::Profile::load(&path)
+                .unwrap()
+                .desktop_on_start
+        );
+        assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
         fs::remove_dir_all(temp).unwrap();
     }
 

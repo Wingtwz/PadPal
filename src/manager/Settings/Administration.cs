@@ -69,7 +69,7 @@ public partial class MainWindow
         if (agent?.ProfileFallback == true)
             rows.Add(Row(T("Built-in profile · Read only"),
                 CommandButton("Repair profile", () => Manage("repair-profile",
-                    T("PadPal will restore folder permissions, keep the previous file as Default-<id>.json in Profiles and create a new default profile. The service will restart.")), mode is 2 or 3),
+                    T("Only continue if you trust the saved profile. PadPal will repair permissions, recover valid settings and use defaults for the rest. The previous file will be replaced without a backup and the service will restart.")), mode is 2 or 3),
                 T("The saved profile is missing, invalid or has unsafe permissions. PadPal is using the built-in profile. Saving is disabled.")));
         if (!online) rows.Add(Row(T("Windows service"), CommandButton(T("Start service"), () => Manage("restart", T("The service will start or restart.")), mode is 2 or 3)));
         return Card(T("Startup and permissions"), rows.ToArray());
@@ -163,11 +163,19 @@ public partial class MainWindow
 
     private void Advanced()
     {
+        bool import = false;
         string action = Prompt(T("Local settings and diagnostics"),
             $"{T("Account preferences")}\n{LocalSettings.FileName}\n\n" +
             (agent == null ? T("Disconnected from the agent.") :
             $"{agent.Sdl} · PID {agent.Pid} · {T("Revision")} {agent.Revision}\n{agent.Status.Device ?? T("No gamepad")}\n{(agent.Apply ? T("Direct editing") : T("Read only"))}"),
-            ["Reset", "Restart service", "Close"], separateLastAction: true);
+            ["Reset", "Restart service", "Close"], (popup, box, _) =>
+            {
+                var importButton = CommandButton("Import profile", () => { import = true; popup.Close(); });
+                importButton.Margin = new Thickness(0, 0, 0, 6);
+                box.Children.Add(importButton);
+                box.Children.Add(Label(T("Load a JSON file into the draft. Review or undo the changes before saving."), 14));
+            }, separateLastAction: true);
+        if (import) { ImportProfile(); return; }
         if (action == "Reset")
         {
             if (!Editable || agent?.Apply != true)

@@ -60,13 +60,16 @@ internal sealed class ProfileDraft
         }
     });
 
-    internal void RestoreBase()
+    internal void RestoreBase() => Replace(AppliedProfile.Base);
+
+    internal void Replace(AppliedProfile profile)
     {
-        var defaults = JsonNode.Parse(AppliedProfile.Base.Json)!.AsObject();
+        var settings = JsonNode.Parse(profile.Json)!.AsObject();
         Edit(root =>
         {
+            if (JsonNode.DeepEquals(root, settings)) return;
             root.Clear();
-            foreach (var item in defaults) root[item.Key] = item.Value?.DeepClone();
+            foreach (var item in settings) root[item.Key] = item.Value?.DeepClone();
         });
     }
 

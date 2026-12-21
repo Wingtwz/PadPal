@@ -110,13 +110,19 @@ fn repair_data(root: &Path) -> io::Result<()> {
     };
     if exists(&profile)? {
         regular(&profile, false)?;
-        // Never discard an unreadable or incompatible user profile.
+        // Setup has no explicit repair confirmation. Retain the original when
+        // there is nothing to recover, and leave inaccessible paths alone.
         let bytes = fs::read(&profile)?;
         if std::str::from_utf8(&bytes)
             .ok()
             .and_then(|s| crate::profile::Profile::parse(s).ok())
             .is_none()
         {
+            if let Ok((recovered, _)) =
+                crate::profile::import::merge(crate::profile::import::BASE, &bytes)
+            {
+                return storage::replace_profile(&profile, &recovered.to_string());
+            }
             fs::rename(
                 &profile,
                 profile.with_file_name(format!("Default-{}.json", nonce()?)),
@@ -685,6 +691,25 @@ mod tests {
         update("upgrade-activate-new", &parent, None).unwrap();
         validate_prepared(&root).unwrap();
         assert_eq!(fs::read(profile).unwrap(), bytes);
+        fs::remove_dir_all(parent).unwrap();
+    }
+
+    #[test]
+    fn setup_recovers_partial_settings_without_a_renamed_copy() {
+        let (parent, _) = fixture(false);
+        let root = parent.join(APP_DIR);
+        let file = storage::profile(&root, false).unwrap();
+        fs::write(
+            &file,
+            br#"{"desktop":{"toggleHoldMs":900,"enabled":"bad"}}"#,
+        )
+        .unwrap();
+        repair_data(&root).unwrap();
+        assert_eq!(
+            crate::profile::Profile::load(&file).unwrap().toggle_hold_ms,
+            900
+        );
+        assert_eq!(fs::read_dir(file.parent().unwrap()).unwrap().count(), 1);
         fs::remove_dir_all(parent).unwrap();
     }
 

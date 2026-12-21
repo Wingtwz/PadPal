@@ -34,4 +34,8 @@ Abre **Escritorio** o **Shift**, selecciona un control en el dibujo del mando y 
 
 Para activar o desactivar temporalmente una capa, haz clic derecho en el icono de PadPal de la bandeja del sistema y selecciona **Capa Escritorio** o **Capa Shift**. El perfil guardado se mantiene intacto.
 
+En **General → Avanzado → Importar perfil**, elige un JSON de hasta 256 KiB. Un perfil completo sustituye el borrador. Si el archivo es parcial, se incorporan los ajustes válidos y se mantienen los valores actuales de los demás. Puedes deshacer la importación antes de guardar.
+
+Si aparece **Reparar perfil**, úsalo solo si confías en el archivo guardado. PadPal recupera los ajustes válidos, completa el resto con valores predeterminados y sustituye el archivo sin guardar una copia. Si el JSON no se puede interpretar, se usa el perfil predeterminado.
+
 [Historial de cambios (en inglés)](CHANGELOG.md)

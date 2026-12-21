@@ -11,6 +11,7 @@
     <Compile Include="../../src/manager/Agent/AgentClient.cs" Link="AgentClient.cs"/>
     <Compile Include="../../src/manager/Profiles/AppliedProfile.cs" Link="AppliedProfile.cs"/>
     <Compile Include="../../src/manager/Profiles/ProfileDraft.cs" Link="ProfileDraft.cs"/>
+    <Compile Include="../../src/manager/Profiles/ProfileImport.cs" Link="ProfileImport.cs"/>
     <Compile Include="../../src/manager/Updates/StartupUpdates.cs" Link="StartupUpdates.cs"/>
     <Compile Include="../../src/manager/Updates/InstallerRelease.cs" Link="InstallerRelease.cs"/>
     <Compile Include="../../src/manager/Settings/LocalSettings.cs" Link="LocalSettings.cs"/>

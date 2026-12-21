@@ -149,7 +149,9 @@ internal sealed partial class AgentClient : IDisposable
         var hello = await Request("Hello", stop);
         if (!hello.ManagedEditor || hello.Apply) return false;
         var opened = await Request("OpenEditor", stop);
-        return opened.Instance == hello.Instance && opened.Data.TryGetInt32(out int child) && child > 0;
+        // A read-only resident editor cannot Apply, but OpenEditor can still return our own PID.
+        return opened.Instance == hello.Instance && opened.Data.TryGetInt32(out int child)
+            && child > 0 && child != Environment.ProcessId;
     }
 
     private async Task<Reply> ReadProfile(Reply expected, CancellationToken stop)

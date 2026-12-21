@@ -21,6 +21,11 @@ fn main() -> ExitCode {
 
 fn run() -> Result<(), String> {
     let mut arguments = env::args_os().skip(1);
+    if arguments.len() == 1
+        && env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--import-profile"))
+    {
+        return profile::import::run();
+    }
     #[cfg(windows)]
     match (
         arguments.len(),

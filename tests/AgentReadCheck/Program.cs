@@ -3,6 +3,42 @@ using System.Diagnostics;
 
 Localization.English = false;
 
+if (args is ["--import-profile", var helperPath, var importFile])
+{
+    var draft = new ProfileDraft(AppliedProfile.Base);
+    var original = draft.Current;
+    var (profile, partial) = await ProfileImport.Read(Path.GetFullPath(helperPath), importFile, original.Json);
+    if (partial || !System.Text.Json.Nodes.JsonNode.DeepEquals(
+        System.Text.Json.Nodes.JsonNode.Parse(profile.Json), System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(importFile))))
+        throw new InvalidDataException("Profile changed during import");
+    draft.Replace(profile);
+    draft.Step(-1);
+    if (draft.Current != original) throw new InvalidDataException("Undo import");
+    string sample = Path.GetTempFileName();
+    try
+    {
+        await File.WriteAllTextAsync(sample, """{"desktop":{"enabled":false,"toggleHoldMs":0}}""");
+        var (mixed, recovered) = await ProfileImport.Read(Path.GetFullPath(helperPath), sample, original.Json);
+        draft.Replace(mixed);
+        if (!recovered || draft.Current.DesktopOnStart || draft.Current.ToggleHoldMs != original.ToggleHoldMs)
+            throw new InvalidDataException("Partial import");
+        draft.Step(-1);
+        if (draft.Dirty || !draft.CanRedo) throw new InvalidDataException("Undo partial import");
+        draft.Step(1);
+        if (draft.Current.DesktopOnStart) throw new InvalidDataException("Redo partial import");
+    }
+    finally { File.Delete(sample); }
+    Console.WriteLine("PASS");
+    return;
+}
+
+if (args is ["--editor-handoff"])
+{
+    await AgentClient.CheckEditorHandoff();
+    Console.WriteLine("PASS");
+    return;
+}
+
 if (args is ["--verify-installed", var profileFile, var expectedSdl])
 {
     var expected = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(profileFile));

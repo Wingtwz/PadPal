@@ -34,4 +34,8 @@ Open **Desktop** or **Shift**, select a control on the gamepad diagram and choos
 
 To turn either layer on or off temporarily, right-click the PadPal icon in the system tray and select **Desktop layer** or **Shift layer**. This leaves your saved profile unchanged.
 
+Choose **General → Advanced → Import profile** to open a JSON file up to 256 KiB. A complete profile replaces your draft. Partial imports apply valid settings and keep current values for the rest. You can undo the import before saving.
+
+Use **Repair profile** only if you trust the saved file. PadPal recovers valid settings, fills in defaults and replaces the file without keeping a backup. If the JSON cannot be parsed, PadPal uses the default profile.
+
 [Changelog](CHANGELOG.md)

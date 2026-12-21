@@ -1,4 +1,5 @@
 use serde::Deserialize;
+pub(crate) mod import;
 use std::{
     collections::{HashMap, HashSet},
     fs,
@@ -313,10 +314,7 @@ impl Profile {
         let suspension = doc.foreground_suspension;
         for exe in suspension.executables {
             let name = exe.trim().to_lowercase();
-            if name.len() <= 4
-                || !name.ends_with(".exe")
-                || name.chars().any(|c| c < ' ' || r#"<>:"/\|?*"#.contains(c))
-            {
+            if !valid_executable(&name) {
                 return Err(format!("Invalid executable name: {name}"));
             }
             if suspension.enabled {
@@ -332,25 +330,7 @@ impl Profile {
         ] {
             for (id, binding) in bindings.0 {
                 let index = intern(&mut profile.controls, parse_control(&id, dedicated)?);
-                let action = match binding {
-                    Binding::OnScreenKeyboard {} => Action::Keyboard,
-                    Binding::Mouse { button } => Action::Click { button },
-                    Binding::Keyboard { keys, mode } => {
-                        let keys = keys
-                            .iter()
-                            .map(|k| parse_key(k))
-                            .collect::<Result<Vec<_>, _>>()?;
-                        if keys.is_empty()
-                            || keys.iter().collect::<HashSet<_>>().len() != keys.len()
-                        {
-                            return Err("A binding needs distinct keys.".into());
-                        }
-                        Action::Keys {
-                            keys,
-                            hold: matches!(mode, Mode::Hold),
-                        }
-                    }
-                };
+                let action = binding.action()?;
                 if map.insert(index, action).is_some() {
                     return Err(format!("Duplicate binding: {id}"));
                 }
@@ -387,6 +367,34 @@ impl Profile {
             || self.toggle.contains(&index)
             || (available_shift
                 && (self.shift.contains(&index) || self.shift_map.contains_key(&index)))
+    }
+}
+
+fn valid_executable(name: &str) -> bool {
+    name.len() > 4
+        && name.ends_with(".exe")
+        && !name.chars().any(|c| c < ' ' || r#"<>:"/\|?*"#.contains(c))
+}
+
+impl Binding {
+    fn action(self) -> Result<Action, String> {
+        Ok(match self {
+            Binding::OnScreenKeyboard {} => Action::Keyboard,
+            Binding::Mouse { button } => Action::Click { button },
+            Binding::Keyboard { keys, mode } => {
+                let keys = keys
+                    .iter()
+                    .map(|k| parse_key(k))
+                    .collect::<Result<Vec<_>, _>>()?;
+                if keys.is_empty() || keys.iter().collect::<HashSet<_>>().len() != keys.len() {
+                    return Err("A binding needs distinct keys.".into());
+                }
+                Action::Keys {
+                    keys,
+                    hold: matches!(mode, Mode::Hold),
+                }
+            }
+        })
     }
 }
 

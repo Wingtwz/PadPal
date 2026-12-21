@@ -198,7 +198,9 @@ public partial class MainWindow
         var license = CommandButton("PadPal license", () => OpenAboutLink($"{repository}/blob/main/LICENSE"));
         license.Margin = new Thickness(0, 0, 8, 4);
         links.Children.Add(license);
-        links.Children.Add(CommandButton("Source code on GitHub", () => OpenAboutLink(repository)));
+        var source = CommandButton("Source code on GitHub", () => OpenAboutLink(repository));
+        source.Margin = new Thickness(0, 0, 0, 4);
+        links.Children.Add(source);
         stack.Children.Add(Card(T("License"), Label("GNU General Public License v3.0 · GPL-3.0-only"),
             Label(T("You may redistribute PadPal under the GNU GPL version 3. PadPal comes without warranty.")), links));
 
