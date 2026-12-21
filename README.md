@@ -2,7 +2,7 @@
 
 **English** · [Español](README.es.md)
 
-Control the Windows desktop with a gamepad. Move the pointer, click, scroll and open the on-screen keyboard without reaching for a mouse or keyboard.
+Control the Windows desktop with your gamepad. Move the pointer, click, scroll and open the on-screen keyboard. The **Shift** layer keeps your shortcuts available even while you’re gaming. For example, hold **Guide** and press **A** to pause or resume your music.
 
 ![PadPal’s Desktop layer showing the default gamepad controls with the A button mapped to Enter](docs/screenshots/desktop-en.png)
 

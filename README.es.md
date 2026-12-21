@@ -2,7 +2,7 @@
 
 [English](README.md) · **Español**
 
-Controla el escritorio de Windows con un mando. Puedes mover el puntero, hacer clic, desplazarte por una página y abrir el teclado en pantalla sin tener que recurrir al ratón ni al teclado físico.
+Controla el escritorio de Windows con tu mando. Mueve el puntero, haz clic, desplázate por una página y abre el teclado en pantalla. Con la capa **Shift**, tus atajos siguen disponibles incluso mientras juegas. Por ejemplo, mantén pulsado **Guide** y pulsa **A** para pausar o reanudar la música.
 
 ![Capa Escritorio de PadPal con los controles predeterminados del mando y el botón A asignado a Intro](docs/screenshots/desktop-es.png)
 
