@@ -538,6 +538,14 @@ mod tests {
         assert!(Profile::parse(&v.to_string()).is_err());
     }
 
+    fn profile_with_tap(keys: &[&str]) -> Profile {
+        let mut v: serde_json::Value = serde_json::from_str(BASE).unwrap();
+        v["desktop"]["bindings"]["pad:a"] = serde_json::json!({
+            "type": "keyboard", "keys": keys, "mode": "tap"
+        });
+        Profile::parse(&v.to_string()).unwrap()
+    }
+
     #[test]
     fn navigation_keys_work_alone_and_in_chords() {
         for (name, code) in [
@@ -548,8 +556,7 @@ mod tests {
             ("Insert", 0x2d),
         ] {
             assert_eq!(parse_key(name), Ok(code));
-            let profile =
-                Profile::parse(&BASE.replace("Enter", &format!("Ctrl\", \"{name}"))).unwrap();
+            let profile = profile_with_tap(&["Ctrl", name]);
             assert!(profile.desktop.values().any(|action| {
                 matches!(action, Action::Keys { keys, hold: false } if keys == &[0xa2, code])
             }));
@@ -569,7 +576,7 @@ mod tests {
             ("MediaStop", 0xb2),
             ("MediaPlayPause", 0xb3),
         ] {
-            let profile = Profile::parse(&BASE.replace("Enter", name)).unwrap();
+            let profile = profile_with_tap(&[name]);
             assert!(profile.desktop.values().any(|action| {
                 matches!(action, Action::Keys { keys, hold: false } if keys == &[code])
             }));
@@ -591,6 +598,20 @@ mod tests {
     fn loads_default_and_curve() {
         let base = Profile::parse(BASE).unwrap();
         assert_eq!(base.desktop.len(), 14);
+        for (button, key) in [("a", 0x0d), ("b", 0x1b)] {
+            let index = base
+                .controls
+                .iter()
+                .position(|c| c == &Control::Pad(button.into()))
+                .unwrap();
+            assert_eq!(
+                base.desktop[&index],
+                Action::Keys {
+                    keys: vec![key],
+                    hold: true
+                }
+            );
+        }
         assert_eq!(base.shift_map.len(), 5);
         assert_eq!(base.controls[base.shift[0]], Control::Pad("guide".into()));
         assert_eq!(

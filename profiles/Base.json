@@ -8,8 +8,8 @@
     "cursor": { "acceleration": 1, "deadZone": 0.1, "speed": 1600, "stick": "left" },
     "scroll": { "acceleration": 1, "deadZone": 0.1, "speed": 20, "stick": "right" },
     "bindings": {
-      "pad:a": { "keys": ["Enter"], "mode": "tap", "type": "keyboard" },
-      "pad:b": { "keys": ["Esc"], "mode": "tap", "type": "keyboard" },
+      "pad:a": { "keys": ["Enter"], "mode": "hold", "type": "keyboard" },
+      "pad:b": { "keys": ["Esc"], "mode": "hold", "type": "keyboard" },
       "pad:dpdown": { "keys": ["Down"], "mode": "hold", "type": "keyboard" },
       "pad:dpleft": { "keys": ["Left"], "mode": "hold", "type": "keyboard" },
       "pad:dpright": { "keys": ["Right"], "mode": "hold", "type": "keyboard" },
