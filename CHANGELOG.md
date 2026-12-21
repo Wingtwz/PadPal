@@ -21,6 +21,7 @@ All notable changes to PadPal are documented here. Versions 0.1.0 through 0.1.2 
 
 ### Fixed
 
+- Mouse buttons now stay down while you hold the mapped control, so you can drag items and select text with the stick.
 - PadPal now starts with its built-in profile when the saved profile is missing, invalid or unsafe. Use **General → Repair profile** to restore saving without moving the data folder.
 - **General → Advanced → Import profile** opens a JSON profile as an undoable draft. Partial imports keep existing values for invalid settings. Repair now recovers valid settings before replacing the old file and keeps the read-only editor open.
 - Restored gamepad navigation and vibration on the lock screen and reduced duplicate input during sign-in and PIN entry.

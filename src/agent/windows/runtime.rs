@@ -229,7 +229,6 @@ fn run_agent(
             next_discovery = now;
             down.fill(false);
             engine.reset(&mut output);
-            output.release_mouse();
             lock_input.direct = next_direct;
             if lock_input.direct {
                 lock_input.attempted = true;
@@ -305,7 +304,6 @@ fn run_agent(
         }
         if secure != secure_requested {
             engine.reset(&mut output);
-            output.release_mouse();
             output.winlogon = None;
             secure_requested = secure;
             retry_secure = now;
@@ -335,7 +333,6 @@ fn run_agent(
             }
         }
         let mut moving = false;
-        output.release_mouse();
         let foreground_pid = if device.is_some() {
             integrity::foreground_pid()
         } else {

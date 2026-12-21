@@ -128,7 +128,7 @@ impl Output for Recorder {
         self.0.push((key, down));
         true
     }
-    fn click(&mut self, _: crate::profile::MouseButton) {
+    fn mouse_button(&mut self, _: crate::profile::MouseButton, _: bool) -> bool {
         unreachable!("keyboard-only fixture")
     }
 }

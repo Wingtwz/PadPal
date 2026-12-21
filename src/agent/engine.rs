@@ -3,10 +3,7 @@ use std::time::{Duration, Instant};
 
 pub trait Output {
     fn key(&mut self, key: u16, pressed: bool) -> bool;
-    fn click(&mut self, button: MouseButton);
-    fn release_pointer(&mut self) -> bool {
-        true
-    }
+    fn mouse_button(&mut self, button: MouseButton, pressed: bool) -> bool;
 }
 
 pub struct Engine {
@@ -21,6 +18,8 @@ pub struct Engine {
     holds: Vec<Option<bool>>,
     pressed: Vec<u16>,
     desired: Vec<u16>,
+    pressed_mouse: Vec<MouseButton>,
+    desired_mouse: Vec<MouseButton>,
 }
 
 impl Engine {
@@ -37,10 +36,12 @@ impl Engine {
             holds: vec![None; profile.controls.len()],
             pressed: Vec::new(),
             desired: Vec::new(),
+            pressed_mouse: Vec::new(),
+            desired_mouse: Vec::new(),
         }
     }
 
-    // The old engine retains any unacknowledged key-up for the next cycle.
+    // Keep unacknowledged releases in the old engine for the next cycle.
     pub fn replace(
         &mut self,
         mut next: Self,
@@ -69,7 +70,7 @@ impl Engine {
 
     fn release_inputs(&mut self, output: &mut impl Output) -> bool {
         self.reset(output);
-        output.release_pointer() && self.pressed.is_empty()
+        self.pressed_mouse.is_empty() && self.pressed.is_empty()
     }
 
     // At shutdown there is no next polling cycle to retry rejected releases.
@@ -89,6 +90,9 @@ impl Engine {
         self.pending.fill(None);
         self.holds.fill(None);
         self.desired.clear();
+        self.desired_mouse.clear();
+        self.pressed_mouse
+            .retain(|&button| !output.mouse_button(button, false));
         let mut index = self.pressed.len();
         while index != 0 {
             index -= 1;
@@ -172,6 +176,7 @@ impl Engine {
             None
         };
         self.desired.clear();
+        self.desired_mouse.clear();
         // Consume a complete chord immediately, including staggered releases.
         // A held action can start after a short grace period for the second button.
         for &index in &self.profile.toggle {
@@ -189,25 +194,42 @@ impl Engine {
             if !active || map.is_none() || self.holds[index] != Some(shift) {
                 self.holds[index] = None;
             }
-            if active {
-                if let Some(Action::Keys { keys, hold: true }) = map.and_then(|m| m.get(&index)) {
-                    if self.profile.toggle.contains(&index) {
-                        if self.pending[index].is_some_and(|(_, start)| {
-                            now.duration_since(start) >= Duration::from_millis(150)
-                        }) {
-                            self.pending[index] = None;
-                            self.holds[index] = Some(shift);
-                        }
-                    } else if !self.previous[index] {
-                        self.holds[index] = Some(shift);
-                    }
-                    if self.holds[index].is_some() {
-                        append_unique(&mut self.desired, keys);
-                    }
+            if !active {
+                continue;
+            }
+            let action = map.and_then(|m| m.get(&index));
+            if !matches!(
+                action,
+                Some(Action::Keys { hold: true, .. } | Action::Click { .. })
+            ) {
+                continue;
+            }
+            if self.profile.toggle.contains(&index) {
+                if self.pending[index].is_some_and(|(_, start)| {
+                    now.duration_since(start) >= Duration::from_millis(150)
+                }) {
+                    self.pending[index] = None;
+                    self.holds[index] = Some(shift);
                 }
+            } else if !self.previous[index] {
+                self.holds[index] = Some(shift);
+            }
+            if self.holds[index].is_none() {
+                continue;
+            }
+            match action {
+                Some(Action::Keys { keys, .. }) => append_unique(&mut self.desired, keys),
+                Some(Action::Click { button }) => {
+                    append_unique(&mut self.desired_mouse, &[*button])
+                }
+                _ => unreachable!(),
             }
         }
-        if !apply(&mut self.pressed, &self.desired, output) {
+        if !apply(&mut self.pressed, &self.desired, |k, down| {
+            output.key(k, down)
+        }) || !apply(&mut self.pressed_mouse, &self.desired_mouse, |b, down| {
+            output.mouse_button(b, down)
+        }) {
             self.reset(output);
             return (desktop, changed);
         }
@@ -219,19 +241,24 @@ impl Engine {
             {
                 continue;
             }
-            match map.and_then(|m| m.get(&index)) {
+            let sent = match map.and_then(|m| m.get(&index)) {
                 Some(Action::Keys { keys, hold }) if !hold || released_tap => {
-                    let held = self.desired.len();
-                    append_unique(&mut self.desired, keys);
-                    let pressed = apply(&mut self.pressed, &self.desired, output);
-                    self.desired.truncate(held);
-                    if !pressed || !apply(&mut self.pressed, &self.desired, output) {
-                        self.reset(output);
-                        return (desktop, changed);
-                    }
+                    tap(&mut self.pressed, &mut self.desired, keys, |k, down| {
+                        output.key(k, down)
+                    })
                 }
-                Some(Action::Click { button }) => output.click(*button),
-                _ => {}
+                // A short tap shared with the Desktop shortcut was deferred until release.
+                Some(Action::Click { button }) if released_tap => tap(
+                    &mut self.pressed_mouse,
+                    &mut self.desired_mouse,
+                    &[*button],
+                    |b, down| output.mouse_button(b, down),
+                ),
+                _ => continue,
+            };
+            if !sent {
+                self.reset(output);
+                return (desktop, changed);
             }
         }
         self.previous.copy_from_slice(down);
@@ -239,7 +266,20 @@ impl Engine {
     }
 }
 
-fn append_unique(destination: &mut Vec<u16>, keys: &[u16]) {
+fn tap<T: Copy + Eq>(
+    pressed: &mut Vec<T>,
+    desired: &mut Vec<T>,
+    inputs: &[T],
+    mut send: impl FnMut(T, bool) -> bool,
+) -> bool {
+    let held = desired.len();
+    append_unique(desired, inputs);
+    let sent = apply(pressed, desired, &mut send);
+    desired.truncate(held);
+    sent && apply(pressed, desired, send)
+}
+
+fn append_unique<T: Copy + Eq>(destination: &mut Vec<T>, keys: &[T]) {
     for &key in keys {
         if !destination.contains(&key) {
             destination.push(key);
@@ -247,11 +287,15 @@ fn append_unique(destination: &mut Vec<u16>, keys: &[u16]) {
     }
 }
 
-fn apply(pressed: &mut Vec<u16>, desired: &[u16], output: &mut impl Output) -> bool {
+fn apply<T: Copy + Eq>(
+    pressed: &mut Vec<T>,
+    desired: &[T],
+    mut send: impl FnMut(T, bool) -> bool,
+) -> bool {
     for index in (0..pressed.len()).rev() {
         let key = pressed[index];
         if !desired.contains(&key) {
-            if !output.key(key, false) {
+            if !send(key, false) {
                 return false;
             }
             pressed.remove(index);
@@ -259,7 +303,7 @@ fn apply(pressed: &mut Vec<u16>, desired: &[u16], output: &mut impl Output) -> b
     }
     for &key in desired {
         if !pressed.contains(&key) {
-            if !output.key(key, true) {
+            if !send(key, true) {
                 return false;
             }
             pressed.push(key);
@@ -272,14 +316,15 @@ fn apply(pressed: &mut Vec<u16>, desired: &[u16], output: &mut impl Output) -> b
 mod tests {
     use super::*;
     #[derive(Default)]
-    struct Recording(Vec<(u16, bool)>, Vec<MouseButton>);
+    struct Recording(Vec<(u16, bool)>, Vec<(MouseButton, bool)>);
     impl Output for Recording {
         fn key(&mut self, key: u16, pressed: bool) -> bool {
             self.0.push((key, pressed));
             true
         }
-        fn click(&mut self, button: MouseButton) {
-            self.1.push(button);
+        fn mouse_button(&mut self, button: MouseButton, pressed: bool) -> bool {
+            self.1.push((button, pressed));
+            true
         }
     }
 
@@ -296,10 +341,8 @@ mod tests {
                 self.keys.push(key);
                 key == 13 || self.keys.len() > 2
             }
-            fn click(&mut self, _: MouseButton) {
-                panic!()
-            }
-            fn release_pointer(&mut self) -> bool {
+            fn mouse_button(&mut self, _: MouseButton, pressed: bool) -> bool {
+                assert!(!pressed);
                 self.pointer_attempts += 1;
                 self.pointer_attempts == 2
             }
@@ -307,10 +350,12 @@ mod tests {
         let profile = Profile::parse(include_str!("../../profiles/Base.json")).unwrap();
         let mut engine = Engine::new(&profile);
         engine.pressed = vec![17, 13];
+        engine.pressed_mouse.push(MouseButton::Left);
         let mut sink = Sink::default();
         assert!(engine.shutdown(&mut sink));
         assert_eq!(sink.keys, [13, 17, 17]);
         assert_eq!(sink.pointer_attempts, 2);
+        engine.pressed_mouse.push(MouseButton::Left);
         assert!(!engine.shutdown(&mut sink));
         assert_eq!(sink.pointer_attempts, 5);
         assert_eq!(sink.keys.len(), 3);
@@ -329,10 +374,7 @@ mod tests {
                 self.keys.push((key, down));
                 down || !self.fail_key
             }
-            fn click(&mut self, _: MouseButton) {
-                panic!()
-            }
-            fn release_pointer(&mut self) -> bool {
+            fn mouse_button(&mut self, _: MouseButton, _: bool) -> bool {
                 !self.fail_mouse
             }
         }
@@ -355,6 +397,7 @@ mod tests {
         );
         output.fail_key = false;
         output.fail_mouse = true;
+        engine.pressed_mouse.push(MouseButton::Left);
         assert_eq!(
             engine.replace(next(), &mut output, || panic!()),
             Err("ERR_RELEASE")
@@ -673,7 +716,8 @@ mod tests {
                 (36, false)
             ]
         );
-        assert_eq!(out.1.len(), 1);
+        assert_eq!(out.1.len(), 2);
+        assert!(out.1[0].1 && !out.1[1].1);
     }
 
     #[test]
@@ -710,6 +754,71 @@ mod tests {
     }
 
     #[test]
+    fn mouse_holds_follow_controls_and_release_on_layer_change_or_pause() {
+        use MouseButton::{Left, Middle, Right};
+        let profile = Profile::parse(
+            r#"{"version":1,"name":"Drag",
+            "desktop":{"enabled":true,"toggle":["button:0","button:1"],"bindings":{
+                "button:3":{"type":"mouse","button":"left"},
+                "button:4":{"type":"mouse","button":"left"},
+                "button:5":{"type":"mouse","button":"right"}}},
+            "shift":{"enabled":true,"modifier":"button:2","bindings":{
+                "button:3":{"type":"mouse","button":"middle"}}}}"#,
+        )
+        .unwrap();
+        let mut engine = Engine::new(&profile);
+        let mut out = Recording::default();
+        let mut step = |shift, a, b, c, paused| {
+            engine.update(
+                &[false, false, shift, a, b, c],
+                paused,
+                Instant::now(),
+                &mut out,
+            );
+            std::mem::take(&mut out.1)
+        };
+        assert!(step(false, false, false, false, false).is_empty());
+        assert_eq!(step(false, true, false, false, false), [(Left, true)]);
+        assert!(step(false, true, true, false, false).is_empty());
+        assert_eq!(step(false, false, true, true, false), [(Right, true)]);
+        assert_eq!(step(false, false, false, true, false), [(Left, false)]);
+        assert_eq!(step(true, false, false, true, false), [(Right, false)]);
+        assert_eq!(step(true, true, false, false, false), [(Middle, true)]);
+        assert_eq!(step(true, false, false, false, false), [(Middle, false)]);
+        assert_eq!(step(false, true, false, false, false), [(Left, true)]);
+        assert_eq!(step(false, true, false, false, true), [(Left, false)]);
+        assert!(step(false, true, false, false, false).is_empty());
+    }
+
+    #[test]
+    fn shared_mouse_button_distinguishes_tap_drag_and_chord() {
+        use MouseButton::Left;
+        let profile = Profile::parse(
+            r#"{"version":1,"name":"Shared",
+            "desktop":{"enabled":true,"toggle":["button:0","button:1"],"bindings":{
+                "button:0":{"type":"mouse","button":"left"}}},
+            "shift":{"enabled":false,"bindings":{}}}"#,
+        )
+        .unwrap();
+        let mut engine = Engine::new(&profile);
+        let mut out = Recording::default();
+        let now = Instant::now();
+        let mut step = |a, b, ms| {
+            engine.update(&[a, b], false, now + Duration::from_millis(ms), &mut out);
+            std::mem::take(&mut out.1)
+        };
+        assert!(step(false, false, 0).is_empty());
+        assert!(step(true, false, 10).is_empty());
+        assert_eq!(step(false, false, 60), [(Left, true), (Left, false)]);
+        assert!(step(true, false, 100).is_empty());
+        assert_eq!(step(true, false, 260), [(Left, true)]);
+        assert!(step(true, false, 500).is_empty());
+        assert_eq!(step(false, false, 600), [(Left, false)]);
+        assert!(step(true, true, 700).is_empty());
+        assert!(step(false, false, 800).is_empty());
+    }
+
+    #[test]
     fn taps_combinations_clicks_once_and_releases_holds_on_reset() {
         let profile = Profile::parse(
             r#"{"version":1,"name":"Test",
@@ -723,8 +832,12 @@ mod tests {
         engine.update(&[false; 5], false, now, &mut output);
         engine.update(&[false, false, true, true, true], false, now, &mut output);
         engine.update(&[false, false, true, true, true], false, now, &mut output);
-        assert_eq!(output.1, [MouseButton::Right]);
+        assert_eq!(output.1, [(MouseButton::Right, true)]);
         engine.reset(&mut output);
+        assert_eq!(
+            output.1,
+            [(MouseButton::Right, true), (MouseButton::Right, false)]
+        );
         assert_eq!(
             output.0,
             [
