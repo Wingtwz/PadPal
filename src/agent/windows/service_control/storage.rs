@@ -194,6 +194,68 @@ pub(super) fn custom_dir(root: &Path, create: bool) -> io::Result<PathBuf> {
     Ok(dir)
 }
 
+// Only an explicit elevated SDL change may discard an unsafe copy. Never
+// propagate permissions into the old tree or reuse its files for rollback.
+fn discard_custom(root: &Path) -> io::Result<()> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_LIST_DIRECTORY,
+        FILE_SHARE_READ, READ_CONTROL,
+    };
+    regular(root, true)?;
+    regular(&root.join("SDL"), true)?;
+    let dir = root.join("SDL/Custom");
+    let guard = fs::File::options()
+        .access_mode(READ_CONTROL | FILE_LIST_DIRECTORY)
+        .share_mode(FILE_SHARE_READ)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
+        .open(&dir)?;
+    let meta = guard.metadata()?;
+    if !meta.is_dir() || meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    profile_acl::inspect(&guard, true, true)?;
+    let mut files = Vec::new();
+    for entry in fs::read_dir(&dir)? {
+        let entry = entry?;
+        if !matches!(
+            entry.file_name().to_str(),
+            Some("SDL3.dll" | "SDL3.previous" | "SDL3.pending")
+        ) {
+            return Err(io::ErrorKind::DirectoryNotEmpty.into());
+        }
+        regular(&entry.path(), false)?;
+        files.push(entry.path());
+    }
+    for file in files {
+        fs::remove_file(file)?;
+    }
+    drop(guard);
+    fs::remove_dir(dir)
+}
+
+// The service is stopped and the bundled fallback has already been verified.
+pub(super) fn replace_unsafe_custom(
+    root: &Path,
+    staging: Option<&Path>,
+    start: impl FnOnce() -> io::Result<()>,
+    stop: impl FnOnce() -> io::Result<()>,
+) -> io::Result<()> {
+    discard_custom(root)?;
+    let dir = root.join("SDL/Custom");
+    if let Some(source) = staging {
+        fs::rename(source, &dir)?;
+    }
+    if let Err(error) = custom_dir(root, false).and_then(|_| start()) {
+        stop()?;
+        if let Some(source) = staging {
+            fs::rename(dir, source)?;
+        }
+        return Err(error);
+    }
+    Ok(())
+}
+
 pub(super) fn remove_empty(path: &Path) -> io::Result<()> {
     match fs::remove_dir(path) {
         Err(e)
@@ -244,6 +306,69 @@ pub(super) fn uninstall(root: &Path, keep: bool) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn elevated_sdl_change_discards_unsafe_files_and_recreates_protection() {
+        let root = std::env::temp_dir().join(nonce().unwrap());
+        fs::create_dir_all(root.join("SDL")).unwrap();
+        let dir = root.join("SDL/Custom");
+        create_with_acl(&dir, &(storage_acl().unwrap() + "(A;OICI;FA;;;BU)")).unwrap();
+        for name in ["SDL3.dll", "SDL3.previous", "SDL3.pending"] {
+            fs::write(dir.join(name), b"untrusted").unwrap();
+        }
+        assert_eq!(
+            custom_dir(&root, true).unwrap_err().kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        fs::write(dir.join("keep.txt"), b"keep").unwrap();
+        assert!(discard_custom(&root).is_err());
+        assert_eq!(fs::read(root.join(CUSTOM)).unwrap(), b"untrusted");
+        fs::remove_file(dir.join("keep.txt")).unwrap();
+        let staging = root.join("SDL").join(nonce().unwrap());
+        protected(&staging).unwrap();
+        fs::write(staging.join("SDL3.dll"), b"selected").unwrap();
+        replace_unsafe_custom(&root, Some(&staging), || Ok(()), || unreachable!()).unwrap();
+        assert_eq!(fs::read(sdl_path(&root).unwrap()).unwrap(), b"selected");
+        assert_eq!(fs::read_dir(dir).unwrap().count(), 1);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn restore_and_failed_restart_leave_only_the_bundled_sdl_active() {
+        for restore in [true, false] {
+            let root = std::env::temp_dir().join(nonce().unwrap());
+            fs::create_dir_all(root.join("SDL/Custom")).unwrap();
+            fs::write(root.join(CUSTOM), b"untrusted").unwrap();
+            let staging = root.join("SDL").join(nonce().unwrap());
+            if !restore {
+                protected(&staging).unwrap();
+                fs::write(staging.join("SDL3.dll"), b"new").unwrap();
+            }
+            let mut stopped = false;
+            let result = replace_unsafe_custom(
+                &root,
+                (!restore).then_some(staging.as_path()),
+                || {
+                    if restore {
+                        assert_eq!(sdl_path(&root)?, bundled(&root));
+                        Ok(())
+                    } else {
+                        assert_eq!(fs::read(sdl_path(&root)?)?, b"new");
+                        Err(io::Error::other("restart failed"))
+                    }
+                },
+                || {
+                    stopped = true;
+                    Ok(())
+                },
+            );
+            assert_eq!(result.is_ok(), restore);
+            assert_eq!(stopped, !restore);
+            assert!(!root.join("SDL/Custom").exists());
+            assert_eq!(sdl_path(&root).unwrap(), bundled(&root));
+            fs::remove_dir_all(root).unwrap();
+        }
+    }
 
     #[test]
     fn untrusted_custom_dll_cannot_fall_back_to_an_unverified_binary() {

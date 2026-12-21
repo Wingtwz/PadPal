@@ -18,7 +18,7 @@ internal sealed record ValidationRequest(string Draft, Action<string?, string[]?
 internal sealed record MonitorFrame(GamepadInfo[] Devices, GamepadSample? Sample, string? Pulse, string? Error = null);
 internal sealed record AgentStatus(bool Manual, bool Effective, bool Shift, bool Suspended, string? Reason, string? Device);
 internal sealed record AgentInfo(string Instance, long Revision, int Pid, string Agent, string Sdl, string Mode,
-    AgentStatus Status, AppliedProfile Profile, MonitorFrame? Frame = null, bool Editor = false, bool Apply = false, bool ProtectedDesktops = false, bool? CustomSdl = null, bool ProfileFallback = false);
+    AgentStatus Status, AppliedProfile Profile, MonitorFrame? Frame = null, bool Editor = false, bool Apply = false, bool ProtectedDesktops = false, bool? CustomSdl = null, bool ProfileFallback = false, bool UnsafeCustomSdl = false);
 
 internal sealed partial class AgentClient : IDisposable
 {
@@ -109,7 +109,7 @@ internal sealed partial class AgentClient : IDisposable
     }
 
     private sealed record Reply(int Version, int Id, string Instance, long Revision, int Pid, string Agent,
-        string Sdl, string Mode, string Result, AgentStatus? Status = null, JsonElement Profile = default, JsonElement Data = default, string? Error = null, bool Editor = false, bool Apply = false, bool ManagedEditor = false, bool ProtectedDesktops = false, bool? CustomSdl = null, bool ProfileFallback = false);
+        string Sdl, string Mode, string Result, AgentStatus? Status = null, JsonElement Profile = default, JsonElement Data = default, string? Error = null, bool Editor = false, bool Apply = false, bool ManagedEditor = false, bool ProtectedDesktops = false, bool? CustomSdl = null, bool ProfileFallback = false, bool UnsafeCustomSdl = false);
 
     private async Task<Reply> Request(string op, CancellationToken stop, uint? device = null, string? draft = null, bool capture = false, string? instance = null, long? revision = null)
     {
@@ -252,7 +252,7 @@ internal sealed partial class AgentClient : IDisposable
             }
             else refresh = 0;
             reply ??= await Read("Status");
-            publish(new(reply.Instance, reply.Revision, pid, reply.Agent, reply.Sdl, reply.Mode, reply.Status!, applied, frame, hello.Editor, hello.Apply, hello.ProtectedDesktops, hello.CustomSdl, hello.ProfileFallback));
+            publish(new(reply.Instance, reply.Revision, pid, reply.Agent, reply.Sdl, reply.Mode, reply.Status!, applied, frame, hello.Editor, hello.Apply, hello.ProtectedDesktops, hello.CustomSdl, hello.ProfileFallback, hello.UnsafeCustomSdl));
             await Task.Delay(command?.InventoryOnly == true ? 850 : frame?.Sample == null ? 400 : 12, stop);
         }
     }

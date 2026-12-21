@@ -11,6 +11,10 @@
 
 - Media and browser controls are now under **Keyboard → Additional keys**. Existing bindings keep working. Choose **Open virtual keyboard** to bring up the on-screen keyboard.
 
+### Fixed
+
+- If the custom SDL folder’s permissions change unexpectedly, PadPal now warns you and lets you select a trusted DLL or restore the bundled SDL from the manager.
+
 ## [0.2.0] - 2026-12-21
 
 ### Added

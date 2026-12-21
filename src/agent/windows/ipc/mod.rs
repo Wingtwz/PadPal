@@ -456,6 +456,9 @@ impl Server {
             let mut result = json!({"version":VERSION,"id":request["id"].as_u64(),"instance":self.instance,
                 "profileFallback":self.service_owner.is_some() && self.path.is_none(),"editor":true,"revision":self.revision,"apply":can_apply,"managedEditor":self.editor.lock().unwrap().available(),"protectedDesktops":self.protected,"pid":process::id(),"agent":super::APP_VERSION,"sdl":self.sdl,"customSdl":self.custom_sdl,
                 "mode":if self.service_owner.is_some(){"service"}else{"manual"},"result":"OK"});
+            if request["op"] == "Hello" && self.service_owner.is_some() {
+                result["unsafeCustomSdl"] = json!(service_control::unsafe_custom_sdl());
+            }
             match operation(&request) {
                 Err(code) => result["result"] = json!(code),
                 Ok((_, "OpenEditor")) => {

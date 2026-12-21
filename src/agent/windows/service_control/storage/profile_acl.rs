@@ -48,7 +48,7 @@ fn open(path: &Path, directory: bool, repair: bool) -> io::Result<fs::File> {
     Ok(file)
 }
 
-fn inspect(file: &fs::File, directory: bool, owner_only: bool) -> io::Result<()> {
+pub(super) fn inspect(file: &fs::File, directory: bool, owner_only: bool) -> io::Result<()> {
     let mut descriptor = null_mut();
     let mut owner = null_mut();
     let mut acl: *mut ACL = null_mut();

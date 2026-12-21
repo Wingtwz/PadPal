@@ -61,6 +61,7 @@ internal static class Localization
         "Could not sync keyboard preferences." => "No se pudieron sincronizar las preferencias del teclado.",
         "Start with Windows to use the gamepad on the lock screen, at sign-in and on UAC prompts. When off, the service starts when you open the app and only controls the desktop." => "Al iniciar con Windows podrás usar el mando en el bloqueo, el inicio de sesión y los avisos de UAC. Si lo desactivas, el servicio arrancará al abrir la aplicación y solo controlará el escritorio.",
         "An external SDL is in use. You can choose another x64 SDL3.dll." => "Se usa una SDL externa. Puedes elegir otra SDL3.dll x64.",
+        "Custom SDL permissions have changed. Select a trusted DLL or use the bundled SDL to discard the unsafe copy." => "Han cambiado los permisos de la SDL personalizada. Selecciona una DLL de confianza o usa la SDL incluida para descartar la copia insegura.",
         "The bundled SDL is in use. You can choose another x64 SDL3.dll." => "Se usa la SDL incluida. Puedes elegir otra SDL3.dll x64.",
         "The bundled SDL has changed. Reinstall the app or select another DLL." => "La SDL incluida ha cambiado. Reinstala la aplicación o selecciona otra DLL.",
         "Use bundled SDL" => "Usar SDL incluida",

@@ -79,13 +79,13 @@ public partial class MainWindow
     {
         var rows = new List<UIElement>();
         rows.Add(Row(agent?.Sdl ?? T("No active version"), CommandButton(T("Select…"), SelectLibrary),
-            agent?.CustomSdl switch
+            agent?.UnsafeCustomSdl == true ? T("Custom SDL permissions have changed. Select a trusted DLL or use the bundled SDL to discard the unsafe copy.") : agent?.CustomSdl switch
             {
                 true => T("An external SDL is in use. You can choose another x64 SDL3.dll."),
                 false => T("The bundled SDL is in use. You can choose another x64 SDL3.dll."),
                 null => T("Select a trusted x64 SDL3.dll.")
             }));
-        if (File.Exists(SdlCheck.Bundled) && agent?.CustomSdl != false)
+        if (File.Exists(SdlCheck.Bundled) && (agent?.CustomSdl != false || agent.UnsafeCustomSdl))
             rows.Add(CommandButton(T("Use bundled SDL"),
                 () => InspectLibrary(SdlCheck.Bundled)));
         if (!string.IsNullOrEmpty(notice)) rows.Add(Label(T(notice), 14));

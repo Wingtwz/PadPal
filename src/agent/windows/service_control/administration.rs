@@ -182,6 +182,48 @@ pub(super) fn verify_bundled(root: &Path) -> io::Result<()> {
     selected(&bundled(root), OsStr::new(&bundled_hash()?)).map(|_| ())
 }
 
+fn recover_sdl(root: &Path, service: &ScHandle, replacement: Option<&[u8]>) -> io::Result<()> {
+    storage::regular(root, true)?;
+    storage::regular(&root.join("SDL"), true)?;
+    verify_bundled(root)?;
+    let staging = root.join("SDL").join(nonce()?);
+    let dll = staging.join("SDL3.dll");
+    if replacement.is_some() {
+        storage::protected(&staging)?;
+    }
+    let result = (|| {
+        if let Some(bytes) = replacement {
+            fs::write(&dll, bytes)?;
+            check_copy(root, &dll)?;
+        } else {
+            check_copy(root, &bundled(root))?;
+        }
+        let running = status(service)?.dwCurrentState == SERVICE_RUNNING;
+        stop(service)?;
+        let change = storage::replace_unsafe_custom(
+            root,
+            replacement.map(|_| staging.as_path()),
+            || start(service),
+            || stop(service),
+        );
+        if let Err(error) = change {
+            if running {
+                start(service)?;
+            }
+            return Err(io::Error::new(error.kind(), format!("{} {error}", localized(
+                "No se pudo recuperar SDL\\Custom. Comprueba los permisos, los archivos adicionales y si la carpeta está en uso.",
+                "Could not recover SDL\\Custom. Check permissions, unexpected files and whether the folder is in use."
+            ))));
+        }
+        Ok(())
+    })();
+    if replacement.is_some() && result.is_err() {
+        let _ = fs::remove_file(dll);
+        let _ = fs::remove_dir(staging);
+    }
+    result
+}
+
 fn apply(args: &[OsString]) -> io::Result<()> {
     let op = args.first().and_then(|v| v.to_str()).unwrap_or("");
     if args.len() == 1 && op == "uninstall-keep-profile" {
@@ -240,8 +282,18 @@ fn apply(args: &[OsString]) -> io::Result<()> {
     let restore_default = selection
         .as_ref()
         .is_some_and(|(path, _)| *path == default_dll);
-    let data = if selection.is_some() {
-        storage::custom_dir(&root, !restore_default)?
+    let data = if let Some((_, bytes)) = &selection {
+        match storage::custom_dir(&root, !restore_default) {
+            Ok(dir) => dir,
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+                return recover_sdl(
+                    &root,
+                    &service,
+                    (!restore_default).then_some(bytes.as_slice()),
+                );
+            }
+            Err(e) => return Err(e),
+        }
     } else {
         root.join("SDL/Custom")
     };

@@ -308,6 +308,13 @@ pub(super) fn custom_sdl_loaded(dll: &Path) -> Option<bool> {
     }
 }
 
+pub(super) fn unsafe_custom_sdl() -> bool {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| storage::custom_dir(exe.parent()?, false).err())
+        .is_some_and(|e| e.kind() == io::ErrorKind::PermissionDenied)
+}
+
 pub(super) fn sdl_path(root: &Path) -> io::Result<PathBuf> {
     match storage::custom_dir(root, false) {
         Ok(dir) if dir.join("SDL3.dll").is_file() => return Ok(dir.join("SDL3.dll")),
