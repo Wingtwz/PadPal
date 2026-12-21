@@ -1,7 +1,5 @@
 # Changelog
 
-All notable changes to PadPal are documented here. Versions 0.1.0 through 0.1.2 used the name Desktop Controller.
-
 ## [Unreleased]
 
 ### Added
@@ -13,7 +11,6 @@ All notable changes to PadPal are documented here. Versions 0.1.0 through 0.1.2 
 
 ### Changed
 
-- Renamed Desktop Controller to PadPal. Uninstall Desktop Controller manually before installing PadPal. Settings and profiles are not migrated automatically.
 - Moved the shared profile to `%ProgramData%\PadPal\Profiles`. Preferences remain per user.
 - Integrated the window controls into the manager's title bar and moved the agent and SDL versions to the bottom right of the status bar. Both bars now use a darker shade of the selected theme.
 - The on-screen keyboard now supports eight-way navigation without returning the stick to the center between moves.
@@ -49,13 +46,13 @@ All notable changes to PadPal are documented here. Versions 0.1.0 through 0.1.2 
 - Control the Windows desktop with a gamepad, including pointer movement, high-resolution scrolling and an on-screen keyboard.
 - Customize Desktop and Shift actions on a gamepad diagram and pause Desktop automatically in full-screen applications.
 - Start with Windows to use the gamepad on the lock screen, at sign-in and on UAC prompts.
-- Install Desktop Controller with a bundled SDL library and apply updates manually.
+- Install PadPal with a bundled SDL library and apply updates manually.
 
 ## [0.1.0] - 2026-12-07
 
 ### Added
 
-- Created the Desktop Controller repository with its initial README.
+- Added initial PadPal implementation with basic features.
 
 [Unreleased]: https://github.com/Wingtwz/PadPal/compare/f8b4628bd0f8bdaf001cc02cb92ae1f4fb85463c...HEAD
 [0.1.2]: https://github.com/Wingtwz/PadPal/compare/5a34cec45f56b426d2db7ff5828262a6deeae51c...f8b4628bd0f8bdaf001cc02cb92ae1f4fb85463c
