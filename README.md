@@ -4,7 +4,7 @@
 
 Control the Windows desktop with your gamepad. Move the pointer, click, scroll and open the on-screen keyboard. The **Shift** layer keeps your shortcuts available even while you’re gaming. For example, hold **Guide** and press **A** to pause or resume your music.
 
-![PadPal’s Desktop layer showing the default gamepad controls with the A button mapped to Enter](docs/screenshots/desktop-en.png)
+![Desktop layer with the default gamepad controls and A set to hold Enter](docs/screenshots/desktop-en.png)
 
 ## Get started
 
@@ -13,6 +13,8 @@ Control the Windows desktop with your gamepad. Move the pointer, click, scroll a
 3. Connect your gamepad and open **PadPal** from the Start menu. Move the left stick to try it out.
 
 To use your gamepad at the sign-in screen, enable **General → Start with Windows**.
+
+![General settings for startup, full-screen behavior, updates, appearance and language](docs/screenshots/general-en.png)
 
 ## Default controls
 
@@ -27,6 +29,8 @@ To use your gamepad at the sign-in screen, enable **General → Start with Windo
 | Hold Guide and press A | Play or pause media |
 
 Hold **Back + Start** for 0.7 seconds to pause or resume the **Desktop** layer. The **Shift** shortcuts still work while Desktop is paused. By default, PadPal also pauses Desktop when it detects a full-screen application.
+
+![Shift layer with Guide as the modifier and A mapped to Play / Pause](docs/screenshots/shift-en.png)
 
 ## Customize your controls
 

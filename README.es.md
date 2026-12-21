@@ -4,7 +4,7 @@
 
 Controla el escritorio de Windows con tu mando. Mueve el puntero, haz clic, desplázate por una página y abre el teclado en pantalla. Con la capa **Shift**, tus atajos siguen disponibles incluso mientras juegas. Por ejemplo, mantén pulsado **Guide** y pulsa **A** para pausar o reanudar la música.
 
-![Capa Escritorio de PadPal con los controles predeterminados del mando y el botón A asignado a Intro](docs/screenshots/desktop-es.png)
+![Capa Escritorio con los controles predeterminados del mando y el botón A configurado para mantener pulsada la tecla Intro](docs/screenshots/desktop-es.png)
 
 ## Primeros pasos
 
@@ -13,6 +13,8 @@ Controla el escritorio de Windows con tu mando. Mueve el puntero, haz clic, desp
 3. Conecta el mando y abre **PadPal** desde el menú Inicio. Mueve el stick izquierdo para probarlo.
 
 Para usar el mando en la pantalla de inicio de sesión, activa **General → Iniciar con Windows**.
+
+![Ajustes de General para el inicio, la pantalla completa, las actualizaciones, la apariencia y el idioma](docs/screenshots/general-es.png)
 
 ## Controles predeterminados
 
@@ -27,6 +29,8 @@ Para usar el mando en la pantalla de inicio de sesión, activa **General → Ini
 | Mantener pulsado Guide y pulsar A | Reproducir o pausar contenido multimedia |
 
 Mantén pulsados **Back + Start** durante 0,7 segundos para pausar o reanudar la capa **Escritorio**. Los atajos de **Shift** siguen funcionando mientras Escritorio está en pausa. De forma predeterminada, PadPal también pausa Escritorio al detectar una aplicación a pantalla completa.
+
+![Capa Shift con Guía como modificador y el botón A asignado a Reproducir / Pausar](docs/screenshots/shift-es.png)
 
 ## Personaliza los controles
 
