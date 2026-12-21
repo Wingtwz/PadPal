@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-21
+
 ### Added
 
 - Toggle the Desktop and Shift layers independently from the system tray without changing the saved profile.
@@ -54,7 +56,8 @@
 
 - Added initial PadPal implementation with basic features.
 
-[Unreleased]: https://github.com/Wingtwz/PadPal/compare/f8b4628bd0f8bdaf001cc02cb92ae1f4fb85463c...HEAD
+[Unreleased]: https://github.com/Wingtwz/PadPal/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/Wingtwz/PadPal/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/Wingtwz/PadPal/compare/5a34cec45f56b426d2db7ff5828262a6deeae51c...f8b4628bd0f8bdaf001cc02cb92ae1f4fb85463c
 [0.1.1]: https://github.com/Wingtwz/PadPal/compare/511e0dbd60c03c4fd43ede4ae061e47f65c974a8...5a34cec45f56b426d2db7ff5828262a6deeae51c
 [0.1.0]: https://github.com/Wingtwz/PadPal/commit/511e0dbd60c03c4fd43ede4ae061e47f65c974a8

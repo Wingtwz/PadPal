@@ -50,7 +50,9 @@ $history = Get-Content -LiteralPath "$root\CHANGELOG.md" -Encoding UTF8 |
     ForEach-Object {
         $_ -replace '^## \[([^\]]+)\]', '$1' -replace '^### (.+)$', '$1:' -replace '\*\*|`', '' -replace '^- ', "$([char]0x2022) "
     }
-[IO.File]::WriteAllText("$stage\Changelog.txt", ($history -join "`r`n").Trim(), [Text.UTF8Encoding]::new($true))
+# A release leaves an empty Unreleased section above the latest version.
+$text = ($history -join "`r`n").Trim() -replace '(?m)^Unreleased\s+(?=\d+\.\d+\.\d+ - )', ''
+[IO.File]::WriteAllText("$stage\Changelog.txt", $text, [Text.UTF8Encoding]::new($true))
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $folder = [IO.Directory]::CreateDirectory("$stage\SDL").FullName
