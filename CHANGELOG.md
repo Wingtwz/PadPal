@@ -71,7 +71,8 @@
 
 - Added initial PadPal implementation with basic features.
 
-[Unreleased]: https://github.com/Wingtwz/PadPal/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/Wingtwz/PadPal/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/Wingtwz/PadPal/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/Wingtwz/PadPal/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/Wingtwz/PadPal/compare/5a34cec45f56b426d2db7ff5828262a6deeae51c...f8b4628bd0f8bdaf001cc02cb92ae1f4fb85463c
 [0.1.1]: https://github.com/Wingtwz/PadPal/compare/511e0dbd60c03c4fd43ede4ae061e47f65c974a8...5a34cec45f56b426d2db7ff5828262a6deeae51c
