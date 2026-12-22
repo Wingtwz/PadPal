@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-22
+
 ### Added
 
 - Choose up to five keys for a Desktop or Shift binding by clicking the visual keyboard or pressing the keys together. The picker follows the active Windows keyboard layout and lets you switch between ISO and ANSI.
