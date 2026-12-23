@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-23
+
 ### Added
 
 - Gamepad shows the input API next to each controller name. A question mark indicates a likely DirectInput match.
@@ -79,7 +81,8 @@
 
 - Added initial PadPal implementation with basic features.
 
-[Unreleased]: https://github.com/Wingtwz/PadPal/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/Wingtwz/PadPal/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/Wingtwz/PadPal/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/Wingtwz/PadPal/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/Wingtwz/PadPal/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/Wingtwz/PadPal/compare/5a34cec45f56b426d2db7ff5828262a6deeae51c...f8b4628bd0f8bdaf001cc02cb92ae1f4fb85463c

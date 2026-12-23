@@ -1,6 +1,6 @@
 [package]
 name = "PadPal"
-version = "0.2.2-dev"
+version = "0.2.2"
 edition = "2021"
 publish = false
 autobins = false
