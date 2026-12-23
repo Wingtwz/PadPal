@@ -24,8 +24,38 @@ internal sealed partial class PadPreview
     private static readonly Brush CapRim = Gradient("D1D1D2", "91949A");
     private static readonly Brush CapBlack = Solid("06090F");
 
+    private sealed record PadPalette(
+        Brush Shell, Brush Socket, Brush SocketEdge, Brush Well, Brush Thumb, Brush ThumbFace,
+        Brush ThumbEdge, Brush Key, Brush KeyFace, Brush Shoulder)
+    {
+        internal static readonly PadPalette Graphite = new(
+            Shell: Gradient("383C47", "22252D"),
+            Socket: Gradient("565C69", "292D36"),
+            SocketEdge: Gradient("858B9B", "191C24"),
+            Well: Gradient("06070C", "171A22"),
+            Thumb: Gradient("626877", "20232B"),
+            ThumbFace: Gradient("323743", "292D38"),
+            ThumbEdge: Gradient("14171E", "5A606E"),
+            Key: Gradient("353943", "11141B"),
+            KeyFace: Gradient("363944", "20232B"),
+            Shoulder: Gradient("252C34", "10151D"));
+
+        internal static readonly PadPalette Charcoal = new(
+            Shell: Gradient("303033", "19191B"),
+            Socket: Gradient("4B4B4E", "242426"),
+            SocketEdge: Gradient("78787B", "151517"),
+            Well: Gradient("070709", "141416"),
+            Thumb: Gradient("565659", "1C1C1E"),
+            ThumbFace: Gradient("2E2E31", "232325"),
+            ThumbEdge: Gradient("121214", "525255"),
+            Key: Gradient("323235", "101012"),
+            KeyFace: Gradient("343437", "202022"),
+            Shoulder: Gradient("272729", "101012"));
+    }
+
     private sealed class StyledFace(PadControl control, bool xbox) : ControlFace
     {
+        private readonly PadPalette palette = xbox ? PadPalette.Charcoal : PadPalette.Graphite;
         private bool selected, down, focused, active;
 
         public void Highlight(bool selection, bool pressed, bool keyboard, bool highlight)
@@ -72,24 +102,24 @@ internal sealed partial class PadPreview
             bool rectangular = control.HalfHeight != 0;
             if (rectangular)
             {
-                dc.DrawRoundedRectangle(Gradient("252C34", "10151D"), new Pen(CapRim, 1.6), new Rect(RenderSize), corner, corner);
+                dc.DrawRoundedRectangle(palette.Shoulder, new Pen(CapRim, 1.6), new Rect(RenderSize), corner, corner);
             }
             else if (xbox && control.Id == "Guide")
                 Disc(r - 2, down ? accent : Brushes.WhiteSmoke, new Pen(CapBlack, 3));
             else if (control.IsMovement)
             {
-                Disc(r, Gradient("565C69", "292D36"), new Pen(Gradient("858B9B", "191C24"), 2));
-                Disc(r - 5, Gradient("06070C", "171A22"));
+                Disc(r, palette.Socket, new Pen(palette.SocketEdge, 2));
+                Disc(r - 5, palette.Well);
             }
             else if (control.Id is "L3" or "R3")
             {
-                Disc(r, Gradient("626877", "20232B"), new Pen(CapBlack, 2));
-                Disc(r - 8, Gradient("323743", "292D38"), new Pen(Gradient("14171E", "5A606E"), 3));
+                Disc(r, palette.Thumb, new Pen(CapBlack, 2));
+                Disc(r - 8, palette.ThumbFace, new Pen(palette.ThumbEdge, 3));
             }
             else
             {
-                Disc(r, Gradient("353943", "11141B"), new Pen(CapBlack, 2.3));
-                Disc(r - 2, Gradient("363944", "20232B"));
+                Disc(r, palette.Key, new Pen(CapBlack, 2.3));
+                Disc(r - 2, palette.KeyFace);
             }
             if (!active && !focused) return;
             var ring = new Pen(accent, selected || down ? 2.7 : 1.8);

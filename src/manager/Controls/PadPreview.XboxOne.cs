@@ -61,22 +61,22 @@ internal sealed partial class PadPreview
 
     private void DrawXboxOne(DrawingContext dc)
     {
-        var outline = new Pen(Gradient("A8ADBA", "363A44"), 1.5);
+        var outline = new Pen(Gradient("99999C", "333335"), 1.5);
         void Draw(string path, Brush fill, Pen? pen = null) => dc.DrawGeometry(fill, pen, Geometry.Parse(path));
         Draw("M186 123 Q193 80 273 76 Q290 74 308 97 H492 Q510 74 527 76 Q607 80 614 123Z",
-            Gradient("828998", "323642"), outline);
+            Gradient("69696C", "242426"), outline);
         var body = Geometry.Parse("M187 124 C214 89 255 88 307 88 H493 C545 88 586 89 613 124 " +
             "C638 162 683 321 678 387 C675 432 656 461 625 461 C589 461 562 405 529 378 " +
             "Q513 364 488 364 H312 Q287 364 271 378 C238 405 211 461 175 461 " +
             "C144 461 125 432 122 387 C117 321 162 162 187 124Z");
-        dc.DrawGeometry(Gradient("383C47", "22252D"), null, body);
+        dc.DrawGeometry(PadPalette.Charcoal.Shell, null, body);
         dc.PushClip(body);
         Draw("M112 375 Q132 474 199 412 L259 362 Q280 346 312 346 H488 Q520 346 541 362 " +
-             "L601 412 Q668 474 688 375 V480 H112Z", Gradient("252933", "343944"));
+             "L601 412 Q668 474 688 375 V480 H112Z", Gradient("151517", "262629"));
         Draw("M286 87 L338 142 Q347 152 362 152 H438 Q453 152 462 142 L514 87Z",
-            Gradient("222630", "303440"), new Pen(Solid("191D25"), 1.4));
+            Gradient("101012", "202023"), new Pen(Solid("0A0A0C"), 1.4));
         Draw("M121 380 Q145 207 192 127 Q223 95 306 95 H494 Q577 95 608 127 Q655 207 679 380 " +
-             "H698 V70 H102 V380Z", Gradient("868C9B", "505562"));
+             "H698 V70 H102 V380Z", Gradient("69696D", "414144"));
         dc.Pop();
         dc.DrawGeometry(null, outline, body);
         if (!buttons.Keys.Any(id => id is "Up" or "Down" or "Left" or "Right")) return;
@@ -87,9 +87,9 @@ internal sealed partial class PadPreview
         dc.PushTransform(new TranslateTransform(0, 4));
         dc.DrawGeometry(CapBlack, new Pen(Solid("6606090F"), 9), cross);
         dc.Pop();
-        dc.DrawGeometry(Gradient("9298A6", "181B23"), new Pen(CapBlack, 8), cross);
+        dc.DrawGeometry(Gradient("88888B", "161618"), new Pen(CapBlack, 8), cross);
         dc.PushTransform(new TranslateTransform(0, 2));
-        dc.DrawGeometry(Gradient("383B46", "454954"), new Pen(Gradient("535865", "151820"), 1.6), cross);
+        dc.DrawGeometry(Gradient("333335", "404043"), new Pen(Gradient("505053", "121214"), 1.6), cross);
         dc.Pop();
         dc.Pop();
     }
