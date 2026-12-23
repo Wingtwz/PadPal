@@ -10,7 +10,7 @@ using System.Text.Json;
 
 namespace PadPal;
 
-internal enum PadModel { Generic, SwitchPro }
+internal enum PadModel { Generic, SwitchPro, XboxOne }
 
 internal static class PadLabels
 {
@@ -30,7 +30,15 @@ internal sealed record GamepadInfo(uint Id, string Name, bool Active, int Kind, 
 {
     public string DisplayName => string.IsNullOrWhiteSpace(Api) ? Name : $"{Name} · {Api}";
 
-    public PadModel Model => Vendor == 0x057e && Product == 0x2009 ? PadModel.SwitchPro : PadModel.Generic;
+    public PadModel Model => Vendor == 0x057e && Product == 0x2009 ? PadModel.SwitchPro :
+        Vendor != 0x045e ? PadModel.Generic : Product switch
+        {
+            0x02d1 or 0x02dd or 0x02ea or 0x02e0 or 0x02fd or 0x0b20 => PadModel.XboxOne,
+            // XInput can expose a shared ID for One and Series controllers.
+            0x02ff when Name == "Xbox One Controller" &&
+                !Mapped.Contains(Array.IndexOf(AppliedProfile.StandardButtons, "Capture")) => PadModel.XboxOne,
+            _ => PadModel.Generic
+        };
 }
 internal sealed record GamepadSample(uint Id, int[] Pressed, short[] Standard, int[] Raw, short[] Values, int[] Directions);
 internal sealed record MonitorRequest(uint? Selected = null, bool Pulse = false, bool InventoryOnly = false, bool Capture = false);

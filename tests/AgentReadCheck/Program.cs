@@ -3,6 +3,17 @@ using System.Diagnostics;
 
 Localization.English = false;
 
+if (args is ["--xbox-one"])
+{
+    var pad = new GamepadInfo(1, "Xbox One Controller", true, 3, 15, 6, 1, [], [], true, [], 0x045e, 0x02ff);
+    if (pad.Model != PadModel.XboxOne || (pad with { Product = 0x02ea }).Model != PadModel.XboxOne ||
+        (pad with { Product = 0x0b13 }).Model != PadModel.Generic ||
+        (pad with { Mapped = [Array.IndexOf(AppliedProfile.StandardButtons, "Capture")] }).Model != PadModel.Generic ||
+        (pad with { Vendor = 0x1234 }).Model != PadModel.Generic)
+        throw new InvalidDataException("Unexpected Xbox One detection");
+    return;
+}
+
 if (args is ["--switch-pro"])
 {
     var pad = new GamepadInfo(1, "Pro Controller", true, 8, 16, 6, 1, [], [], true, [], 0x057e, 0x2009);

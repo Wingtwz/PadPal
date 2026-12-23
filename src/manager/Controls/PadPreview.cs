@@ -71,7 +71,7 @@ internal sealed partial class PadPreview : Canvas
             var y = axes.ElementAtOrDefault(i + 1) * 14d / 32768;
             // Keep the resting indicator centered despite small sensor fluctuations.
             var atRest = x * x + y * y <= 1;
-            var scale = IsSwitch ? 10 / Math.Max(14, Math.Sqrt(x * x + y * y)) : 1;
+            var scale = IsStyled ? 10 / Math.Max(14, Math.Sqrt(x * x + y * y)) : 1;
             offset.X = atRest ? 0 : x * scale;
             offset.Y = atRest ? 0 : y * scale;
         }
@@ -84,14 +84,14 @@ internal sealed partial class PadPreview : Canvas
     public PadPreview(int section, bool rear, Action<PadControl> select, AppliedProfile profile, PadControl[] controls, PadModel model)
     {
         Width = 800;
-        Height = 462;
+        Height = !rear && model == PadModel.XboxOne ? 496 : 462;
         this.rear = rear;
         this.model = rear ? PadModel.Generic : model;
         this.select = select;
         AutomationProperties.SetName(this, rear ? T("Gamepad · Rear") : T("Gamepad · Front"));
         KeyboardNavigation.SetDirectionalNavigation(this, KeyboardNavigationMode.Contained);
         var visible = controls.Where(c => c.Rear == rear)
-            .Select(c => IsSwitch ? SwitchLayout(c) : c).ToArray();
+            .Select(c => IsSwitch ? SwitchLayout(c) : IsXboxOne ? XboxLayout(c) : c).ToArray();
         PadAction? ActionFor(PadControl c) => profile.Actions.GetValueOrDefault((section, c.Id));
         var rows = new Dictionary<PadControl, int>();
         foreach (var side in visible.Where(c => ActionFor(c) != null).GroupBy(c => c.X <= 400))
@@ -103,14 +103,14 @@ internal sealed partial class PadPreview : Canvas
             {
                 var c = ordered[i];
                 int preferred = (int)Route(c)[^1].Y;
-                int last = 426 - (ordered.Length - i - 1) * spacing;
+                int last = (int)Height - 36 - (ordered.Length - i - 1) * spacing;
                 previous = Math.Min(last, Math.Max(preferred, previous + spacing));
                 rows.Add(c, previous);
             }
         }
         foreach (var control in visible)
         {
-            bool movingCap = IsSwitch && control.IsMovement &&
+            bool movingCap = IsStyled && control.IsMovement &&
                 visible.Any(c => c.Id == (control.Id == "LeftStick" ? "L3" : "R3"));
             AddControl(control, ActionFor(control), rows.GetValueOrDefault(control),
                 controls.First(c => c.Id == control.Id), movingCap);
@@ -132,15 +132,31 @@ internal sealed partial class PadPreview : Canvas
         Children.Add(element);
     }
 
+    // Keep the entire stroke inside the face. A second rounded clip at the same
+    // edge cuts into the antialiasing when the Viewbox scales the diagram.
+    private class ControlFace : Border
+    {
+        protected override void OnRender(DrawingContext dc)
+        {
+            double width = BorderThickness.Left;
+            double inset = width / 2;
+            var bounds = new Rect(RenderSize);
+            bounds.Inflate(-inset, -inset);
+            if (bounds.IsEmpty) return;
+            double radius = CornerRadius.TopLeft - inset;
+            dc.DrawRoundedRectangle(Background, new Pen(BorderBrush, width), bounds, radius, radius);
+        }
+    }
+
     private void AddControl(PadControl c, PadAction? action, int row, PadControl binding, bool movingCap)
     {
         int r = c.Radius, h = c.HalfHeight == 0 ? r : c.HalfHeight;
-        bool direction = IsSwitch && c.Id is "Left" or "Right" or "Up" or "Down";
+        bool direction = IsStyled && c.Id is "Left" or "Right" or "Up" or "Down";
         var radius = direction ? 4 : c.HalfHeight == 0 ? r : 12;
-        Border face = IsSwitch ? new SwitchFace(c) : new Border();
+        ControlFace face = IsStyled ? new StyledFace(c, IsXboxOne) : new ControlFace();
         face.CornerRadius = new CornerRadius(radius);
         face.BorderThickness = new Thickness(1.6);
-        bool stickClick = IsSwitch && c.Id is "L3" or "R3";
+        bool stickClick = IsStyled && c.Id is "L3" or "R3";
         if (c.IsMovement && !movingCap)
         {
             face.Child = new Ellipse
@@ -153,13 +169,15 @@ internal sealed partial class PadPreview : Canvas
                 Stroke = new SolidColorBrush(Color.FromArgb(112, 255, 255, 255))
             };
         }
-        else if (c.Id is "Capture" or "Back" or "Guide" || IsSwitch && c.Id == "Start")
+        else if (IsXboxOne && c.Id == "Guide") face.Child = XboxLogo();
+        else if (c.Id is "Capture" or "Back" or "Guide" || IsStyled && c.Id == "Start")
         {
             var icon = new Path
             {
                 Data = Geometry.Parse(c.Id switch
                 {
                     "Back" when IsSwitch => "M2 9 H18",
+                    "Start" when IsXboxOne => "M2 4 H18 M2 9 H18 M2 14 H18",
                     "Start" => "M2 9 H18 M10 1 V17",
                     "Capture" when IsSwitch => "M3 2 H17 V16 H3 Z",
                     "Back" => "M5 12 H1 V2 H14 V5 M6 6 H19 V16 H6 Z",
@@ -175,7 +193,7 @@ internal sealed partial class PadPreview : Canvas
         else if (!direction && !movingCap && !stickClick) face.Child = new TextBlock
         {
             Text = c.Symbol ?? c.Id,
-            FontSize = c.Id is "A" or "B" or "X" or "Y" ? (IsSwitch ? 30 : 26) : 15,
+            FontSize = c.Id is "A" or "B" or "X" or "Y" ? (IsSwitch ? 30 : IsXboxOne ? 27 : 26) : 15,
             FontWeight = FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Center
@@ -187,12 +205,13 @@ internal sealed partial class PadPreview : Canvas
             Width = 2 * r,
             Height = 2 * h,
             ToolTip = T(c.Name),
-            Clip = IsSwitch ? null : new RectangleGeometry(new Rect(0, 0, 2 * r, 2 * h), radius, radius)
+            UseLayoutRounding = false
         };
         if (stickClick)
             button.RenderTransform = thumbs[c.Id == "L3" ? "LeftStick" : "RightStick"] = new TranslateTransform();
         if (face.Child is Path glyph)
-            glyph.SetBinding(Shape.StrokeProperty, new System.Windows.Data.Binding("Foreground") { Source = button });
+            glyph.SetBinding(IsXboxOne && c.Id == "Guide" ? Shape.FillProperty : Shape.StrokeProperty,
+                new System.Windows.Data.Binding("Foreground") { Source = button });
         button.SetResourceReference(StyleProperty, "PadButton");
         AutomationProperties.SetName(button, T(c.Name));
         AutomationProperties.SetAutomationId(button, "Pad." + c.Id);
@@ -206,12 +225,12 @@ internal sealed partial class PadPreview : Canvas
         void Update()
         {
             bool active = pressed.Contains(c.Id) || binding == selected || button.IsMouseOver || label?.IsMouseOver == true;
-            if (face is SwitchFace cap)
+            if (face is StyledFace cap)
             {
                 bool down = pressed.Contains(c.Id);
                 cap.Highlight(binding == selected, down, button.IsKeyboardFocused, active);
                 if (down) button.SetResourceReference(Button.ForegroundProperty, "On");
-                else button.Foreground = Brushes.WhiteSmoke;
+                else button.Foreground = IsXboxOne ? XboxInk(c.Id) : Brushes.WhiteSmoke;
                 label?.SetResourceReference(TextBlock.ForegroundProperty, active ? "Accent" : "Ink");
                 return;
             }
@@ -238,7 +257,7 @@ internal sealed partial class PadPreview : Canvas
     }
 
     // Exit the button cluster before fanning out to the dynamic label rows.
-    private Point[] Route(PadControl c) => IsSwitch ? SwitchRoute(c) : c.Id switch
+    private Point[] Route(PadControl c) => IsSwitch ? SwitchRoute(c) : IsXboxOne ? XboxRoute(c) : c.Id switch
     {
         "L5" => [new(314, 70), new(314, 81), new(301, 94), new(185, 94)],
         "R5" => [new(486, 70), new(486, 81), new(499, 94), new(632, 94)],
@@ -264,7 +283,7 @@ internal sealed partial class PadPreview : Canvas
         var callout = new Canvas
         {
             Width = 800,
-            Height = 462,
+            Height = this.Height,
             Cursor = Cursors.Hand,
             ToolTip = T(c.Name) + " · " + value
         };
@@ -290,8 +309,8 @@ internal sealed partial class PadPreview : Canvas
         var points = new PointCollection(Route(c));
         points.Add(new(left ? 136 : 664, row));
         points.Add(new(end, row));
-        var line = new Polyline { Points = points, StrokeThickness = IsSwitch ? 1.1 : 1.8, Opacity = .8 };
-        double diameter = IsSwitch ? 5 : 7.4;
+        var line = new Polyline { Points = points, StrokeThickness = IsStyled ? 1.1 : 1.8, Opacity = .8 };
+        double diameter = IsStyled ? 5 : 7.4;
         var dot = new Ellipse { Width = diameter, Height = diameter };
         SetLeft(dot, points[0].X - diameter / 2);
         SetTop(dot, points[0].Y - diameter / 2);
@@ -304,7 +323,7 @@ internal sealed partial class PadPreview : Canvas
         line.SetBinding(Shape.StrokeProperty, new System.Windows.Data.Binding("Foreground") { Source = label });
         dot.SetBinding(Shape.FillProperty, new System.Windows.Data.Binding("Foreground") { Source = label });
         callout.Children.Add(new Polyline { Points = points, StrokeThickness = 12, Stroke = Brushes.Transparent });
-        if (IsSwitch)
+        if (IsStyled)
         {
             // Separate the theme's dark leader lines from the shell in light mode.
             var halo = new Polyline { Points = points, StrokeThickness = 3, Opacity = .65 };
@@ -321,9 +340,11 @@ internal sealed partial class PadPreview : Canvas
 
     protected override void OnRender(DrawingContext dc)
     {
-        if (IsSwitch)
+        if (IsStyled)
         {
-            DrawSwitch(dc);
+            if (IsXboxOne) DrawXboxOne(dc);
+            else DrawSwitch(dc);
+            DrawButtonShadows(dc);
             return;
         }
         dc.DrawGeometry((Brush)FindResource("Shell"), new Pen(edge, 2), Geometry.Parse("M260 78 H540 C615 78 644 136 668 239 C693 346 687 438 632 438 C583 438 568 364 507 364 H293 C232 364 217 438 168 438 C113 438 107 346 132 239 C156 136 185 78 260 78Z"));
