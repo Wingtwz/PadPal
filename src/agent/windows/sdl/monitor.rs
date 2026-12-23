@@ -3,6 +3,50 @@ use super::*;
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 
+// SDL 3 stores the driver signature in GUID byte 14. A Windows HID path
+// alone doesn't distinguish HIDAPI from DirectInput.
+fn input_api(guid: [u8; 16], path: impl FnOnce() -> Option<CString>) -> Option<&'static str> {
+    match guid[14] {
+        b'h' => Some("HIDAPI"),
+        b'x' => Some("XInput"),
+        b'g' => Some("GameInput"),
+        b'r' => Some("Raw Input"),
+        b'w' => Some("Windows.Gaming.Input"),
+        b'v' => Some("SDL Virtual"),
+        0 if guid[15] == 0
+            && path().is_some_and(|p| {
+                p.as_bytes()
+                    .get(..8)
+                    .is_some_and(|s| s.eq_ignore_ascii_case(br"\\?\HID#"))
+            }) =>
+        {
+            Some("DirectInput?")
+        }
+        _ => None,
+    }
+}
+
+#[test]
+fn identifies_input_api_without_guessing_from_hid_alone() {
+    let path = || Some(c"\\\\?\\HID#VID_3537".to_owned());
+    let mut guid = [0; 16];
+    guid[0] = 3;
+    assert_eq!(input_api(guid, path), Some("DirectInput?"));
+    assert_eq!(input_api(guid, || None), None);
+    for (signature, api) in [
+        (b'h', "HIDAPI"),
+        (b'x', "XInput"),
+        (b'g', "GameInput"),
+        (b'r', "Raw Input"),
+        (b'w', "Windows.Gaming.Input"),
+    ] {
+        guid[14] = signature;
+        assert_eq!(input_api(guid, path), Some(api));
+    }
+    guid[14] = b'?';
+    assert_eq!(input_api(guid, path), None);
+}
+
 // Separate SDL references for diagnostics. Never switch the engine's gamepad.
 #[derive(Default)]
 pub struct Monitor<'a> {
@@ -191,7 +235,11 @@ impl Gamepad<'_> {
             .filter(|&i| kind >= 0 && unsafe { (self.sdl.has_button)(self.pad, i) })
             .collect();
         let mapped_axes: Vec<_> = (0..6).filter(|&i| has_axis(i)).collect();
+        let joystick = self.joystick.as_ptr();
+        let guid = unsafe { (self.sdl.guid)(joystick) };
+        let api = input_api(guid.data, || self.sdl.joystick_path(self.id));
         json!({"id":self.id,"name":self.name,"active":active,"kind":kind,"buttons":buttons,"axes":axes,"hats":hats,
+            "api":api,
             "mapped":mapped,"mappedAxes":mapped_axes,"rumble":self.can_rumble(),"missing":missing})
     }
 

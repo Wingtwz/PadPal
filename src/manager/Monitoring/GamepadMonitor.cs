@@ -32,6 +32,8 @@ public partial class MainWindow
             return text;
         }
         editor.Children.Add(Label(T("Live input"), 18.5, true));
+        var device = Line();
+        device.TextWrapping = TextWrapping.Wrap;
         var live = Line(agent == null ? T("Disconnected from agent") : T("Looking for gamepads…"));
         var selector = new ComboBox { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 14, 0, 0), Style = (Style)FindResource("SelectionComboBox") };
         AutomationProperties.SetName(selector, T("Test gamepad"));
@@ -91,11 +93,12 @@ public partial class MainWindow
             {
                 selector.Items.Clear();
                 foreach (var d in frame.Devices)
-                    selector.Items.Add(new ComboBoxItem { Content = $"#{d.Id} · {d.Name}", Tag = d.Id });
+                    selector.Items.Add(new ComboBoxItem { Content = $"#{d.Id} · {d.DisplayName}", Tag = d.Id, ToolTip = d.DisplayName });
                 selector.Visibility = frame.Devices.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
             }
             selector.SelectedIndex = Array.IndexOf(frame.Devices, pad);
             updating = false;
+            device.Text = frame.Devices.Length == 1 ? pad?.DisplayName ?? "" : "";
             var preview = (PadPreview)view.Child;
             if (sample == null || pad == null)
             {
@@ -125,7 +128,7 @@ public partial class MainWindow
             missing.Text = pad.Missing.Length == 0 ? "" : T("Saved mappings unsupported in this mode · ") +
                 string.Join(", ", pad.Missing.Select(id => T(AppliedProfile.Id(id)) + (id == "pad:misc1" ? " (misc1)" : "")));
             note.Text = pad.Active ? T("Mappings still work when Desktop is active.") :
-                $"{pad.Name} · {T("Selection only affects this test.")}";
+                T("Selection only affects this test.");
         };
     }
 }

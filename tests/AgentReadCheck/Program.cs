@@ -3,6 +3,23 @@ using System.Diagnostics;
 
 Localization.English = false;
 
+if (args is ["--api"])
+{
+    var options = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)
+    {
+        RespectRequiredConstructorParameters = true
+    };
+    const string legacy = """
+        {"id":1,"name":"GameSir","active":true,"kind":3,"buttons":16,"axes":6,
+         "hats":1,"mapped":[],"mappedAxes":[],"rumble":true,"missing":[]}
+        """;
+    var pad = System.Text.Json.JsonSerializer.Deserialize<GamepadInfo>(legacy, options)!;
+    var hid = System.Text.Json.JsonSerializer.Deserialize<GamepadInfo>(legacy.Replace("\"id\":1", "\"id\":1,\"api\":\"HIDAPI\""), options)!;
+    if (pad.DisplayName != pad.Name || hid.DisplayName != "GameSir · HIDAPI")
+        throw new InvalidDataException("Unexpected gamepad API label");
+    return;
+}
+
 if (args is ["--keyboard-picker"])
 {
     [System.Runtime.InteropServices.DllImport("user32.dll")]

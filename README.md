@@ -36,6 +36,8 @@ Hold **Back + Start** for 0.7 seconds to pause or resume the **Desktop** layer. 
 
 Open **Desktop** or **Shift**, select a control on the gamepad diagram and choose an action. Select **Save and apply** or press **Ctrl + S**.
 
+In **Gamepad**, the controller name includes the input API when available. `DirectInput?` indicates a probable match based on the device path and SDL identifier.
+
 To turn either layer on or off temporarily, right-click the PadPal icon in the system tray and select **Desktop layer** or **Shift layer**. This leaves your saved profile unchanged.
 
 Choose **General → Advanced → Import profile** to open a JSON file up to 256 KiB. A complete profile replaces your draft. Partial imports apply valid settings and keep current values for the rest. You can undo the import before saving.

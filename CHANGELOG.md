@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Gamepad shows the input API next to each controller name. A question mark indicates a likely DirectInput match.
+
 ## [0.2.1] - 2026-12-22
 
 ### Added

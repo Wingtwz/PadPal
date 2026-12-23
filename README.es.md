@@ -36,6 +36,8 @@ Mantén pulsados **Back + Start** durante 0,7 segundos para pausar o reanudar la
 
 Abre **Escritorio** o **Shift**, selecciona un control en el dibujo del mando y elige una acción. Pulsa **Guardar y aplicar** o **Ctrl + S**.
 
+En **Mando**, junto al nombre aparece la API de entrada cuando se puede identificar. `DirectInput?` indica una coincidencia probable según la ruta del dispositivo y el identificador de SDL.
+
 Para activar o desactivar temporalmente una capa, haz clic derecho en el icono de PadPal de la bandeja del sistema y selecciona **Capa Escritorio** o **Capa Shift**. El perfil guardado se mantiene intacto.
 
 En **General → Avanzado → Importar perfil**, elige un JSON de hasta 256 KiB. Un perfil completo sustituye el borrador. Si el archivo es parcial, se incorporan los ajustes válidos y se mantienen los valores actuales de los demás. Puedes deshacer la importación antes de guardar.

@@ -29,6 +29,11 @@ impl Drop for Library {
 const SDL_INIT_GAMEPAD: u32 = 0x2000;
 type Pad = *mut c_void;
 
+#[repr(C)]
+struct JoystickGuid {
+    data: [u8; 16],
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum InputMode {
     #[default]
@@ -59,6 +64,7 @@ pub struct Sdl {
     free: unsafe extern "C" fn(*mut c_void),
     pad_mapping: unsafe extern "C" fn(Pad) -> *mut c_char,
     name: unsafe extern "C" fn(u32) -> *const c_char,
+    guid: unsafe extern "C" fn(Pad) -> JoystickGuid,
     open: unsafe extern "C" fn(u32) -> Pad,
     close: unsafe extern "C" fn(Pad),
     connected: unsafe extern "C" fn(Pad) -> bool,
@@ -154,6 +160,7 @@ impl Sdl {
                 unsafe extern "C" fn(u32) -> *const c_char
             ),
             open: function!("SDL_OpenJoystick", unsafe extern "C" fn(u32) -> Pad),
+            guid: function!("SDL_GetJoystickGUID", unsafe extern "C" fn(Pad) -> JoystickGuid),
             close: function!("SDL_CloseJoystick", unsafe extern "C" fn(Pad)),
             connected: function!("SDL_JoystickConnected", unsafe extern "C" fn(Pad) -> bool),
             has_axis: function!("SDL_GamepadHasAxis", unsafe extern "C" fn(Pad, i32) -> bool),
