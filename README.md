@@ -36,7 +36,7 @@ Hold **Back + Start** for 0.7 seconds to pause or resume the **Desktop** layer. 
 
 Open **Desktop** or **Shift**, select a control on the gamepad diagram and choose an action. Select **Save and apply** or press **Ctrl + S**.
 
-PadPal shows a matching diagram for recognized Xbox One, Nintendo Switch Pro and DualShock 4 controllers. Bindings follow button positions, so an action assigned to the bottom button appears on A on Xbox One, B on Switch Pro and × on DualShock 4. Other controllers and connections that hide the model use the generic diagram.
+PadPal shows a matching diagram for recognized Xbox One, Nintendo Switch Pro, DualShock 4 and DualSense controllers. Bindings follow button positions, so an action assigned to the bottom button appears on A on Xbox One, B on Switch Pro and × on DualShock 4 and DualSense. Other controllers and connections that hide the model use the generic diagram.
 
 In **Gamepad**, the controller name includes the input API when available. `DirectInput?` indicates a probable match based on the device path and SDL identifier.
 

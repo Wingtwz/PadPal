@@ -138,6 +138,8 @@ internal static class Localization
         "Tap" => "Pulsación",
         "Keyboard" => "Teclado",
         "Capture" => "Captura",
+        "Create" => "Crear",
+        "Mic mute" => "Silenciar micrófono",
         "Touchpad" => "Panel táctil",
         "Unassigned" => "Sin asignar",
         "Open virtual keyboard" => "Abrir teclado virtual",

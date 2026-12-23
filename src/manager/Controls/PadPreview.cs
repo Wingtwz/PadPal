@@ -49,7 +49,8 @@ internal sealed partial class PadPreview : Canvas
             : c.Id switch
             {
                 "Capture" or "L5" or "R5" when pad.Model == PadModel.DualShock4 => false,
-                "Touchpad" when pad.Model != PadModel.DualShock4 => false,
+                "L5" or "R5" when pad.Model == PadModel.DualSense => false,
+                "Touchpad" when pad.Model is not (PadModel.DualShock4 or PadModel.DualSense) => false,
                 "LeftStick" => pad.MappedAxes.Contains(0) && pad.MappedAxes.Contains(1),
                 "RightStick" => pad.MappedAxes.Contains(2) && pad.MappedAxes.Contains(3),
                 "LT" => pad.MappedAxes.Contains(4),
@@ -225,6 +226,11 @@ internal sealed partial class PadPreview : Canvas
         };
         if (stickClick)
             button.RenderTransform = thumbs[c.Id == "L3" ? "LeftStick" : "RightStick"] = new TranslateTransform();
+        if (diagram?.LightKeys == true && c.Id is "Back" or "Start")
+        {
+            button.RenderTransformOrigin = new Point(.5, .5);
+            button.RenderTransform = new RotateTransform(c.Id == "Back" ? -11 : 11);
+        }
         if (face.Child is Path glyph)
             glyph.SetBinding(glyph.StrokeThickness == 0 ? Shape.FillProperty : Shape.StrokeProperty,
                 new System.Windows.Data.Binding("Foreground") { Source = button });

@@ -8,7 +8,8 @@ internal sealed partial class PadPreview
     private sealed record Diagram(PadPalette Palette, Func<PadControl, PadControl> Layout,
         Func<PadControl, Point[]> Route, Action<DrawingContext> Draw,
         Func<string, Brush> Ink, Func<string, System.Windows.Shapes.Path?> Icon,
-        int Height = 462, int LetterSize = 26, bool FlatGuide = false, bool SplitDirections = false);
+        int Height = 462, int LetterSize = 26, bool FlatGuide = false, bool SplitDirections = false,
+        Geometry? TouchSurface = null, bool LightKeys = false);
 
     private readonly Diagram? diagram;
     private bool IsStyled => diagram != null;
@@ -20,13 +21,16 @@ internal sealed partial class PadPreview
         PadModel.XboxOne => new(PadPalette.Charcoal, XboxLayout, XboxRoute, DrawXboxOne,
             XboxInk, XboxIcon, Height: 496, LetterSize: 27, FlatGuide: true),
         PadModel.DualShock4 => new(PadPalette.JetBlack, DualShockLayout, DualShockRoute, DrawDualShock,
-            DualShockInk, DualShockIcon, SplitDirections: true),
+            DualShockInk, PlayStationIcon, SplitDirections: true),
+        PadModel.DualSense => new(PadPalette.White, DualSenseLayout, DualSenseRoute, DrawDualSense,
+            DualSenseInk, id => id == "Guide" ? null : PlayStationIcon(id), Height: 488, SplitDirections: true, TouchSurface: SenseTouch, LightKeys: true),
         _ => null
     };
 
     internal static string ControlName(PadModel model, PadControl c) => model switch
     {
-        PadModel.DualShock4 => c.Id switch
+        PadModel.DualSense when c.Id == "Capture" => model.Label(c.Id),
+        PadModel.DualShock4 or PadModel.DualSense => c.Id switch
         {
             "A" => "Cross button", "B" => "Circle button", "X" => "Square button", "Y" => "Triangle button",
             "LB" or "RB" or "LT" or "RT" => model.Label(c.Id) + " button",
@@ -89,6 +93,19 @@ internal sealed partial class PadPreview
             Shoulder: Gradient("252628", "0D0E10"),
             WellInset: 16, OutlineThumb: false);
 
+        internal static readonly PadPalette White = JetBlack with
+        {
+            Shell = Gradient("F3F4FC", "BCC0CF"),
+            Socket = Gradient("35373F", "18191E"),
+            SocketEdge = Gradient("383A42", "1D1E23"),
+            Well = Gradient("05060A", "101115"),
+            Thumb = Gradient("464951", "141519"),
+            ThumbFace = Gradient("292B31", "1E2026"),
+            Key = Gradient("FAFBFF", "A6ACBD"),
+            KeyFace = Gradient("F7F8FE", "DBDEEA"),
+            WellInset = 10
+        };
+
         internal static readonly PadPalette Charcoal = new(
             Shell: Gradient("303033", "19191B"),
             Socket: Gradient("4B4B4E", "242426"),
@@ -119,7 +136,7 @@ internal sealed partial class PadPreview
             int angle = control.Id switch { "Right" => 90, "Down" => 180, "Left" => 270, _ => 0 };
             if (style.SplitDirections)
             {
-                DrawSplitDirection(dc, angle, accent, down, active, focused, (Brush)FindResource("On"));
+                DrawSplitDirection(dc, angle, accent, down, active, focused, (Brush)FindResource("On"), style);
                 return;
             }
             dc.DrawRectangle(Brushes.Transparent, null, new Rect(RenderSize));
@@ -152,10 +169,21 @@ internal sealed partial class PadPreview
             var center = new Point(r, ActualHeight / 2);
             void Disc(double radius, Brush fill, Pen? pen = null) =>
                 dc.DrawEllipse(fill, pen, center, radius, radius);
-            double corner = Math.Min(12, r);
+            double corner = Math.Min(12, Math.Min(ActualWidth, ActualHeight) / 2);
             bool rectangular = control.HalfHeight != 0;
-            if (control.Id == "Touchpad")
+            if (control.Id == "Touchpad" && style.TouchSurface is { } surface)
+                dc.DrawGeometry(Brushes.Transparent, null, surface);
+            else if (control.Id == "Touchpad")
                 dc.DrawRectangle(Brushes.Transparent, null, new Rect(RenderSize));
+            else if (style.LightKeys && control.Id == "Guide")
+            {
+                // Keep the full hit area even in the spaces between the logo strokes.
+                dc.DrawRectangle(Brushes.Transparent, null, new Rect(RenderSize));
+                DrawSenseGuide(dc, center, accent, active, down, focused);
+                return;
+            }
+            else if (style.LightKeys && control.Id is "Back" or "Start" or "Capture")
+                DrawSenseKey(dc, control.Id, new Rect(RenderSize));
             else if (rectangular && control.Id is "Back" or "Start")
                 dc.DrawRoundedRectangle(Gradient("48494E", "202125"), new Pen(CapBlack, 1.5), new Rect(RenderSize), corner, corner);
             else if (rectangular)
@@ -176,7 +204,7 @@ internal sealed partial class PadPreview
             }
             else
             {
-                Disc(r, palette.Key, new Pen(CapBlack, 2.3));
+                Disc(r, palette.Key, style.LightKeys ? new Pen(Solid("444752"), 1.6) : new Pen(CapBlack, 2.3));
                 Disc(r - 2, palette.KeyFace);
             }
             if (!active && !focused) return;
@@ -186,7 +214,12 @@ internal sealed partial class PadPreview
             Brush? fill = down ? accent : null;
             if (down && control.Id == "Touchpad")
                 fill = new SolidColorBrush(accent.Color) { Opacity = .26 };
-            if (rectangular)
+            if (control.Id == "Touchpad" && style.TouchSurface is { } touch)
+            {
+                dc.DrawGeometry(null, backing, touch);
+                dc.DrawGeometry(fill, ring, touch);
+            }
+            else if (rectangular)
             {
                 dc.DrawRoundedRectangle(null, backing, new Rect(RenderSize), corner, corner);
                 dc.DrawRoundedRectangle(fill, ring, new Rect(RenderSize), corner, corner);
@@ -205,10 +238,15 @@ internal sealed partial class PadPreview
     {
         foreach (var (id, button) in buttons)
         {
-            if (style.FlatGuide && id == "Guide") continue;
+            if ((style.FlatGuide || style.LightKeys) && id == "Guide") continue;
             if (id is "Up" or "Down" or "Left" or "Right" or "L3" or "R3" || button.Width != button.Height) continue;
             double radius = button.Width / 2;
             var center = new Point(GetLeft(button) + radius, GetTop(button) + radius + 3);
+            if (style.LightKeys && id is "A" or "B" or "X" or "Y")
+            {
+                dc.DrawEllipse(Solid("26000000"), null, center, radius + 1, radius + 1);
+                continue;
+            }
             dc.DrawEllipse(Solid("44000000"), null, center, radius + 3, radius + 4);
             dc.DrawEllipse(CapBlack, null, center, radius + 1, radius + 1);
         }

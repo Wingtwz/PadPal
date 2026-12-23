@@ -10,14 +10,16 @@ using System.Text.Json;
 
 namespace PadPal;
 
-internal enum PadModel { Generic, SwitchPro, XboxOne, DualShock4 }
+internal enum PadModel { Generic, SwitchPro, XboxOne, DualShock4, DualSense }
 
 internal static class PadLabels
 {
     // Profile IDs follow SDL positions, irrespective of the letters on the caps.
     internal static string Label(this PadModel model, string id) => model switch
     {
-        PadModel.DualShock4 => id switch
+        PadModel.DualSense when id == "Back" => "Create",
+        PadModel.DualSense when id == "Capture" => "Mic mute",
+        PadModel.DualShock4 or PadModel.DualSense => id switch
         {
             "A" => "×", "B" => "○", "X" => "□", "Y" => "△",
             "LB" => "L1", "RB" => "R1", "LT" => "L2", "RT" => "R2",
@@ -42,6 +44,7 @@ internal sealed record GamepadInfo(uint Id, string Name, bool Active, int Kind, 
     public string DisplayName => string.IsNullOrWhiteSpace(Api) ? Name : $"{Name} · {Api}";
 
     public PadModel Model => Vendor == 0x057e && Product == 0x2009 ? PadModel.SwitchPro :
+        Vendor == 0x054c && Product == 0x0ce6 ? PadModel.DualSense :
         Vendor == 0x054c && Product is 0x05c4 or 0x09cc or 0x0ba0 ? PadModel.DualShock4 :
         Vendor != 0x045e ? PadModel.Generic : Product switch
         {
