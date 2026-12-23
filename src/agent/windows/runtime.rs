@@ -65,6 +65,12 @@ pub fn run(
     run_agent(dll, Some(profile_path), profile, limit, manager, log, None)
 }
 
+struct ServiceLaunch {
+    stop: KernelHandle,
+    owner: String,
+    prelogin: bool,
+}
+
 fn run_agent(
     dll: &Path,
     profile_path: Option<&Path>,
@@ -72,12 +78,18 @@ fn run_agent(
     limit: Option<Duration>,
     manager: Option<PathBuf>,
     log: Option<&Path>,
-    service: Option<(KernelHandle, String)>,
+    service: Option<ServiceLaunch>,
 ) -> Result<(), String> {
-    let (service_stop, service_owner) = service.unzip();
+    let prelogin = service.as_ref().is_some_and(|launch| launch.prelogin);
+    let (service_stop, service_owner) = service.map(|launch| (launch.stop, launch.owner)).unzip();
     integrity::require_elevation()?;
     let _resident = ResidentGuard::acquire()?;
-    let sdl = Sdl::load(dll)?;
+    // The user may have signed in between the service's query and process startup.
+    // Leave the new logon to the service instead of opening DirectInput as SYSTEM.
+    if prelogin && !still_before_sign_in()? {
+        return Ok(());
+    }
+    let sdl = Sdl::load(dll, service_owner.is_some() && !prelogin)?;
     let identity = agent_identity()?;
     let mut tray = Tray::new(
         profile.desktop_on_start,
@@ -122,7 +134,6 @@ fn run_agent(
     let mut companion: Option<lock_xinput::Companion> = None;
     let mut check_lock = start;
     let mut confirmed = false;
-    let mut started_in_winlogon = false;
     let mut seen_default = false;
     let mut discovery_reports = HashSet::new();
     let mut retry_secure = start;
@@ -136,14 +147,18 @@ fn run_agent(
     let mut update = service_owner.clone().filter(|_| !DEV).zip(manager.clone());
     let mut next_update_check = start + Duration::from_secs(30);
     let mut editor_capture: Option<(u32, Instant)> = None;
-    let queries = ipc::listen(
-        manager.as_deref(),
-        profile_path,
-        service_owner.clone(),
-        &profile.source,
-        &sdl.description,
-        sdl.custom,
-    );
+    let queries = if prelogin {
+        None
+    } else {
+        ipc::listen(
+            manager.as_deref(),
+            profile_path,
+            service_owner.clone(),
+            &profile.source,
+            &sdl.description,
+            sdl.custom,
+        )
+    };
     let result = loop {
         if !tray.keep_running() {
             break Ok(());
@@ -178,7 +193,7 @@ fn run_agent(
         }
         let elapsed = now.duration_since(previous).as_secs_f64().min(0.016);
         previous = now;
-        let normal = tray.can_move(now);
+        let normal = !prelogin && tray.can_move(now);
         if normal && update.is_some() && now >= next_update_check {
             next_update_check = now + Duration::from_secs(3);
             let mut session = 0;
@@ -195,8 +210,6 @@ fn run_agent(
             }
         }
         let secure = protected && !normal && tray::input_desktop_is("Winlogon");
-        started_in_winlogon |= secure;
-        let first_default = normal && started_in_winlogon && !seen_default;
         if normal || !tray.session_locked() {
             lock_input.saw_lock_app = false;
         }
@@ -215,7 +228,8 @@ fn run_agent(
             .and_then(Gamepad::xinput_slot);
         let xinput = slot.is_some();
         let next_direct = lock_input.requested(locked, xinput, now);
-        let reopen = first_default || next_direct != lock_input.direct;
+        let reopen = (normal && !seen_default && service_owner.is_some())
+            || next_direct != lock_input.direct;
         monitor.expire(now, normal && !reopen);
         if reopen {
             companion = None;
@@ -229,10 +243,20 @@ fn run_agent(
             next_discovery = now;
             down.fill(false);
             engine.reset(&mut output);
-            lock_input.direct = next_direct;
-            if lock_input.direct {
+            let ready = service_owner.as_deref().and_then(|owner| {
+                super::direct_input::begin(owner)
+                    .map_err(|error| {
+                        event_log::event(114, true, &format!("DirectInput unavailable: {error}"));
+                    })
+                    .ok()
+            });
+            let allow_direct = service_owner.is_none() || ready.is_some();
+            if next_direct {
                 lock_input.attempted = true;
-                if let Err(error) = sdl.restart(sdl::InputMode::DirectInput) {
+            }
+            lock_input.direct = next_direct && allow_direct;
+            if lock_input.direct {
+                if let Err(error) = sdl.restart(sdl::InputMode::DirectInput, true) {
                     event_log::event(
                         114,
                         true,
@@ -244,7 +268,7 @@ fn run_agent(
                 }
             }
             if !lock_input.direct {
-                if let Err(error) = sdl.restart(sdl::InputMode::Default) {
+                if let Err(error) = sdl.restart(sdl::InputMode::Default, allow_direct) {
                     event_log::event(
                         114,
                         true,
@@ -642,7 +666,20 @@ fn run_agent(
     result
 }
 
-pub fn run_from_service(nonce: &str, owner: String) -> Result<(), String> {
+fn still_before_sign_in() -> Result<bool, String> {
+    use padpal_shared::windows::session::SessionUser;
+    let mut session = 0;
+    if unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &mut session) } == 0
+        || unsafe { WTSGetActiveConsoleSessionId() } != session
+    {
+        return Err("Prelogin console unavailable".into());
+    }
+    SessionUser::query_console(session)
+        .map(|user| user.is_none())
+        .map_err(|error| error.to_string())
+}
+
+pub fn run_from_service(nonce: &str, owner: String, prelogin: bool) -> Result<(), String> {
     use padpal_shared::protocol::{stop_event_name, valid_nonce};
     if !valid_nonce(nonce) {
         return Err("Invalid service launch identifier.".into());
@@ -667,7 +704,11 @@ pub fn run_from_service(nonce: &str, owner: String) -> Result<(), String> {
         None,
         service_control::managed_editor(folder),
         None,
-        Some((stop, owner)),
+        Some(ServiceLaunch {
+            stop,
+            owner,
+            prelogin,
+        }),
     )
 }
 

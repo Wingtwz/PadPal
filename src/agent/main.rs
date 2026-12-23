@@ -66,6 +66,7 @@ fn run() -> Result<(), String> {
         (2 | 4, Some("--manage-editor")) => {
             return windows::service_control::configure(env::args_os().skip(2).collect())
         }
+        (1, Some("--prepare-directinput")) => return windows::direct_input::prepare(),
         (1, Some("--start-installed")) => return windows::service_control::start_installed(),
         (0, _) => return windows::run_saved(),
         (1, Some("--unregister-service")) => return windows::unregister_service(),
@@ -83,12 +84,22 @@ fn run() -> Result<(), String> {
                     .ok_or("Invalid completion handle.")?,
             );
         }
-        (3, Some(padpal_shared::protocol::SESSION_AGENT)) => {
+        (
+            3,
+            Some(
+                role @ (padpal_shared::protocol::SESSION_AGENT
+                | padpal_shared::protocol::PRELOGIN_AGENT),
+            ),
+        ) => {
             let nonce = env::args()
                 .nth(2)
                 .ok_or("Missing service launch identifier.")?;
             let owner = env::args().nth(3).ok_or("Missing service owner.")?;
-            return windows::run_from_service(&nonce, owner);
+            return windows::run_from_service(
+                &nonce,
+                owner,
+                role == padpal_shared::protocol::PRELOGIN_AGENT,
+            );
         }
         _ => {}
     }

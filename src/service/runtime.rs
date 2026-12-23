@@ -1,5 +1,5 @@
 use padpal_shared::protocol::{
-    stop_event_name, valid_nonce, AGENT_EXE, LAUNCH_AGENT, SESSION_AGENT,
+    stop_event_name, valid_nonce, AGENT_EXE, LAUNCH_AGENT, PRELOGIN_AGENT, SESSION_AGENT,
 };
 use padpal_shared::windows::{event_log::event, SERVICE_NAME};
 use std::{
@@ -18,8 +18,8 @@ use windows_sys::{
     core::w,
     Win32::{
         Foundation::{
-            CloseHandle, GetLastError, LocalFree, SetLastError, ERROR_ALREADY_EXISTS,
-            ERROR_NO_TOKEN, HANDLE, LUID, NO_ERROR, WAIT_OBJECT_0, WAIT_TIMEOUT,
+            CloseHandle, GetLastError, LocalFree, SetLastError, ERROR_ALREADY_EXISTS, HANDLE, LUID,
+            NO_ERROR, WAIT_OBJECT_0, WAIT_TIMEOUT,
         },
         Security::{
             AdjustTokenPrivileges,
@@ -153,9 +153,14 @@ struct AgentLaunches {
 }
 
 impl AgentLaunches {
-    fn should_launch(&self, session: u32, logon: Option<(i32, u32)>, automatic: bool) -> bool {
+    fn should_launch(&mut self, session: u32, logon: Option<(i32, u32)>, automatic: bool) -> bool {
         match logon {
-            Some(id) => !self.logons.contains(&id),
+            Some(id) => {
+                // A later token outage must not start a prelogin agent here.
+                // Only record the LUID after the actual postlogin launch ends.
+                self.prelogin_sessions.insert(session);
+                !self.logons.contains(&id)
+            }
             None => automatic && !self.prelogin_sessions.contains(&session),
         }
     }
@@ -213,10 +218,10 @@ fn serve(status: SERVICE_STATUS_HANDLE, config: &LaunchConfig) -> io::Result<()>
             let launch = console_logon(session, &config.owner)
                 .ok()
                 .filter(|&logon| launches.should_launch(session, logon, automatic));
-            if let Some(mut logon) = launch {
+            if let Some(logon) = launch {
                 let started = Instant::now();
                 let agent = executable.with_file_name(AGENT_EXE);
-                if let Err(error) = launch_agent(&token, &agent, session, config, &mut logon) {
+                if let Err(error) = launch_agent(&token, &agent, session, config, logon) {
                     let message = format!("Console agent at {}: {error}", agent.display());
                     if failed.as_ref() != Some(&message) {
                         event(101, true, &message);
@@ -236,6 +241,10 @@ fn serve(status: SERVICE_STATUS_HANDLE, config: &LaunchConfig) -> io::Result<()>
                         break;
                     }
                     failed = None;
+                    if logon.is_none() {
+                        // Re-read the active session, SID and LUID after the child exited.
+                        continue;
+                    }
                 }
             }
         }
@@ -245,12 +254,29 @@ fn serve(status: SERVICE_STATUS_HANDLE, config: &LaunchConfig) -> io::Result<()>
     Ok(())
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum LogonChange {
+    Same,
+    SignedIn,
+    Replaced,
+    Unavailable,
+}
+
+fn logon_change(initial: Option<(i32, u32)>, current: Option<(i32, u32)>) -> LogonChange {
+    match (initial, current) {
+        (before, after) if before == after => LogonChange::Same,
+        (None, Some(_)) => LogonChange::SignedIn,
+        (Some(_), Some(_)) => LogonChange::Replaced,
+        (_, None) => LogonChange::Unavailable,
+    }
+}
+
 fn launch_agent(
     source_token: &Handle,
     executable: &Path,
     session: u32,
     config: &LaunchConfig,
-    logon: &mut Option<(i32, u32)>,
+    logon: Option<(i32, u32)>,
 ) -> io::Result<()> {
     let mut token = null_mut();
     check_call("DuplicateTokenEx", unsafe {
@@ -298,7 +324,12 @@ fn launch_agent(
     if error == ERROR_ALREADY_EXISTS {
         return Err(io::Error::other("The stop event already exists."));
     }
-    let arguments = format!(" {SESSION_AGENT} {nonce} {owner}");
+    let role = if logon.is_none() {
+        PRELOGIN_AGENT
+    } else {
+        SESSION_AGENT
+    };
+    let arguments = format!(" {role} {nonce} {owner}");
     let mut args: Vec<u16> = "\""
         .encode_utf16()
         .chain(executable.as_os_str().encode_wide())
@@ -360,7 +391,7 @@ fn launch_agent(
         106,
         false,
         &format!(
-            "Launched agent PID {} in console session {session}.",
+            "Launched {role} PID {} in console session {session}.",
             process.dwProcessId
         ),
     );
@@ -379,30 +410,33 @@ fn launch_agent(
             );
             break Ok(());
         }
-        match console_logon(session, &config.owner) {
-            Ok(current) if active == session && current == *logon => transition = None,
-            Ok(Some(current)) if active == session && logon.is_none() => {
-                *logon = Some(current);
-                transition = None;
-                event(
-                    108,
-                    false,
-                    "The pre-sign-in agent continued into the registered user's session.",
-                );
-            }
-            Ok(Some(current)) if Some(current) != *logon => {
-                event(107, false, "Stopping the agent because the logon changed.");
-                break Ok(());
-            }
+        let change = match console_logon(session, &config.owner) {
+            Ok(current) if active == session => logon_change(logon, current),
             Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
                 event(
                     107,
-                    false,
+                    true,
                     "Stopping the agent because the console account could not be verified.",
                 );
                 break Ok(());
             }
-            _ => {
+            _ => LogonChange::Unavailable,
+        };
+        match change {
+            LogonChange::Same => transition = None,
+            LogonChange::SignedIn => {
+                event(
+                    108,
+                    false,
+                    "Stopping the pre-sign-in agent before starting the registered user's agent.",
+                );
+                break Ok(());
+            }
+            LogonChange::Replaced => {
+                event(107, false, "Stopping the agent because the logon changed.");
+                break Ok(());
+            }
+            LogonChange::Unavailable => {
                 // Windows can briefly detach the console or withhold the user token during sign-in.
                 if transition.get_or_insert_with(Instant::now).elapsed() >= Duration::from_secs(5) {
                     event(
@@ -430,23 +464,29 @@ fn launch_agent(
         }
     };
     if unsafe { SetEvent(stop.0) } != 0
-        && unsafe { WaitForSingleObject(process.0, 1000) } == WAIT_OBJECT_0
+        && unsafe { WaitForSingleObject(process.0, 3000) } == WAIT_OBJECT_0
     {
         return result;
     }
     // Reap only the child we created if it failed to exit on request.
-    unsafe {
-        TerminateProcess(process.0, 1);
-        WaitForSingleObject(process.0, 500);
+    event(
+        107,
+        true,
+        "Agent did not stop gracefully. Waiting for process termination.",
+    );
+    unsafe { TerminateProcess(process.0, 1) };
+    // TerminateProcess is asynchronous. Never start a replacement while the
+    // old process might still hold the stop event or DirectInput objects.
+    if unsafe { WaitForSingleObject(process.0, 2000) } != WAIT_OBJECT_0 {
+        STOP.store(true, Relaxed);
+        return Err(io::Error::other("Could not confirm agent termination"));
     }
     result
 }
 
 fn console_logon(session: u32, owner: &str) -> io::Result<Option<(i32, u32)>> {
-    let user = match padpal_shared::windows::session::SessionUser::query(session) {
-        Ok(user) => user,
-        Err(error) if error.raw_os_error() == Some(ERROR_NO_TOKEN as i32) => return Ok(None),
-        Err(error) => return Err(error),
+    let Some(user) = padpal_shared::windows::session::SessionUser::query_console(session)? else {
+        return Ok(None);
     };
     if user.sid()? != owner {
         return Err(io::Error::new(
@@ -537,7 +577,7 @@ fn check(result: i32) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{launch_config, AgentLaunches, OsString};
+    use super::{launch_config, logon_change, AgentLaunches, LogonChange, OsString};
     use std::time::Duration;
     #[test]
     fn only_accepts_the_installed_agent_command() {
@@ -592,13 +632,38 @@ mod tests {
             launches.record(session, None);
             assert!(!launches.should_launch(session, None, true));
 
-            // The same agent continues when the registered user signs in.
+            // Stopping the prelogin process must not consume the user's LUID.
             let user = Some((0, 100 + session));
+            assert!(launches.should_launch(session, user, true));
+            assert!(!launches.should_launch(session, None, true));
             launches.record(session, user);
             assert!(!launches.should_launch(session, user, true));
             assert!(!launches.should_launch(session, None, true));
         }
         assert!(!launches.should_launch(1, None, true));
+    }
+
+    #[test]
+    fn only_a_first_verified_logon_replaces_the_prelogin_agent() {
+        let user = Some((1, 42));
+        assert_eq!(logon_change(None, None), LogonChange::Same);
+        assert_eq!(logon_change(None, user), LogonChange::SignedIn);
+        assert_eq!(logon_change(user, None), LogonChange::Unavailable);
+        assert_eq!(logon_change(user, user), LogonChange::Same);
+        assert_eq!(logon_change(user, Some((2, 42))), LogonChange::Replaced);
+    }
+
+    #[test]
+    fn a_token_outage_after_sign_in_never_reenables_prelogin() {
+        let mut launches = AgentLaunches::default();
+        let user = Some((0, 42));
+        assert!(launches.should_launch(1, user, true));
+        assert!(launches.retry_after_failure(1, user, Duration::ZERO));
+        assert!(!launches.should_launch(1, None, true));
+        assert!(launches.should_launch(1, user, true));
+        launches.record(1, user);
+        assert!(!launches.should_launch(1, None, true));
+        assert!(!launches.should_launch(1, user, true));
     }
 
     #[test]

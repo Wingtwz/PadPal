@@ -27,6 +27,7 @@ impl Drop for Library {
 }
 
 const SDL_INIT_GAMEPAD: u32 = 0x2000;
+const SDL_HINT_OVERRIDE: i32 = 2;
 type Pad = *mut c_void;
 
 #[repr(C)]
@@ -56,6 +57,7 @@ pub struct Sdl {
     pub custom: Option<bool>,
     init: unsafe extern "C" fn(u32) -> bool,
     set_hint: unsafe extern "C" fn(*const c_char, *const c_char) -> bool,
+    set_hint_with_priority: unsafe extern "C" fn(*const c_char, *const c_char, i32) -> bool,
     quit: unsafe extern "C" fn(),
     error: unsafe extern "C" fn() -> *const c_char,
     pump_events: unsafe extern "C" fn(),
@@ -90,7 +92,7 @@ pub struct Sdl {
 }
 
 impl Sdl {
-    pub fn load(path: &Path) -> Result<Self, String> {
+    pub fn load(path: &Path, defer_direct_input: bool) -> Result<Self, String> {
         let path = path
             .canonicalize()
             .map_err(|error| format!("{}: {error}", path.display()))?;
@@ -141,6 +143,10 @@ impl Sdl {
             set_hint: function!(
                 "SDL_SetHint",
                 unsafe extern "C" fn(*const c_char, *const c_char) -> bool
+            ),
+            set_hint_with_priority: function!(
+                "SDL_SetHintWithPriority",
+                unsafe extern "C" fn(*const c_char, *const c_char, i32) -> bool
             ),
             quit: function!("SDL_Quit", unsafe extern "C" fn()),
             error: function!("SDL_GetError", unsafe extern "C" fn() -> *const c_char),
@@ -210,12 +216,26 @@ impl Sdl {
             ),
             _library: library,
         };
-        sdl.initialize_gamepads(InputMode::Default)?;
+        sdl.initialize_gamepads(InputMode::Default, !defer_direct_input)?;
         println!("{}", sdl.description);
         Ok(sdl)
     }
 
-    fn initialize_gamepads(&self, mode: InputMode) -> Result<(), String> {
+    fn initialize_gamepads(&self, mode: InputMode, allow_direct: bool) -> Result<(), String> {
+        // After sign-in SYSTEM must wait for the user helper. Only the
+        // separate prelogin process may open DirectInput before a user exists.
+        if !allow_direct || mode == InputMode::DirectInput {
+            let value = if allow_direct { c"1" } else { c"0" };
+            if !unsafe {
+                (self.set_hint_with_priority)(
+                    c"SDL_JOYSTICK_DIRECTINPUT".as_ptr(),
+                    value.as_ptr(),
+                    SDL_HINT_OVERRIDE,
+                )
+            } {
+                return Err(format!("SDL rejected SDL_JOYSTICK_DIRECTINPUT={value:?}"));
+            }
+        }
         // SDL 3.5 can lose the Xbox Guide button via GameInput. SDL_Quit clears hints.
         if mode == InputMode::Default && self.prefer_xinput {
             for (hint, value) in [
@@ -240,7 +260,7 @@ impl Sdl {
         Ok(())
     }
 
-    pub(super) fn restart(&self, mode: InputMode) -> Result<(), String> {
+    pub(super) fn restart(&self, mode: InputMode, allow_direct: bool) -> Result<(), String> {
         // SDL_Quit clears process-local hints and mappings. Default uses the
         // same initialization as startup, including any environment overrides.
         unsafe { (self.quit)() };
@@ -249,14 +269,13 @@ impl Sdl {
                 (c"SDL_JOYSTICK_GAMEINPUT", c"0"),
                 (c"SDL_JOYSTICK_GAMEINPUT_RAW", c"0"),
                 (c"SDL_XINPUT_ENABLED", c"0"),
-                (c"SDL_JOYSTICK_DIRECTINPUT", c"1"),
             ] {
                 if !unsafe { (self.set_hint)(hint.as_ptr(), value.as_ptr()) } {
                     return Err(format!("SDL rejected {hint:?}"));
                 }
             }
         }
-        self.initialize_gamepads(mode)?;
+        self.initialize_gamepads(mode, allow_direct)?;
         self.mode.set(mode);
         Ok(())
     }
@@ -698,9 +717,23 @@ mod tests {
 
     #[test]
     #[ignore = "set TEST_SDL_DLL to an existing SDL3.dll"]
+    fn prelogin_does_not_disable_direct_input() {
+        let path = std::env::var_os("TEST_SDL_DLL").unwrap();
+        let sdl = Sdl::load(Path::new(&path), false).unwrap();
+        sdl.pump();
+        assert!(!unsafe {
+            windows_sys::Win32::System::LibraryLoader::GetModuleHandleA(
+                c"dinput8.dll".as_ptr().cast(),
+            )
+        }
+        .is_null());
+    }
+
+    #[test]
+    #[ignore = "set TEST_SDL_DLL to an existing SDL3.dll"]
     fn installed_sdl_restores_hints() {
         let path = std::env::var_os("TEST_SDL_DLL").unwrap();
-        let sdl = Sdl::load(Path::new(&path)).unwrap();
+        let sdl = Sdl::load(Path::new(&path), true).unwrap();
         let get: unsafe extern "C" fn(*const c_char) -> *const c_char = unsafe {
             std::mem::transmute(
                 GetProcAddress(sdl._library.0, c"SDL_GetHint".as_ptr().cast()).unwrap(),
@@ -719,9 +752,20 @@ mod tests {
             })
         };
         let original = hints();
+        assert_eq!(original[3].as_deref(), Some(c"0"));
+        let direct_input_loaded = || unsafe {
+            !windows_sys::Win32::System::LibraryLoader::GetModuleHandleA(
+                c"dinput8.dll".as_ptr().cast(),
+            )
+            .is_null()
+        };
+        assert!(!direct_input_loaded());
+        sdl.restart(InputMode::Default, true).unwrap();
+        assert_ne!(hints()[3].as_deref(), Some(c"0"));
         let profile = Profile::parse(include_str!("../../../../profiles/Base.json")).unwrap();
         for _ in 0..2 {
-            sdl.restart(InputMode::DirectInput).unwrap();
+            sdl.restart(InputMode::DirectInput, true).unwrap();
+            assert!(direct_input_loaded());
             assert_eq!(
                 hints(),
                 [c"0", c"0", c"0", c"1"].map(|v| Some(v.to_owned()))
@@ -731,7 +775,7 @@ mod tests {
                 sdl.find_gamepad_with(&profile, "*", &mut HashSet::new(), |msg| println!("{msg}"))
                     .unwrap(),
             );
-            sdl.restart(InputMode::Default).unwrap();
+            sdl.restart(InputMode::Default, false).unwrap();
             assert_eq!(hints(), original);
         }
     }

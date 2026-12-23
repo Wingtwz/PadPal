@@ -3,6 +3,7 @@ use handles::KernelHandle;
 use padpal_shared::windows::event_log;
 use std::path::Path;
 
+pub(crate) mod direct_input;
 mod editor;
 mod gamepad_filter;
 mod games;
@@ -25,7 +26,7 @@ pub use runtime::{run, run_from_service, run_saved};
 pub use winlogon_emitter::run as run_winlogon_emitter;
 
 pub(crate) fn check_sdl(path: &Path) -> Result<(), String> {
-    sdl::Sdl::load(path).map(|_| ())
+    sdl::Sdl::load(path, false).map(|_| ())
 }
 
 pub fn unregister_service() -> Result<(), String> {

@@ -6,6 +6,10 @@
 
 - Gamepad shows the input API next to each controller name. A question mark indicates a likely DirectInput match.
 
+### Fixed
+
+- Fixed an issue that could prevent games and other applications using DirectInput 8 from starting while PadPal was running. DirectInput gamepads remain available on the Windows sign-in screen and briefly reconnect at sign-in.
+
 ## [0.2.1] - 2026-12-22
 
 ### Added

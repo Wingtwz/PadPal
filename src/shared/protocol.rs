@@ -1,6 +1,7 @@
 //! Stable arguments and identifiers used by the installer, service and agent.
 pub const LAUNCH_AGENT: &str = "--launch-agent";
 pub const SESSION_AGENT: &str = "--session-agent";
+pub const PRELOGIN_AGENT: &str = "--prelogin-agent";
 pub const AGENT_EXE: &str = "PadPal-Agent.exe";
 
 pub fn valid_nonce(value: &str) -> bool {

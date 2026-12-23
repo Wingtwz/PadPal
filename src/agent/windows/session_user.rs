@@ -52,13 +52,36 @@ pub(super) fn pipe_client_sid(pipe: HANDLE, session: u32) -> io::Result<String> 
     SessionUser::token_sid(user.as_handle())
 }
 
-// Start only the fixed installed editor with the console token. Do not
+// Start only fixed installed binaries with the console token. Do not
 // inherit user-controlled CLR startup hooks or a caller's working directory.
 pub(super) fn start_editor(
     user: &SessionUser,
     image: &Path,
     check_updates: bool,
 ) -> io::Result<OwnedHandle> {
+    launch(
+        user,
+        image,
+        if check_updates {
+            "--check-updates"
+        } else {
+            "--resident-editor"
+        },
+        0,
+    )
+}
+
+pub(super) fn start_direct_input(user: &SessionUser) -> io::Result<OwnedHandle> {
+    use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+    launch(
+        user,
+        &std::env::current_exe()?,
+        "--prepare-directinput",
+        CREATE_NO_WINDOW,
+    )
+}
+
+fn launch(user: &SessionUser, image: &Path, argument: &str, flags: u32) -> io::Result<OwnedHandle> {
     let token = user.as_handle().as_raw_handle();
     let environment = editor_environment(token)?;
     let application: Vec<_> = image.as_os_str().encode_wide().chain([0]).collect();
@@ -71,14 +94,8 @@ pub(super) fn start_editor(
         .collect();
     let mut command: Vec<_> = std::iter::once(34)
         .chain(image.as_os_str().encode_wide())
-        .chain(
-            if check_updates {
-                "\" --check-updates"
-            } else {
-                "\" --resident-editor"
-            }
-            .encode_utf16(),
-        )
+        .chain("\" ".encode_utf16())
+        .chain(argument.encode_utf16())
         .chain([0])
         .collect();
     let mut desktop: Vec<_> = r"winsta0\Default".encode_utf16().chain([0]).collect();
@@ -96,7 +113,7 @@ pub(super) fn start_editor(
             null(),
             null(),
             0,
-            CREATE_UNICODE_ENVIRONMENT,
+            CREATE_UNICODE_ENVIRONMENT | flags,
             environment.as_ptr().cast(),
             directory.as_ptr(),
             &start,

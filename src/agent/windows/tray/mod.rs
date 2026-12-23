@@ -454,7 +454,7 @@ pub(super) fn session_is_unlocked() -> bool {
     session_flags().is_some_and(|(flags, _)| flags == WTS_SESSIONSTATE_UNLOCK)
 }
 
-// A failed WTS query, a disconnected user or pre-login must never opt into DirectInput.
+// Only a confirmed user lock may trigger the locked-session DirectInput fallback.
 pub(super) fn confirmed_user_lock() -> bool {
     session_flags() == Some((WTS_SESSIONSTATE_LOCK, true))
 }

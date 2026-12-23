@@ -5,13 +5,16 @@ use std::{
     ptr::null_mut,
 };
 use windows_sys::Win32::{
-    Foundation::LocalFree,
+    Foundation::{LocalFree, ERROR_NO_TOKEN},
     Security::{
         Authorization::ConvertSidToStringSidW, GetTokenInformation, TokenStatistics, TokenUser,
         TOKEN_QUERY, TOKEN_STATISTICS, TOKEN_USER,
     },
     System::{
-        RemoteDesktop::WTSQueryUserToken,
+        RemoteDesktop::{
+            WTSFreeMemory, WTSQuerySessionInformationW, WTSQueryUserToken, WTSSessionInfoEx,
+            WTSINFOEXW, WTS_CURRENT_SERVER_HANDLE,
+        },
         Threading::{GetCurrentProcess, OpenProcessToken},
     },
 };
@@ -25,6 +28,40 @@ impl AsHandle for SessionUser {
 }
 
 impl SessionUser {
+    // ERROR_NO_TOKEN alone can also mean a temporarily unavailable user.
+    pub fn query_console(session: u32) -> io::Result<Option<Self>> {
+        let missing = match Self::query(session) {
+            Ok(user) => return Ok(Some(user)),
+            Err(error) if error.raw_os_error() == Some(ERROR_NO_TOKEN as i32) => error,
+            Err(error) => return Err(error),
+        };
+        let mut buffer = null_mut();
+        let mut bytes = 0;
+        check(unsafe {
+            WTSQuerySessionInformationW(
+                WTS_CURRENT_SERVER_HANDLE,
+                session,
+                WTSSessionInfoEx,
+                &mut buffer,
+                &mut bytes,
+            )
+        })?;
+        if buffer.is_null() {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let empty = bytes as usize >= size_of::<WTSINFOEXW>()
+            && unsafe {
+                let info = &*buffer.cast::<WTSINFOEXW>();
+                info.Level == 1 && info.Data.WTSInfoExLevel1.UserName[0] == 0
+            };
+        unsafe { WTSFreeMemory(buffer.cast()) };
+        if empty {
+            Ok(None)
+        } else {
+            Err(missing)
+        }
+    }
+
     pub fn query(session: u32) -> io::Result<Self> {
         let mut token = null_mut();
         check(unsafe { WTSQueryUserToken(session, &mut token) })?;
