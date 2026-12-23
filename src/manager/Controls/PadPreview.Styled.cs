@@ -5,7 +5,43 @@ namespace PadPal;
 
 internal sealed partial class PadPreview
 {
-    private bool IsStyled => IsSwitch || IsXboxOne;
+    private sealed record Diagram(PadPalette Palette, Func<PadControl, PadControl> Layout,
+        Func<PadControl, Point[]> Route, Action<DrawingContext> Draw,
+        Func<string, Brush> Ink, Func<string, System.Windows.Shapes.Path?> Icon,
+        int Height = 462, int LetterSize = 26, bool FlatGuide = false, bool SplitDirections = false);
+
+    private readonly Diagram? diagram;
+    private bool IsStyled => diagram != null;
+
+    private Diagram? DiagramFor(PadModel kind) => kind switch
+    {
+        PadModel.SwitchPro => new(PadPalette.Graphite, SwitchLayout, SwitchRoute, DrawSwitch,
+            _ => Brushes.WhiteSmoke, SwitchIcon, LetterSize: 30),
+        PadModel.XboxOne => new(PadPalette.Charcoal, XboxLayout, XboxRoute, DrawXboxOne,
+            XboxInk, XboxIcon, Height: 496, LetterSize: 27, FlatGuide: true),
+        PadModel.DualShock4 => new(PadPalette.JetBlack, DualShockLayout, DualShockRoute, DrawDualShock,
+            DualShockInk, DualShockIcon, SplitDirections: true),
+        _ => null
+    };
+
+    internal static string ControlName(PadModel model, PadControl c) => model switch
+    {
+        PadModel.DualShock4 => c.Id switch
+        {
+            "A" => "Cross button", "B" => "Circle button", "X" => "Square button", "Y" => "Triangle button",
+            "LB" or "RB" or "LT" or "RT" => model.Label(c.Id) + " button",
+            "Back" or "Start" or "Guide" => model.Label(c.Id),
+            _ => c.Name
+        },
+        PadModel.SwitchPro => c.Id switch
+        {
+            "A" or "B" or "X" or "Y" or "LT" or "RT" or "LB" or "RB" => model.Label(c.Id) + " button",
+            "Back" or "Start" or "Guide" => model.Label(c.Id),
+            "Capture" => "Capture",
+            _ => c.Name
+        },
+        _ => c.Name
+    };
 
     private static SolidColorBrush Solid(string hex)
     {
@@ -26,7 +62,7 @@ internal sealed partial class PadPreview
 
     private sealed record PadPalette(
         Brush Shell, Brush Socket, Brush SocketEdge, Brush Well, Brush Thumb, Brush ThumbFace,
-        Brush ThumbEdge, Brush Key, Brush KeyFace, Brush Shoulder)
+        Brush ThumbEdge, Brush Key, Brush KeyFace, Brush Shoulder, double WellInset = 5, bool OutlineThumb = true)
     {
         internal static readonly PadPalette Graphite = new(
             Shell: Gradient("383C47", "22252D"),
@@ -39,6 +75,19 @@ internal sealed partial class PadPreview
             Key: Gradient("353943", "11141B"),
             KeyFace: Gradient("363944", "20232B"),
             Shoulder: Gradient("252C34", "10151D"));
+
+        internal static readonly PadPalette JetBlack = new(
+            Shell: Gradient("2F3034", "141518"),
+            Socket: Gradient("38393D", "191A1E"),
+            SocketEdge: Gradient("414247", "0F1012"),
+            Well: Gradient("050506", "101113"),
+            Thumb: Gradient("505155", "1A1B1E"),
+            ThumbFace: Gradient("28292D", "191A1D"),
+            ThumbEdge: Gradient("0E0F12", "515256"),
+            Key: Gradient("39393A", "0E0E0F"),
+            KeyFace: Gradient("303135", "1A1B1E"),
+            Shoulder: Gradient("252628", "0D0E10"),
+            WellInset: 16, OutlineThumb: false);
 
         internal static readonly PadPalette Charcoal = new(
             Shell: Gradient("303033", "19191B"),
@@ -53,9 +102,9 @@ internal sealed partial class PadPreview
             Shoulder: Gradient("272729", "101012"));
     }
 
-    private sealed class StyledFace(PadControl control, bool xbox) : ControlFace
+    private sealed class StyledFace(PadControl control, Diagram style) : ControlFace
     {
-        private readonly PadPalette palette = xbox ? PadPalette.Charcoal : PadPalette.Graphite;
+        private readonly PadPalette palette = style.Palette;
         private bool selected, down, focused, active;
 
         public void Highlight(bool selection, bool pressed, bool keyboard, bool highlight)
@@ -67,9 +116,14 @@ internal sealed partial class PadPreview
 
         private void DrawDirection(DrawingContext dc, SolidColorBrush accent)
         {
+            int angle = control.Id switch { "Right" => 90, "Down" => 180, "Left" => 270, _ => 0 };
+            if (style.SplitDirections)
+            {
+                DrawSplitDirection(dc, angle, accent, down, active, focused, (Brush)FindResource("On"));
+                return;
+            }
             dc.DrawRectangle(Brushes.Transparent, null, new Rect(RenderSize));
             if (!active && !focused) return;
-            int angle = control.Id switch { "Right" => 90, "Down" => 180, "Left" => 270, _ => 0 };
             dc.PushTransform(new RotateTransform(angle, 14, 14));
             // Stop at the inner corner so adjacent highlights never overlap.
             var color = accent.Color;
@@ -98,22 +152,26 @@ internal sealed partial class PadPreview
             var center = new Point(r, ActualHeight / 2);
             void Disc(double radius, Brush fill, Pen? pen = null) =>
                 dc.DrawEllipse(fill, pen, center, radius, radius);
-            const double corner = 12;
+            double corner = Math.Min(12, r);
             bool rectangular = control.HalfHeight != 0;
-            if (rectangular)
+            if (control.Id == "Touchpad")
+                dc.DrawRectangle(Brushes.Transparent, null, new Rect(RenderSize));
+            else if (rectangular && control.Id is "Back" or "Start")
+                dc.DrawRoundedRectangle(Gradient("48494E", "202125"), new Pen(CapBlack, 1.5), new Rect(RenderSize), corner, corner);
+            else if (rectangular)
             {
                 dc.DrawRoundedRectangle(palette.Shoulder, new Pen(CapRim, 1.6), new Rect(RenderSize), corner, corner);
             }
-            else if (xbox && control.Id == "Guide")
+            else if (style.FlatGuide && control.Id == "Guide")
                 Disc(r - 2, down ? accent : Brushes.WhiteSmoke, new Pen(CapBlack, 3));
             else if (control.IsMovement)
             {
                 Disc(r, palette.Socket, new Pen(palette.SocketEdge, 2));
-                Disc(r - 5, palette.Well);
+                Disc(r - palette.WellInset, palette.Well);
             }
             else if (control.Id is "L3" or "R3")
             {
-                Disc(r, palette.Thumb, new Pen(CapBlack, 2));
+                Disc(r, palette.Thumb, palette.OutlineThumb ? new Pen(CapBlack, 2) : null);
                 Disc(r - 8, palette.ThumbFace, new Pen(palette.ThumbEdge, 3));
             }
             else
@@ -126,6 +184,8 @@ internal sealed partial class PadPreview
             if (focused) ring.DashStyle = DashStyles.Dash;
             var backing = new Pen(CapBlack, ring.Thickness + 1.5);
             Brush? fill = down ? accent : null;
+            if (down && control.Id == "Touchpad")
+                fill = new SolidColorBrush(accent.Color) { Opacity = .26 };
             if (rectangular)
             {
                 dc.DrawRoundedRectangle(null, backing, new Rect(RenderSize), corner, corner);
@@ -141,11 +201,11 @@ internal sealed partial class PadPreview
         }
     }
 
-    private void DrawButtonShadows(DrawingContext dc)
+    private void DrawButtonShadows(DrawingContext dc, Diagram style)
     {
         foreach (var (id, button) in buttons)
         {
-            if (IsXboxOne && id == "Guide") continue;
+            if (style.FlatGuide && id == "Guide") continue;
             if (id is "Up" or "Down" or "Left" or "Right" or "L3" or "R3" || button.Width != button.Height) continue;
             double radius = button.Width / 2;
             var center = new Point(GetLeft(button) + radius, GetTop(button) + radius + 3);

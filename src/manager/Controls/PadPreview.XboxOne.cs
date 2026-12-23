@@ -5,8 +5,6 @@ namespace PadPal;
 
 internal sealed partial class PadPreview
 {
-    private bool IsXboxOne => model == PadModel.XboxOne;
-
     private static PadControl XboxLayout(PadControl c) => c.Id switch
     {
         "LT" or "RT" => c with { Y = 19, HalfHeight = 13 },
@@ -54,7 +52,7 @@ internal sealed partial class PadPreview
 
     private static System.Windows.Shapes.Path XboxLogo() => new()
     {
-        Width = 32, Height = 30, Stretch = Stretch.Fill,
+        StrokeThickness = 0, Width = 32, Height = 30, Stretch = Stretch.Fill,
         Data = Geometry.Parse("M386 106 Q391 103 400 109 Q409 103 414 106 Q409 106 404 112 " +
             "Q416 125 415 133 Q411 125 400 117 Q389 125 385 133 Q384 125 396 112 Q391 106 386 106Z")
     };

@@ -144,7 +144,7 @@ public partial class MainWindow
             if (changed)
             {
                 var ids = (pad?.Mapped ?? []).Select(i => StandardButtons[i])
-                    .Where(id => !PadPreview.Controls.Any(c => c.Id == id)).ToList();
+                    .Where(id => !controls.Any(c => c.Id == id)).ToList();
                 if (pad != null)
                 {
                     IEnumerable<int> indices = pad.Kind < 0 ? Enumerable.Range(0, pad.Buttons) : raw!;

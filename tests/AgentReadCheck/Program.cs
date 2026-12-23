@@ -3,6 +3,20 @@ using System.Diagnostics;
 
 Localization.English = false;
 
+if (args is ["--dualshock4"])
+{
+    var pad = new GamepadInfo(1, "Wireless Controller", true, 5, 16, 6, 1, [], [], true, [], 0x054c, 0x05c4);
+    if (pad.Model != PadModel.DualShock4 || (pad with { Product = 0x09cc }).Model != PadModel.DualShock4 ||
+        (pad with { Product = 0x0ba0 }).Model != PadModel.DualShock4 ||
+        (pad with { Product = 0x0ce6 }).Model != PadModel.Generic ||
+        (pad with { Vendor = 0x1234 }).Model != PadModel.Generic ||
+        AppliedProfile.ShortcutLabel(["pad:a", "pad:b", "pad:x", "pad:y"], pad.Model) != "× + ○ + □ + △" ||
+        AppliedProfile.ShortcutLabel(["pad:leftshoulder", "padaxis:righttrigger:+"], pad.Model) != "L1 + R2" ||
+        AppliedProfile.Code("Touchpad") != "pad:touchpad")
+        throw new InvalidDataException("Unexpected DualShock 4 diagram or labels");
+    return;
+}
+
 if (args is ["--xbox-one"])
 {
     var pad = new GamepadInfo(1, "Xbox One Controller", true, 3, 15, 6, 1, [], [], true, [], 0x045e, 0x02ff);

@@ -34,6 +34,7 @@ internal sealed partial class PadPreview : Canvas
         new("Right","Right",361,295,16,0,"→"), new("Down","Down",330,326,16,0,"↓"),
         new("L5","L5 · Upper left",332,60,26,14),
         new("R5","R5 · Upper right",468,60,26,14),
+        new("Touchpad","Touchpad",400,147,96,55),
         new("Capture","Capture · misc1",400,217,20,13),
         // Viewed from the back, the player's right hand is on the left of the drawing.
         new("L4","L4 · Rear left",532,235,30,53),
@@ -44,9 +45,11 @@ internal sealed partial class PadPreview : Canvas
     // independently from the two axes that make up each movement control.
     internal static PadControl[] ForDevice(GamepadInfo? pad) =>
         Controls.Where(c => pad == null
-            ? c.Id is not ("L4" or "R4" or "L5" or "R5" or "Capture")
+            ? c.Id is not ("L4" or "R4" or "L5" or "R5" or "Capture" or "Touchpad")
             : c.Id switch
             {
+                "Capture" or "L5" or "R5" when pad.Model == PadModel.DualShock4 => false,
+                "Touchpad" when pad.Model != PadModel.DualShock4 => false,
                 "LeftStick" => pad.MappedAxes.Contains(0) && pad.MappedAxes.Contains(1),
                 "RightStick" => pad.MappedAxes.Contains(2) && pad.MappedAxes.Contains(3),
                 "LT" => pad.MappedAxes.Contains(4),
@@ -84,14 +87,15 @@ internal sealed partial class PadPreview : Canvas
     public PadPreview(int section, bool rear, Action<PadControl> select, AppliedProfile profile, PadControl[] controls, PadModel model)
     {
         Width = 800;
-        Height = !rear && model == PadModel.XboxOne ? 496 : 462;
         this.rear = rear;
         this.model = rear ? PadModel.Generic : model;
+        diagram = DiagramFor(this.model);
+        Height = diagram?.Height ?? 462;
         this.select = select;
         AutomationProperties.SetName(this, rear ? T("Gamepad · Rear") : T("Gamepad · Front"));
         KeyboardNavigation.SetDirectionalNavigation(this, KeyboardNavigationMode.Contained);
         var visible = controls.Where(c => c.Rear == rear)
-            .Select(c => IsSwitch ? SwitchLayout(c) : IsXboxOne ? XboxLayout(c) : c).ToArray();
+            .Select(c => diagram?.Layout(c) ?? c).ToArray();
         PadAction? ActionFor(PadControl c) => profile.Actions.GetValueOrDefault((section, c.Id));
         var rows = new Dictionary<PadControl, int>();
         foreach (var side in visible.Where(c => ActionFor(c) != null).GroupBy(c => c.X <= 400))
@@ -148,12 +152,43 @@ internal sealed partial class PadPreview : Canvas
         }
     }
 
+    private static Path Icon(string data, double width = 20, double height = 18, double stroke = 1.7) => new()
+    {
+        Data = Geometry.Parse(data), StrokeThickness = stroke, StrokeLineJoin = PenLineJoin.Round,
+        StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+        Width = width, Height = height, HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Center
+    };
+
+    private static Path? DefaultIcon(string id) => id switch
+    {
+        "Back" => Icon("M5 12 H1 V2 H14 V5 M6 6 H19 V16 H6 Z"),
+        "Guide" => Icon("M1 8 L10 1 L19 8 M3.5 6.5 V17 H8 V11 H12 V17 H16.5 V6.5"),
+        "Capture" => Icon("M2 9 V15 Q2 17 4 17 H16 Q18 17 18 15 V9 M10 12 V1 M6 5 L10 1 L14 5"),
+        _ => null
+    };
+
+    private static Path? SwitchIcon(string id) => id switch
+    {
+        "Back" => Icon("M2 9 H18"),
+        "Start" => Icon("M2 9 H18 M10 1 V17"),
+        "Capture" => Icon("M3 2 H17 V16 H3 Z"),
+        _ => DefaultIcon(id)
+    };
+
+    private static Path? XboxIcon(string id) => id switch
+    {
+        "Guide" => XboxLogo(),
+        "Start" => Icon("M2 4 H18 M2 9 H18 M2 14 H18"),
+        _ => DefaultIcon(id)
+    };
+
     private void AddControl(PadControl c, PadAction? action, int row, PadControl binding, bool movingCap)
     {
         int r = c.Radius, h = c.HalfHeight == 0 ? r : c.HalfHeight;
         bool direction = IsStyled && c.Id is "Left" or "Right" or "Up" or "Down";
         var radius = direction ? 4 : c.HalfHeight == 0 ? r : 12;
-        ControlFace face = IsStyled ? new StyledFace(c, IsXboxOne) : new ControlFace();
+        ControlFace face = diagram != null ? new StyledFace(c, diagram) : new ControlFace();
         face.CornerRadius = new CornerRadius(radius);
         face.BorderThickness = new Thickness(1.6);
         bool stickClick = IsStyled && c.Id is "L3" or "R3";
@@ -169,31 +204,12 @@ internal sealed partial class PadPreview : Canvas
                 Stroke = new SolidColorBrush(Color.FromArgb(112, 255, 255, 255))
             };
         }
-        else if (IsXboxOne && c.Id == "Guide") face.Child = XboxLogo();
-        else if (c.Id is "Capture" or "Back" or "Guide" || IsStyled && c.Id == "Start")
-        {
-            var icon = new Path
-            {
-                Data = Geometry.Parse(c.Id switch
-                {
-                    "Back" when IsSwitch => "M2 9 H18",
-                    "Start" when IsXboxOne => "M2 4 H18 M2 9 H18 M2 14 H18",
-                    "Start" => "M2 9 H18 M10 1 V17",
-                    "Capture" when IsSwitch => "M3 2 H17 V16 H3 Z",
-                    "Back" => "M5 12 H1 V2 H14 V5 M6 6 H19 V16 H6 Z",
-                    "Guide" => "M1 8 L10 1 L19 8 M3.5 6.5 V17 H8 V11 H12 V17 H16.5 V6.5",
-                    _ => "M2 9 V15 Q2 17 4 17 H16 Q18 17 18 15 V9 M10 12 V1 M6 5 L10 1 L14 5"
-                }),
-                StrokeThickness = 1.7, StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round,
-                StrokeEndLineCap = PenLineCap.Round, Width = 20, Height = 18,
-                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
-            };
+        else if ((diagram == null ? DefaultIcon(c.Id) : diagram.Icon(c.Id)) is { } icon)
             face.Child = icon;
-        }
-        else if (!direction && !movingCap && !stickClick) face.Child = new TextBlock
+        else if (!direction && !movingCap && !stickClick && c.Symbol != "") face.Child = new TextBlock
         {
             Text = c.Symbol ?? c.Id,
-            FontSize = c.Id is "A" or "B" or "X" or "Y" ? (IsSwitch ? 30 : IsXboxOne ? 27 : 26) : 15,
+            FontSize = c.Id is "A" or "B" or "X" or "Y" ? (diagram?.LetterSize ?? 26) : 15,
             FontWeight = FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Center
@@ -210,7 +226,7 @@ internal sealed partial class PadPreview : Canvas
         if (stickClick)
             button.RenderTransform = thumbs[c.Id == "L3" ? "LeftStick" : "RightStick"] = new TranslateTransform();
         if (face.Child is Path glyph)
-            glyph.SetBinding(IsXboxOne && c.Id == "Guide" ? Shape.FillProperty : Shape.StrokeProperty,
+            glyph.SetBinding(glyph.StrokeThickness == 0 ? Shape.FillProperty : Shape.StrokeProperty,
                 new System.Windows.Data.Binding("Foreground") { Source = button });
         button.SetResourceReference(StyleProperty, "PadButton");
         AutomationProperties.SetName(button, T(c.Name));
@@ -230,7 +246,7 @@ internal sealed partial class PadPreview : Canvas
                 bool down = pressed.Contains(c.Id);
                 cap.Highlight(binding == selected, down, button.IsKeyboardFocused, active);
                 if (down) button.SetResourceReference(Button.ForegroundProperty, "On");
-                else button.Foreground = IsXboxOne ? XboxInk(c.Id) : Brushes.WhiteSmoke;
+                else button.Foreground = diagram!.Ink(c.Id);
                 label?.SetResourceReference(TextBlock.ForegroundProperty, active ? "Accent" : "Ink");
                 return;
             }
@@ -257,7 +273,7 @@ internal sealed partial class PadPreview : Canvas
     }
 
     // Exit the button cluster before fanning out to the dynamic label rows.
-    private Point[] Route(PadControl c) => IsSwitch ? SwitchRoute(c) : IsXboxOne ? XboxRoute(c) : c.Id switch
+    private Point[] Route(PadControl c) => diagram?.Route(c) ?? c.Id switch
     {
         "L5" => [new(314, 70), new(314, 81), new(301, 94), new(185, 94)],
         "R5" => [new(486, 70), new(486, 81), new(499, 94), new(632, 94)],
@@ -340,11 +356,10 @@ internal sealed partial class PadPreview : Canvas
 
     protected override void OnRender(DrawingContext dc)
     {
-        if (IsStyled)
+        if (diagram != null)
         {
-            if (IsXboxOne) DrawXboxOne(dc);
-            else DrawSwitch(dc);
-            DrawButtonShadows(dc);
+            diagram.Draw(dc);
+            DrawButtonShadows(dc, diagram);
             return;
         }
         dc.DrawGeometry((Brush)FindResource("Shell"), new Pen(edge, 2), Geometry.Parse("M260 78 H540 C615 78 644 136 668 239 C693 346 687 438 632 438 C583 438 568 364 507 364 H293 C232 364 217 438 168 438 C113 438 107 346 132 239 C156 136 185 78 260 78Z"));

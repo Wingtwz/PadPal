@@ -10,16 +10,27 @@ using System.Text.Json;
 
 namespace PadPal;
 
-internal enum PadModel { Generic, SwitchPro, XboxOne }
+internal enum PadModel { Generic, SwitchPro, XboxOne, DualShock4 }
 
 internal static class PadLabels
 {
     // Profile IDs follow SDL positions, irrespective of the letters on the caps.
-    internal static string Label(this PadModel model, string id) => model != PadModel.SwitchPro ? id : id switch
+    internal static string Label(this PadModel model, string id) => model switch
     {
-        "A" => "B", "B" => "A", "X" => "Y", "Y" => "X",
-        "LB" => "L", "RB" => "R", "LT" => "ZL", "RT" => "ZR",
-        "Back" => "−", "Start" => "+", "Guide" => "HOME",
+        PadModel.DualShock4 => id switch
+        {
+            "A" => "×", "B" => "○", "X" => "□", "Y" => "△",
+            "LB" => "L1", "RB" => "R1", "LT" => "L2", "RT" => "R2",
+            "Back" => "SHARE", "Start" => "OPTIONS", "Guide" => "PS",
+            _ => id
+        },
+        PadModel.SwitchPro => id switch
+        {
+            "A" => "B", "B" => "A", "X" => "Y", "Y" => "X",
+            "LB" => "L", "RB" => "R", "LT" => "ZL", "RT" => "ZR",
+            "Back" => "−", "Start" => "+", "Guide" => "HOME",
+            _ => id
+        },
         _ => id
     };
 }
@@ -31,6 +42,7 @@ internal sealed record GamepadInfo(uint Id, string Name, bool Active, int Kind, 
     public string DisplayName => string.IsNullOrWhiteSpace(Api) ? Name : $"{Name} · {Api}";
 
     public PadModel Model => Vendor == 0x057e && Product == 0x2009 ? PadModel.SwitchPro :
+        Vendor == 0x054c && Product is 0x05c4 or 0x09cc or 0x0ba0 ? PadModel.DualShock4 :
         Vendor != 0x045e ? PadModel.Generic : Product switch
         {
             0x02d1 or 0x02dd or 0x02ea or 0x02e0 or 0x02fd or 0x0b20 => PadModel.XboxOne,

@@ -5,16 +5,6 @@ namespace PadPal;
 
 internal sealed partial class PadPreview
 {
-    private bool IsSwitch => model == PadModel.SwitchPro;
-
-    internal static string ControlName(PadModel model, PadControl c) => model != PadModel.SwitchPro ? c.Name : c.Id switch
-    {
-        "A" or "B" or "X" or "Y" or "LT" or "RT" or "LB" or "RB" => model.Label(c.Id) + " button",
-        "Back" or "Start" or "Guide" => model.Label(c.Id),
-        "Capture" => "Capture",
-        _ => c.Name
-    };
-
     private PadControl SwitchLayout(PadControl c)
     {
         var control = c with { Name = ControlName(model, c), Symbol = model.Label(c.Id) };
@@ -61,7 +51,7 @@ internal sealed partial class PadPreview
     {
         // Reference coordinates of the 662-pixel Switch Pro illustration.
         dc.PushTransform(new MatrixTransform(.89, 0, 0, .89, 98, 62));
-        var shell = Gradient("383C47", "22252D");
+        var shell = PadPalette.Graphite.Shell;
         var outline = new Pen(Gradient("A8ADBA", "363A44"), 1.4);
         void Draw(string path, Brush? fill, Pen? pen = null) => dc.DrawGeometry(fill, pen, Geometry.Parse(path));
         Draw("M114 55 Q128 19 209 14 Q221 12 235 24 Q151 26 114 55Z " +
