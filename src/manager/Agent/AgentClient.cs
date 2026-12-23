@@ -10,10 +10,27 @@ using System.Text.Json;
 
 namespace PadPal;
 
+internal enum PadModel { Generic, SwitchPro }
+
+internal static class PadLabels
+{
+    // Profile IDs follow SDL positions, irrespective of the letters on the caps.
+    internal static string Label(this PadModel model, string id) => model != PadModel.SwitchPro ? id : id switch
+    {
+        "A" => "B", "B" => "A", "X" => "Y", "Y" => "X",
+        "LB" => "L", "RB" => "R", "LT" => "ZL", "RT" => "ZR",
+        "Back" => "−", "Start" => "+", "Guide" => "HOME",
+        _ => id
+    };
+}
+
 internal sealed record GamepadInfo(uint Id, string Name, bool Active, int Kind, int Buttons, int Axes, int Hats,
-    int[] Mapped, int[] MappedAxes, bool Rumble, string[] Missing, string? Api = null)
+    int[] Mapped, int[] MappedAxes, bool Rumble, string[] Missing, ushort Vendor = 0, ushort Product = 0,
+    string? Api = null)
 {
     public string DisplayName => string.IsNullOrWhiteSpace(Api) ? Name : $"{Name} · {Api}";
+
+    public PadModel Model => Vendor == 0x057e && Product == 0x2009 ? PadModel.SwitchPro : PadModel.Generic;
 }
 internal sealed record GamepadSample(uint Id, int[] Pressed, short[] Standard, int[] Raw, short[] Values, int[] Directions);
 internal sealed record MonitorRequest(uint? Selected = null, bool Pulse = false, bool InventoryOnly = false, bool Capture = false);

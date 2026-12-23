@@ -66,7 +66,9 @@ pub struct Sdl {
     free: unsafe extern "C" fn(*mut c_void),
     pad_mapping: unsafe extern "C" fn(Pad) -> *mut c_char,
     name: unsafe extern "C" fn(u32) -> *const c_char,
+    vendor: unsafe extern "C" fn(Pad) -> u16,
     guid: unsafe extern "C" fn(Pad) -> JoystickGuid,
+    product: unsafe extern "C" fn(Pad) -> u16,
     open: unsafe extern "C" fn(u32) -> Pad,
     close: unsafe extern "C" fn(Pad),
     connected: unsafe extern "C" fn(Pad) -> bool,
@@ -166,7 +168,12 @@ impl Sdl {
                 unsafe extern "C" fn(u32) -> *const c_char
             ),
             open: function!("SDL_OpenJoystick", unsafe extern "C" fn(u32) -> Pad),
-            guid: function!("SDL_GetJoystickGUID", unsafe extern "C" fn(Pad) -> JoystickGuid),
+            vendor: function!("SDL_GetJoystickVendor", unsafe extern "C" fn(Pad) -> u16),
+            guid: function!(
+                "SDL_GetJoystickGUID",
+                unsafe extern "C" fn(Pad) -> JoystickGuid
+            ),
+            product: function!("SDL_GetJoystickProduct", unsafe extern "C" fn(Pad) -> u16),
             close: function!("SDL_CloseJoystick", unsafe extern "C" fn(Pad)),
             connected: function!("SDL_JoystickConnected", unsafe extern "C" fn(Pad) -> bool),
             has_axis: function!("SDL_GamepadHasAxis", unsafe extern "C" fn(Pad, i32) -> bool),

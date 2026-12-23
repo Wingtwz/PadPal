@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Nintendo Switch Pro controllers now have a graphite diagram with theme-colored highlights for buttons and individual D-pad directions. The editor, shortcuts and live input show Nintendo labels while keeping existing bindings in the same physical positions.
+
 ## [0.2.2] - 2026-12-23
 
 ### Added

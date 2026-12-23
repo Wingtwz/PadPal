@@ -55,8 +55,8 @@ internal sealed class AppliedProfile
     internal const int DefaultToggleHoldMs = 700;
     internal int ToggleHoldMs { get; init; } = DefaultToggleHoldMs;
 
-    internal static string ShortcutLabel(IReadOnlyList<string> codes) => codes.Count == 0
-        ? T("Unassigned") : string.Join(" + ", codes.Select(code => T(Id(code))));
+    internal static string ShortcutLabel(IReadOnlyList<string> codes, PadModel model = PadModel.Generic) => codes.Count == 0
+        ? T("Unassigned") : string.Join(" + ", codes.Select(code => T(model.Label(Id(code)))));
 
     internal bool IsReserved(string id) =>
         Modifier.Any(code => Id(code) == id) || (Shortcut.Length == 1 && Id(Shortcut[0]) == id);

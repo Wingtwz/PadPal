@@ -15,7 +15,7 @@ internal record PadControl(string Id, string Name, int X, int Y, int Radius, int
     public bool Additional => Radius == 0;
 }
 
-internal sealed class PadPreview : Canvas
+internal sealed partial class PadPreview : Canvas
 {
     // Same viewBox as controller.js. Draw movement rings before the centre buttons.
     internal static readonly PadControl[] Controls =
@@ -56,23 +56,24 @@ internal sealed class PadPreview : Canvas
 
     private readonly Dictionary<string, Button> buttons = new();
     private readonly bool rear;
+    private readonly PadModel model;
     private readonly Action<PadControl> select;
     private readonly Brush edge = new SolidColorBrush(Color.FromRgb(238, 233, 226));
     private PadControl? selected;
     private HashSet<string> pressed = [];
-    private readonly Dictionary<string, Ellipse> thumbs = new();
+    private readonly Dictionary<string, TranslateTransform> thumbs = new();
     internal void ShowPressed(HashSet<string> next, short[] axes)
     {
-        foreach (var (id, thumb) in thumbs)
+        foreach (var (id, offset) in thumbs)
         {
             int i = id == "LeftStick" ? 0 : 2;
-            var offset = (TranslateTransform)thumb.RenderTransform;
             var x = axes.ElementAtOrDefault(i) * 14d / 32768;
             var y = axes.ElementAtOrDefault(i + 1) * 14d / 32768;
             // Keep the resting indicator centered despite small sensor fluctuations.
             var atRest = x * x + y * y <= 1;
-            offset.X = atRest ? 0 : x;
-            offset.Y = atRest ? 0 : y;
+            var scale = IsSwitch ? 10 / Math.Max(14, Math.Sqrt(x * x + y * y)) : 1;
+            offset.X = atRest ? 0 : x * scale;
+            offset.Y = atRest ? 0 : y * scale;
         }
         if (pressed.SetEquals(next)) return;
         pressed = next;
@@ -80,15 +81,17 @@ internal sealed class PadPreview : Canvas
     }
     private event Action? Refresh;
 
-    public PadPreview(int section, bool rear, Action<PadControl> select, AppliedProfile profile, PadControl[] controls)
+    public PadPreview(int section, bool rear, Action<PadControl> select, AppliedProfile profile, PadControl[] controls, PadModel model)
     {
         Width = 800;
         Height = 462;
         this.rear = rear;
+        this.model = rear ? PadModel.Generic : model;
         this.select = select;
         AutomationProperties.SetName(this, rear ? T("Gamepad · Rear") : T("Gamepad · Front"));
         KeyboardNavigation.SetDirectionalNavigation(this, KeyboardNavigationMode.Contained);
-        var visible = controls.Where(c => c.Rear == rear).ToArray();
+        var visible = controls.Where(c => c.Rear == rear)
+            .Select(c => IsSwitch ? SwitchLayout(c) : c).ToArray();
         PadAction? ActionFor(PadControl c) => profile.Actions.GetValueOrDefault((section, c.Id));
         var rows = new Dictionary<PadControl, int>();
         foreach (var side in visible.Where(c => ActionFor(c) != null).GroupBy(c => c.X <= 400))
@@ -106,7 +109,12 @@ internal sealed class PadPreview : Canvas
             }
         }
         foreach (var control in visible)
-            AddControl(control, ActionFor(control), rows.GetValueOrDefault(control));
+        {
+            bool movingCap = IsSwitch && control.IsMovement &&
+                visible.Any(c => c.Id == (control.Id == "LeftStick" ? "L3" : "R3"));
+            AddControl(control, ActionFor(control), rows.GetValueOrDefault(control),
+                controls.First(c => c.Id == control.Id), movingCap);
+        }
     }
 
     public void Highlight(PadControl? control)
@@ -124,16 +132,20 @@ internal sealed class PadPreview : Canvas
         Children.Add(element);
     }
 
-    private void AddControl(PadControl c, PadAction? action, int row)
+    private void AddControl(PadControl c, PadAction? action, int row, PadControl binding, bool movingCap)
     {
         int r = c.Radius, h = c.HalfHeight == 0 ? r : c.HalfHeight;
-        var radius = c.HalfHeight == 0 ? r : 12;
-        var face = new Border { CornerRadius = new CornerRadius(radius), BorderThickness = new Thickness(1.6) };
-        if (c.IsMovement)
+        bool direction = IsSwitch && c.Id is "Left" or "Right" or "Up" or "Down";
+        var radius = direction ? 4 : c.HalfHeight == 0 ? r : 12;
+        Border face = IsSwitch ? new SwitchFace(c) : new Border();
+        face.CornerRadius = new CornerRadius(radius);
+        face.BorderThickness = new Thickness(1.6);
+        bool stickClick = IsSwitch && c.Id is "L3" or "R3";
+        if (c.IsMovement && !movingCap)
         {
-            face.Child = thumbs[c.Id] = new Ellipse
+            face.Child = new Ellipse
             {
-                RenderTransform = new TranslateTransform(),
+                RenderTransform = thumbs[c.Id] = new TranslateTransform(),
                 Width = 70,
                 Height = 70,
                 StrokeThickness = 3,
@@ -141,12 +153,15 @@ internal sealed class PadPreview : Canvas
                 Stroke = new SolidColorBrush(Color.FromArgb(112, 255, 255, 255))
             };
         }
-        else if (c.Id is "Capture" or "Back" or "Guide")
+        else if (c.Id is "Capture" or "Back" or "Guide" || IsSwitch && c.Id == "Start")
         {
             var icon = new Path
             {
                 Data = Geometry.Parse(c.Id switch
                 {
+                    "Back" when IsSwitch => "M2 9 H18",
+                    "Start" => "M2 9 H18 M10 1 V17",
+                    "Capture" when IsSwitch => "M3 2 H17 V16 H3 Z",
                     "Back" => "M5 12 H1 V2 H14 V5 M6 6 H19 V16 H6 Z",
                     "Guide" => "M1 8 L10 1 L19 8 M3.5 6.5 V17 H8 V11 H12 V17 H16.5 V6.5",
                     _ => "M2 9 V15 Q2 17 4 17 H16 Q18 17 18 15 V9 M10 12 V1 M6 5 L10 1 L14 5"
@@ -157,10 +172,10 @@ internal sealed class PadPreview : Canvas
             };
             face.Child = icon;
         }
-        else face.Child = new TextBlock
+        else if (!direction && !movingCap && !stickClick) face.Child = new TextBlock
         {
             Text = c.Symbol ?? c.Id,
-            FontSize = r == 25 ? 26 : 15,
+            FontSize = c.Id is "A" or "B" or "X" or "Y" ? (IsSwitch ? 30 : 26) : 15,
             FontWeight = FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Center
@@ -172,8 +187,10 @@ internal sealed class PadPreview : Canvas
             Width = 2 * r,
             Height = 2 * h,
             ToolTip = T(c.Name),
-            Clip = new RectangleGeometry(new Rect(0, 0, 2 * r, 2 * h), radius, radius)
+            Clip = IsSwitch ? null : new RectangleGeometry(new Rect(0, 0, 2 * r, 2 * h), radius, radius)
         };
+        if (stickClick)
+            button.RenderTransform = thumbs[c.Id == "L3" ? "LeftStick" : "RightStick"] = new TranslateTransform();
         if (face.Child is Path glyph)
             glyph.SetBinding(Shape.StrokeProperty, new System.Windows.Data.Binding("Foreground") { Source = button });
         button.SetResourceReference(StyleProperty, "PadButton");
@@ -181,14 +198,23 @@ internal sealed class PadPreview : Canvas
         AutomationProperties.SetAutomationId(button, "Pad." + c.Id);
         var description = action?.Kind == "Keyboard" ? AppliedProfile.KeyboardLabel(action.Value) : T(action?.Value ?? "Unassigned");
         AutomationProperties.SetHelpText(button, description);
-        button.Click += (_, _) => select(c);
+        button.Click += (_, _) => select(binding);
         buttons.Add(c.Id, button);
         Place(button, c.X - r, c.Y - h);
 
-        var label = action == null ? null : AddCallout(c, description, button, row);
+        var label = action == null ? null : AddCallout(c, description, button, row, binding);
         void Update()
         {
-            bool active = pressed.Contains(c.Id) || c == selected || button.IsMouseOver || label?.IsMouseOver == true;
+            bool active = pressed.Contains(c.Id) || binding == selected || button.IsMouseOver || label?.IsMouseOver == true;
+            if (face is SwitchFace cap)
+            {
+                bool down = pressed.Contains(c.Id);
+                cap.Highlight(binding == selected, down, button.IsKeyboardFocused, active);
+                if (down) button.SetResourceReference(Button.ForegroundProperty, "On");
+                else button.Foreground = Brushes.WhiteSmoke;
+                label?.SetResourceReference(TextBlock.ForegroundProperty, active ? "Accent" : "Ink");
+                return;
+            }
             face.SetResourceReference(Border.BackgroundProperty, active ? "Accent" : "Key");
             face.BorderThickness = new Thickness(pressed.Contains(c.Id) ? 4 : button.IsKeyboardFocused ? 3.5 : 1.6);
             if (pressed.Contains(c.Id)) face.BorderBrush = Brushes.White;
@@ -212,7 +238,7 @@ internal sealed class PadPreview : Canvas
     }
 
     // Exit the button cluster before fanning out to the dynamic label rows.
-    private static Point[] Route(PadControl c) => c.Id switch
+    private Point[] Route(PadControl c) => IsSwitch ? SwitchRoute(c) : c.Id switch
     {
         "L5" => [new(314, 70), new(314, 81), new(301, 94), new(185, 94)],
         "R5" => [new(486, 70), new(486, 81), new(499, 94), new(632, 94)],
@@ -231,7 +257,7 @@ internal sealed class PadPreview : Canvas
         _ => [new(c.X + (c.X <= 400 ? -1 : 1) * (c.Radius - 3), c.Y)]
     };
 
-    private Canvas AddCallout(PadControl c, string value, Button target, int row)
+    private Canvas AddCallout(PadControl c, string value, Button target, int row, PadControl binding)
     {
         bool left = c.X <= 400;
         double end = left ? 123 : 677;
@@ -264,23 +290,42 @@ internal sealed class PadPreview : Canvas
         var points = new PointCollection(Route(c));
         points.Add(new(left ? 136 : 664, row));
         points.Add(new(end, row));
-        var line = new Polyline { Points = points, StrokeThickness = 1.8, Opacity = .8 };
-        var dot = new Ellipse { Width = 7.4, Height = 7.4 };
-        SetLeft(dot, points[0].X - 3.7);
-        SetTop(dot, points[0].Y - 3.7);
+        var line = new Polyline { Points = points, StrokeThickness = IsSwitch ? 1.1 : 1.8, Opacity = .8 };
+        double diameter = IsSwitch ? 5 : 7.4;
+        var dot = new Ellipse { Width = diameter, Height = diameter };
+        SetLeft(dot, points[0].X - diameter / 2);
+        SetTop(dot, points[0].Y - diameter / 2);
+        if (target.RenderTransform is TranslateTransform motion)
+        {
+            var origin = points[0];
+            dot.RenderTransform = motion;
+            motion.Changed += (_, _) => points[0] = motion.Transform(origin);
+        }
         line.SetBinding(Shape.StrokeProperty, new System.Windows.Data.Binding("Foreground") { Source = label });
         dot.SetBinding(Shape.FillProperty, new System.Windows.Data.Binding("Foreground") { Source = label });
         callout.Children.Add(new Polyline { Points = points, StrokeThickness = 12, Stroke = Brushes.Transparent });
+        if (IsSwitch)
+        {
+            // Separate the theme's dark leader lines from the shell in light mode.
+            var halo = new Polyline { Points = points, StrokeThickness = 3, Opacity = .65 };
+            halo.SetResourceReference(Shape.StrokeProperty, "Bg");
+            callout.Children.Add(halo);
+        }
         callout.Children.Add(line);
         callout.Children.Add(dot);
         callout.Children.Add(hitArea);
         Place(callout, 0, 0);
-        callout.MouseLeftButtonDown += (_, args) => { target.Focus(); select(c); args.Handled = true; };
+        callout.MouseLeftButtonDown += (_, args) => { target.Focus(); select(binding); args.Handled = true; };
         return callout;
     }
 
     protected override void OnRender(DrawingContext dc)
     {
+        if (IsSwitch)
+        {
+            DrawSwitch(dc);
+            return;
+        }
         dc.DrawGeometry((Brush)FindResource("Shell"), new Pen(edge, 2), Geometry.Parse("M260 78 H540 C615 78 644 136 668 239 C693 346 687 438 632 438 C583 438 568 364 507 364 H293 C232 364 217 438 168 438 C113 438 107 346 132 239 C156 136 185 78 260 78Z"));
         dc.DrawGeometry(null, new Pen(edge, 1.5), Geometry.Parse("M298 78 C320 78 322 103 344 103 H456 C478 103 480 78 502 78"));
         if (rear) dc.DrawRoundedRectangle(null, new Pen(Brushes.Gray, 1), new Rect(348, 146, 104, 73), 8, 8);

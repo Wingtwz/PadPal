@@ -3,6 +3,18 @@ using System.Diagnostics;
 
 Localization.English = false;
 
+if (args is ["--switch-pro"])
+{
+    var pad = new GamepadInfo(1, "Pro Controller", true, 8, 16, 6, 1, [], [], true, [], 0x057e, 0x2009);
+    if (pad.Model != PadModel.SwitchPro || (pad with { Product = 0x2006 }).Model != PadModel.Generic ||
+        (pad with { Vendor = 0x045e }).Model != PadModel.Generic ||
+        AppliedProfile.ShortcutLabel(["pad:a", "pad:b", "pad:x", "pad:y"], pad.Model) != "B + A + Y + X" ||
+        AppliedProfile.ShortcutLabel(["pad:leftshoulder", "pad:rightshoulder"], pad.Model) != "L + R" ||
+        AppliedProfile.ShortcutLabel(["pad:a"]) != "A")
+        throw new InvalidDataException("Unexpected Switch Pro diagram or labels");
+    return;
+}
+
 if (args is ["--api"])
 {
     var options = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)

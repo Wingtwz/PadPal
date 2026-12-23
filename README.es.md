@@ -36,6 +36,8 @@ Mantén pulsados **Back + Start** durante 0,7 segundos para pausar o reanudar la
 
 Abre **Escritorio** o **Shift**, selecciona un control en el dibujo del mando y elige una acción. Pulsa **Guardar y aplicar** o **Ctrl + S**.
 
+PadPal muestra el dibujo correspondiente cuando reconoce un mando Nintendo Switch Pro. Las asignaciones siguen la posición de los botones. Por ejemplo, la acción del botón inferior aparece en A en el dibujo genérico y en B en Switch Pro. Los demás mandos y las conexiones que ocultan el modelo usan el dibujo genérico.
+
 En **Mando**, junto al nombre aparece la API de entrada cuando se puede identificar. `DirectInput?` indica una coincidencia probable según la ruta del dispositivo y el identificador de SDL.
 
 Para activar o desactivar temporalmente una capa, haz clic derecho en el icono de PadPal de la bandeja del sistema y selecciona **Capa Escritorio** o **Capa Shift**. El perfil guardado se mantiene intacto.

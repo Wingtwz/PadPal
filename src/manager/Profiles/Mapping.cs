@@ -29,6 +29,7 @@ public partial class MainWindow
         grid.Children.Add(canvas);
         var heading = new DockPanel();
         heading.Children.Add(Label(Titles[section], 30, true));
+        Action<PadModel>? updateShortcut = null;
         if (section != 3)
         {
             string key = section == 1 ? "Desktop at startup" : "Shift";
@@ -39,7 +40,7 @@ public partial class MainWindow
                 : T("Use the Shift layer while holding its modifier.");
             ToolTipService.SetShowOnDisabled(toggle, true);
             heading.Children.Add(toggle);
-            var shortcut = ShortcutButton(section == 2);
+            var shortcut = ShortcutButton(section == 2, out updateShortcut);
             shortcut.HorizontalAlignment = HorizontalAlignment.Left;
             shortcut.Margin = new Thickness(14, 0, 0, 0);
             heading.Children.Add(shortcut);
@@ -74,7 +75,7 @@ public partial class MainWindow
             bool hasRear = controls.Any(c => c.Rear);
             segment.Visibility = hasRear ? Visibility.Visible : Visibility.Collapsed;
             rear = back && hasRear;
-            view.Child = new PadPreview(section, rear, SelectControl, Preview, controls);
+            view.Child = new PadPreview(section, rear, SelectControl, Preview, controls, inventory?.Model ?? PadModel.Generic);
             foreach (Button button in tabs.Children)
             {
                 bool active = (bool)button.Tag == rear;
@@ -104,7 +105,8 @@ public partial class MainWindow
 
         void UpdateExtras(GamepadInfo? pad, GamepadSample? sample, HashSet<string> down)
         {
-            bool changed = !ReferenceEquals(inventory, pad) && (inventory?.Id != pad?.Id || inventory?.Kind != pad?.Kind ||
+            bool skinChanged = (inventory?.Model ?? PadModel.Generic) != (pad?.Model ?? PadModel.Generic);
+            bool changed = !ReferenceEquals(inventory, pad) && (skinChanged || inventory?.Id != pad?.Id || inventory?.Kind != pad?.Kind ||
                 inventory?.Buttons != pad?.Buttons || (inventory != null && pad != null &&
                 (!inventory.Mapped.AsSpan().SequenceEqual(pad.Mapped) ||
                  !inventory.MappedAxes.AsSpan().SequenceEqual(pad.MappedAxes))));
@@ -112,7 +114,9 @@ public partial class MainWindow
             {
                 if (pad != null && inventory?.Id == pad.Id) unmappedButtons.Remove(pad.Id);
                 var next = PadPreview.ForDevice(pad);
-                if (!controls.SequenceEqual(next))
+                inventory = pad;
+                if (skinChanged) updateShortcut?.Invoke(pad?.Model ?? PadModel.Generic);
+                if (skinChanged || !controls.SequenceEqual(next))
                 {
                     controls = next;
                     if (selection is { Additional: false } && !controls.Contains(selection)) selection = null;
@@ -123,7 +127,6 @@ public partial class MainWindow
                     }
                 }
             }
-            inventory = pad;
             SortedSet<int>? raw = null;
             if (pad != null)
             {
@@ -214,7 +217,7 @@ public partial class MainWindow
                 editor.Children.Add(Label(T("\nPress a gamepad button or select a control in the diagram.\n")));
                 editor.Children.Add(Label(T("Select the center of a stick for its click or the outer ring for movement."), 13, false, true));
             }
-            else ShowAssignment(editor, selection, ClearSelection);
+            else ShowAssignment(editor, selection, ClearSelection, inventory?.Model ?? PadModel.Generic);
         }
         grid.PreviewKeyDown += (_, args) =>
         {
@@ -262,7 +265,7 @@ public partial class MainWindow
         return grid;
     }
 
-    private void ShowAssignment(StackPanel editor, PadControl control, Action clear)
+    private void ShowAssignment(StackPanel editor, PadControl control, Action clear, PadModel model)
     {
         var close = new Button { Content = "✕", BorderThickness = new Thickness(), ToolTip = T("Close selection (Esc)") };
         System.Windows.Automation.AutomationProperties.SetName(close, T("Close selection"));
@@ -270,7 +273,7 @@ public partial class MainWindow
         var header = new DockPanel();
         DockPanel.SetDock(close, Dock.Right);
         header.Children.Add(close);
-        header.Children.Add(Label(T(control.Name), 18.5, true));
+        header.Children.Add(Label(T(PadPreview.ControlName(model, control)), 18.5, true));
         editor.Children.Add(header);
 
         int layer = section;
