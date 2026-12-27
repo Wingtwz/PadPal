@@ -33,8 +33,12 @@ if (args is ["--xbox-one"])
 {
     var pad = new GamepadInfo(1, "Xbox One Controller", true, 3, 15, 6, 1, [], [], true, [], 0x045e, 0x02ff);
     if (pad.Model != PadModel.XboxOne || (pad with { Product = 0x02ea }).Model != PadModel.XboxOne ||
-        (pad with { Product = 0x0b13 }).Model != PadModel.Generic ||
-        (pad with { Mapped = [Array.IndexOf(AppliedProfile.StandardButtons, "Capture")] }).Model != PadModel.Generic ||
+        (pad with { Product = 0x0b13 }).Model != PadModel.XboxSeries ||
+        (pad with { Product = 0x0b12 }).Model != PadModel.XboxSeries ||
+        (pad with { Product = 0x028e, Kind = 2 }).Model != PadModel.Generic ||
+        PadModel.XboxSeries.Label("Capture") != "Share" ||
+        AppliedProfile.Code("Capture") != "pad:misc1" ||
+        (pad with { Mapped = [Array.IndexOf(AppliedProfile.StandardButtons, "Capture")] }).Model != PadModel.XboxSeries ||
         (pad with { Vendor = 0x1234 }).Model != PadModel.Generic)
         throw new InvalidDataException("Unexpected Xbox One detection");
     return;

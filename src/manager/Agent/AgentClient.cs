@@ -10,13 +10,14 @@ using System.Text.Json;
 
 namespace PadPal;
 
-internal enum PadModel { Generic, SwitchPro, XboxOne, DualShock4, DualSense }
+internal enum PadModel { Generic, SwitchPro, XboxOne, XboxSeries, DualShock4, DualSense }
 
 internal static class PadLabels
 {
     // Profile IDs follow SDL positions, irrespective of the letters on the caps.
     internal static string Label(this PadModel model, string id) => model switch
     {
+        PadModel.XboxSeries when id == "Capture" => "Share",
         PadModel.DualSense when id == "Back" => "Create",
         PadModel.DualSense when id == "Capture" => "Mic mute",
         PadModel.DualShock4 or PadModel.DualSense => id switch
@@ -48,10 +49,12 @@ internal sealed record GamepadInfo(uint Id, string Name, bool Active, int Kind, 
         Vendor == 0x054c && Product is 0x05c4 or 0x09cc or 0x0ba0 ? PadModel.DualShock4 :
         Vendor != 0x045e ? PadModel.Generic : Product switch
         {
+            0x0b12 or 0x0b13 => PadModel.XboxSeries,
             0x02d1 or 0x02dd or 0x02ea or 0x02e0 or 0x02fd or 0x0b20 => PadModel.XboxOne,
             // XInput can expose a shared ID for One and Series controllers.
-            0x02ff when Name == "Xbox One Controller" &&
-                !Mapped.Contains(Array.IndexOf(AppliedProfile.StandardButtons, "Capture")) => PadModel.XboxOne,
+            0x02ff when Name == "Xbox One Controller" =>
+                Mapped.Contains(Array.IndexOf(AppliedProfile.StandardButtons, "Capture"))
+                    ? PadModel.XboxSeries : PadModel.XboxOne,
             _ => PadModel.Generic
         };
 }

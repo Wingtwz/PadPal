@@ -8,7 +8,7 @@ internal sealed partial class PadPreview
     private sealed record Diagram(PadPalette Palette, Func<PadControl, PadControl> Layout,
         Func<PadControl, Point[]> Route, Action<DrawingContext> Draw,
         Func<string, Brush> Ink, Func<string, System.Windows.Shapes.Path?> Icon,
-        int Height = 462, int LetterSize = 26, bool FlatGuide = false, bool SplitDirections = false,
+        int Height = 462, int LetterSize = 26, int StickTravel = 10, bool FlatGuide = false, bool SplitDirections = false,
         Geometry? TouchSurface = null, bool LightKeys = false);
 
     private readonly Diagram? diagram;
@@ -18,8 +18,8 @@ internal sealed partial class PadPreview
     {
         PadModel.SwitchPro => new(PadPalette.Graphite, SwitchLayout, SwitchRoute, DrawSwitch,
             _ => Brushes.WhiteSmoke, SwitchIcon, LetterSize: 30),
-        PadModel.XboxOne => new(PadPalette.Charcoal, XboxLayout, XboxRoute, DrawXboxOne,
-            XboxInk, XboxIcon, Height: 496, LetterSize: 27, FlatGuide: true),
+        PadModel.XboxOne or PadModel.XboxSeries => new(PadPalette.Charcoal, XboxLayout, XboxRoute, DrawXbox,
+            XboxInk, XboxIcon, Height: 496, LetterSize: 27, StickTravel: 6, FlatGuide: true),
         PadModel.DualShock4 => new(PadPalette.JetBlack, DualShockLayout, DualShockRoute, DrawDualShock,
             DualShockInk, PlayStationIcon, SplitDirections: true),
         PadModel.DualSense => new(PadPalette.White, DualSenseLayout, DualSenseRoute, DrawDualSense,
@@ -29,7 +29,7 @@ internal sealed partial class PadPreview
 
     internal static string ControlName(PadModel model, PadControl c) => model switch
     {
-        PadModel.DualSense when c.Id == "Capture" => model.Label(c.Id),
+        PadModel.DualSense or PadModel.XboxSeries when c.Id == "Capture" => model.Label(c.Id),
         PadModel.DualShock4 or PadModel.DualSense => c.Id switch
         {
             "A" => "Cross button", "B" => "Circle button", "X" => "Square button", "Y" => "Triangle button",
@@ -107,7 +107,7 @@ internal sealed partial class PadPreview
         };
 
         internal static readonly PadPalette Charcoal = new(
-            Shell: Gradient("303033", "19191B"),
+            Shell: Gradient("434345", "171719"),
             Socket: Gradient("4B4B4E", "242426"),
             SocketEdge: Gradient("78787B", "151517"),
             Well: Gradient("070709", "141416"),
@@ -184,6 +184,8 @@ internal sealed partial class PadPreview
             }
             else if (style.LightKeys && control.Id is "Back" or "Start" or "Capture")
                 DrawSenseKey(dc, control.Id, new Rect(RenderSize));
+            else if (style.Palette == PadPalette.Charcoal && control.Id == "Capture")
+                DrawShareKey(dc, new Rect(RenderSize));
             else if (rectangular && control.Id is "Back" or "Start")
                 dc.DrawRoundedRectangle(Gradient("48494E", "202125"), new Pen(CapBlack, 1.5), new Rect(RenderSize), corner, corner);
             else if (rectangular)

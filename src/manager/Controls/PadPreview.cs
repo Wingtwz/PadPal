@@ -75,7 +75,7 @@ internal sealed partial class PadPreview : Canvas
             var y = axes.ElementAtOrDefault(i + 1) * 14d / 32768;
             // Keep the resting indicator centered despite small sensor fluctuations.
             var atRest = x * x + y * y <= 1;
-            var scale = IsStyled ? 10 / Math.Max(14, Math.Sqrt(x * x + y * y)) : 1;
+            var scale = diagram != null ? diagram.StickTravel / Math.Max(14, Math.Sqrt(x * x + y * y)) : 1;
             offset.X = atRest ? 0 : x * scale;
             offset.Y = atRest ? 0 : y * scale;
         }
@@ -180,6 +180,7 @@ internal sealed partial class PadPreview : Canvas
     private static Path? XboxIcon(string id) => id switch
     {
         "Guide" => XboxLogo(),
+        "Capture" => Icon("M1 6 V10 H15 V6 M8 7 V1 M5 4 L8 1 11 4", 16, 11, 1.45),
         "Start" => Icon("M2 4 H18 M2 9 H18 M2 14 H18"),
         _ => DefaultIcon(id)
     };

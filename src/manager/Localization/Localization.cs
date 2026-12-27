@@ -137,6 +137,7 @@ internal static class Localization
         "Media" => "Multimedia",
         "Tap" => "Pulsación",
         "Keyboard" => "Teclado",
+        "Share" => "Compartir",
         "Capture" => "Captura",
         "Create" => "Crear",
         "Mic mute" => "Silenciar micrófono",
