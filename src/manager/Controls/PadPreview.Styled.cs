@@ -9,7 +9,8 @@ internal sealed partial class PadPreview
         Func<PadControl, Point[]> Route, Action<DrawingContext> Draw,
         Func<string, Brush> Ink, Func<string, System.Windows.Shapes.Path?> Icon,
         int Height = 462, int LetterSize = 26, int StickTravel = 10, bool FlatGuide = false, bool SplitDirections = false,
-        Geometry? TouchSurface = null, bool LightKeys = false);
+        Geometry? TouchSurface = null, bool LightKeys = false,
+        Func<DrawingContext, PadControl, Point, bool>? DrawKey = null);
 
     private readonly Diagram? diagram;
     private bool IsStyled => diagram != null;
@@ -18,6 +19,8 @@ internal sealed partial class PadPreview
     {
         PadModel.SwitchPro => new(PadPalette.Graphite, SwitchLayout, SwitchRoute, DrawSwitch,
             _ => Brushes.WhiteSmoke, SwitchIcon, LetterSize: 30),
+        PadModel.Xbox360 => new(PadPalette.Ivory, Xbox360Layout, Xbox360Route, DrawXbox360,
+            Xbox360Ink, Xbox360Icon, Height: 496, LetterSize: 27, StickTravel: 6, DrawKey: DrawXbox360Key),
         PadModel.XboxOne or PadModel.XboxSeries => new(PadPalette.Charcoal, XboxLayout, XboxRoute, DrawXbox,
             XboxInk, XboxIcon, Height: 496, LetterSize: 27, StickTravel: 6, FlatGuide: true),
         PadModel.DualShock4 => new(PadPalette.JetBlack, DualShockLayout, DualShockRoute, DrawDualShock,
@@ -29,6 +32,7 @@ internal sealed partial class PadPreview
 
     internal static string ControlName(PadModel model, PadControl c) => model switch
     {
+        PadModel.Xbox360 when c.Id == "Back" => model.Label(c.Id),
         PadModel.DualSense or PadModel.XboxSeries when c.Id == "Capture" => model.Label(c.Id),
         PadModel.DualShock4 or PadModel.DualSense => c.Id switch
         {
@@ -106,6 +110,18 @@ internal sealed partial class PadPreview
             WellInset = 10
         };
 
+        internal static readonly PadPalette Ivory = JetBlack with
+        {
+            Shell = Gradient("F9F7F1", "D6D3CE"),
+            Socket = Gradient("FFFEFA", "B7B4AF"),
+            SocketEdge = Gradient("E5E2DC", "C4C1BA"),
+            Well = Gradient("292827", "141313"),
+            Thumb = Gradient("858482", "444341"),
+            ThumbFace = Gradient("51504F", "696866"),
+            ThumbEdge = Gradient("494846", "696866"),
+            WellInset = 10
+        };
+
         internal static readonly PadPalette Charcoal = new(
             Shell: Gradient("434345", "171719"),
             Socket: Gradient("4B4B4E", "242426"),
@@ -171,6 +187,11 @@ internal sealed partial class PadPreview
                 dc.DrawEllipse(fill, pen, center, radius, radius);
             double corner = Math.Min(12, Math.Min(ActualWidth, ActualHeight) / 2);
             bool rectangular = control.HalfHeight != 0;
+            if (style.DrawKey?.Invoke(dc, control, center) == true)
+            {
+                DrawHighlight(dc, accent, center, corner);
+                return;
+            }
             if (control.Id == "Touchpad" && style.TouchSurface is { } surface)
                 dc.DrawGeometry(Brushes.Transparent, null, surface);
             else if (control.Id == "Touchpad")
@@ -209,7 +230,14 @@ internal sealed partial class PadPreview
                 Disc(r, palette.Key, style.LightKeys ? new Pen(Solid("444752"), 1.6) : new Pen(CapBlack, 2.3));
                 Disc(r - 2, palette.KeyFace);
             }
+            DrawHighlight(dc, accent, center, corner);
+        }
+
+        private void DrawHighlight(DrawingContext dc, SolidColorBrush accent, Point center, double corner)
+        {
             if (!active && !focused) return;
+            double r = control.Radius;
+            bool rectangular = control.HalfHeight != 0;
             var ring = new Pen(accent, selected || down ? 2.7 : 1.8);
             if (focused) ring.DashStyle = DashStyles.Dash;
             var backing = new Pen(CapBlack, ring.Thickness + 1.5);
@@ -225,6 +253,14 @@ internal sealed partial class PadPreview
             {
                 dc.DrawRoundedRectangle(null, backing, new Rect(RenderSize), corner, corner);
                 dc.DrawRoundedRectangle(fill, ring, new Rect(RenderSize), corner, corner);
+            }
+            else if (palette == PadPalette.Ivory && control.Id is "A" or "B" or "X" or "Y")
+            {
+                // Meet the cap directly and keep the contrast stroke on the outside only.
+                double radius = r + ring.Thickness / 2;
+                dc.DrawEllipse(fill, ring, center, radius, radius);
+                double edge = r + ring.Thickness + .5;
+                dc.DrawEllipse(null, new Pen(CapBlack, 1), center, edge, edge);
             }
             else
             {
@@ -244,7 +280,7 @@ internal sealed partial class PadPreview
             if (id is "Up" or "Down" or "Left" or "Right" or "L3" or "R3" || button.Width != button.Height) continue;
             double radius = button.Width / 2;
             var center = new Point(GetLeft(button) + radius, GetTop(button) + radius + 3);
-            if (style.LightKeys && id is "A" or "B" or "X" or "Y")
+            if (style.Palette == PadPalette.Ivory || style.LightKeys && id is "A" or "B" or "X" or "Y")
             {
                 dc.DrawEllipse(Solid("26000000"), null, center, radius + 1, radius + 1);
                 continue;

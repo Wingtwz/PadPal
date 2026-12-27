@@ -35,7 +35,11 @@ if (args is ["--xbox-one"])
     if (pad.Model != PadModel.XboxOne || (pad with { Product = 0x02ea }).Model != PadModel.XboxOne ||
         (pad with { Product = 0x0b13 }).Model != PadModel.XboxSeries ||
         (pad with { Product = 0x0b12 }).Model != PadModel.XboxSeries ||
-        (pad with { Product = 0x028e, Kind = 2 }).Model != PadModel.Generic ||
+        (pad with { Product = 0x028e, Kind = 2 }).Model != PadModel.Xbox360 ||
+        (pad with { Product = 0x0719 }).Model != PadModel.Xbox360 ||
+        (pad with { Name = "XInput Controller #1", Vendor = 0x3537, Product = 0x10c8 }).Model != PadModel.Xbox360 ||
+        (pad with { Vendor = 0x3537, Product = 0x10c9 }).Model != PadModel.Generic ||
+        (pad with { Vendor = 0x1234, Product = 0x10c8 }).Model != PadModel.Generic ||
         PadModel.XboxSeries.Label("Capture") != "Share" ||
         AppliedProfile.Code("Capture") != "pad:misc1" ||
         (pad with { Mapped = [Array.IndexOf(AppliedProfile.StandardButtons, "Capture")] }).Model != PadModel.XboxSeries ||
