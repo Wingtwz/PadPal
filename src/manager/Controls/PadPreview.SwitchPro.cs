@@ -52,10 +52,10 @@ internal sealed partial class PadPreview
         // Reference coordinates of the 662-pixel Switch Pro illustration.
         dc.PushTransform(new MatrixTransform(.89, 0, 0, .89, 98, 62));
         var shell = PadPalette.Graphite.Shell;
-        var outline = new Pen(Gradient("A8ADBA", "363A44"), 1.4);
+        var outline = new Pen(Gradient("808692", "363A44"), 1.4);
         void Draw(string path, Brush? fill, Pen? pen = null) => dc.DrawGeometry(fill, pen, Geometry.Parse(path));
         Draw("M114 55 Q128 19 209 14 Q221 12 235 24 Q151 26 114 55Z " +
-             "M444 24 Q458 12 470 14 Q551 19 565 55 Q528 26 444 24Z", Gradient("828998", "323642"), outline);
+             "M444 24 Q458 12 470 14 Q551 19 565 55 Q528 26 444 24Z", Gradient("656A76", "323642"), outline);
         var body = Geometry.Parse("M102 71 C146 28 216 27 339 27 C462 27 532 28 576 71 " +
             "C605 110 637 258 637 323 C637 379 620 407 586 408 C563 408 552 389 511 316 " +
             "Q497 294 467 294 H211 Q181 294 167 316 C126 389 115 408 92 408 " +
@@ -63,12 +63,12 @@ internal sealed partial class PadPreview
         dc.DrawGeometry(shell, null, body);
         dc.PushClip(body);
         Draw("M70 154 Q104 228 167 316 L114 422 H20 V154Z M608 154 Q574 228 511 316 L564 422 H658 V154Z",
-            Gradient("565B67", "474C58"));
-        Draw("M70 154 Q104 228 167 316 M608 154 Q574 228 511 316", null, new Pen(Solid("666B78"), 2));
+            Gradient("484D58", "363A45"));
+        Draw("M70 154 Q104 228 167 316 M608 154 Q574 228 511 316", null, new Pen(Solid("575C68"), 2));
         Draw("M40 339 Q62 425 129 344 L157 303 Q177 281 211 281 H467 Q501 281 521 303 " +
              "L549 344 Q616 425 638 339 V422 H40Z", Gradient("7710141C", "4110141C"));
-        Draw("M40 356 C35 275 70 127 101 76 C150 38 216 35 339 35 C462 35 528 38 577 76 " +
-             "C608 127 643 275 638 356 L652 350 V8 H26 V350Z", Gradient("868C9B", "505562"));
+        Draw("M40 356 C35 275 70 127 101 76 C150 38 216 33 339 33 C462 33 528 38 577 76 " +
+             "C608 127 643 275 638 356 L652 350 V8 H26 V350Z", Gradient("676E7B", "363B46"));
         dc.Pop();
         dc.DrawGeometry(null, outline, body);
         Draw("M338 52 H331 Q323 52 323 60 V79 Q323 87 331 87 H338Z", null, new Pen(Brushes.WhiteSmoke, 3.5));
@@ -80,11 +80,11 @@ internal sealed partial class PadPreview
             var cross = Geometry.Parse("M236 169 H256 Q262 169 262 175 V197 Q262 201 266 201 H288 Q294 201 294 207 " +
                 "V227 Q294 233 288 233 H266 Q262 233 262 237 V259 Q262 265 256 265 H236 Q230 265 230 259 V237 " +
                 "Q230 233 226 233 H204 Q198 233 198 227 V207 Q198 201 204 201 H226 Q230 201 230 197 V175 Q230 169 236 169Z");
-            dc.PushTransform(new TranslateTransform(0, 4));
-            dc.DrawGeometry(CapBlack, new Pen(Solid("6606090F"), 10), cross);
+            dc.PushTransform(new TranslateTransform(0, 3));
+            dc.DrawGeometry(CapBlack, new Pen(Solid("4406090F"), 10), cross);
             dc.Pop();
             dc.DrawGeometry(CapBlack, new Pen(CapBlack, 9), cross);
-            dc.DrawGeometry(Gradient("9298A6", "181B23"), null, cross);
+            dc.DrawGeometry(Gradient("747A88", "181B23"), null, cross);
             dc.PushTransform(new TranslateTransform(0, 2));
             dc.PushTransform(new ScaleTransform(.97, .97, 246, 217));
             dc.DrawGeometry(Gradient("383B46", "454954"), new Pen(Gradient("535865", "151820"), 2), cross);

@@ -8,7 +8,7 @@ internal sealed partial class PadPreview
     private sealed record Diagram(PadPalette Palette, Func<PadControl, PadControl> Layout,
         Func<PadControl, Point[]> Route, Action<DrawingContext> Draw,
         Func<string, Brush> Ink, Func<string, System.Windows.Shapes.Path?> Icon,
-        int Height = 462, int LetterSize = 26, int StickTravel = 10, bool FlatGuide = false, bool SplitDirections = false,
+        int Height = 462, int LetterSize = 26, int StickTravel = 6, bool FlatGuide = false, bool SplitDirections = false,
         Geometry? TouchSurface = null, bool LightKeys = false,
         Func<DrawingContext, PadControl, Point, bool>? DrawKey = null);
 
@@ -18,11 +18,11 @@ internal sealed partial class PadPreview
     private Diagram? DiagramFor(PadModel kind) => kind switch
     {
         PadModel.SwitchPro => new(PadPalette.Graphite, SwitchLayout, SwitchRoute, DrawSwitch,
-            _ => Brushes.WhiteSmoke, SwitchIcon, LetterSize: 30),
+            _ => Brushes.WhiteSmoke, SwitchIcon, LetterSize: 27),
         PadModel.Xbox360 => new(PadPalette.Ivory, Xbox360Layout, Xbox360Route, DrawXbox360,
-            Xbox360Ink, Xbox360Icon, Height: 496, LetterSize: 27, StickTravel: 6, DrawKey: DrawXbox360Key),
+            Xbox360Ink, Xbox360Icon, Height: 496, LetterSize: 27, DrawKey: DrawXbox360Key),
         PadModel.XboxOne or PadModel.XboxSeries => new(PadPalette.Charcoal, XboxLayout, XboxRoute, DrawXbox,
-            XboxInk, XboxIcon, Height: 496, LetterSize: 27, StickTravel: 6, FlatGuide: true),
+            XboxInk, XboxIcon, Height: 496, LetterSize: 27, FlatGuide: true),
         PadModel.DualShock4 => new(PadPalette.JetBlack, DualShockLayout, DualShockRoute, DrawDualShock,
             DualShockInk, PlayStationIcon, SplitDirections: true),
         PadModel.DualSense => new(PadPalette.White, DualSenseLayout, DualSenseRoute, DrawDualSense,
@@ -70,48 +70,50 @@ internal sealed partial class PadPreview
 
     private sealed record PadPalette(
         Brush Shell, Brush Socket, Brush SocketEdge, Brush Well, Brush Thumb, Brush ThumbFace,
-        Brush ThumbEdge, Brush Key, Brush KeyFace, Brush Shoulder, double WellInset = 5, bool OutlineThumb = true)
+        Brush ThumbEdge, Brush Key, Brush KeyFace, double WellInset = 5, bool OutlineThumb = true)
     {
+        private static readonly Brush StandardShoulder = Gradient("272729", "101012");
+        internal Brush Shoulder { get; init; } = StandardShoulder;
+
         internal static readonly PadPalette Graphite = new(
             Shell: Gradient("383C47", "22252D"),
-            Socket: Gradient("565C69", "292D36"),
-            SocketEdge: Gradient("858B9B", "191C24"),
+            Socket: Gradient("494E58", "292D36"),
+            SocketEdge: Gradient("707680", "191C24"),
             Well: Gradient("06070C", "171A22"),
-            Thumb: Gradient("626877", "20232B"),
-            ThumbFace: Gradient("323743", "292D38"),
-            ThumbEdge: Gradient("14171E", "5A606E"),
+            Thumb: Gradient("565B66", "20232B"),
+            ThumbFace: Gradient("30333B", "292D38"),
+            ThumbEdge: Gradient("14171E", "525661"),
             Key: Gradient("353943", "11141B"),
-            KeyFace: Gradient("363944", "20232B"),
-            Shoulder: Gradient("252C34", "10151D"));
+            KeyFace: Gradient("363944", "20232B"));
 
         internal static readonly PadPalette JetBlack = new(
-            Shell: Gradient("2F3034", "141518"),
-            Socket: Gradient("38393D", "191A1E"),
-            SocketEdge: Gradient("414247", "0F1012"),
+            Shell: Gradient("393A3F", "17181B"),
+            Socket: Gradient("47484E", "191A1E"),
+            SocketEdge: Gradient("676870", "0F1012"),
             Well: Gradient("050506", "101113"),
-            Thumb: Gradient("505155", "1A1B1E"),
-            ThumbFace: Gradient("28292D", "191A1D"),
-            ThumbEdge: Gradient("0E0F12", "515256"),
+            Thumb: Gradient("606166", "1A1B1E"),
+            ThumbFace: Gradient("35363B", "26272B"),
+            ThumbEdge: Gradient("0E0F12", "606168"),
             Key: Gradient("39393A", "0E0E0F"),
             KeyFace: Gradient("303135", "1A1B1E"),
-            Shoulder: Gradient("252628", "0D0E10"),
-            WellInset: 16, OutlineThumb: false);
+            WellInset: 12, OutlineThumb: false);
 
         internal static readonly PadPalette White = JetBlack with
         {
-            Shell = Gradient("F3F4FC", "BCC0CF"),
-            Socket = Gradient("35373F", "18191E"),
-            SocketEdge = Gradient("383A42", "1D1E23"),
+            Shell = Gradient("F7F8FE", "B3B7C5"),
+            Socket = Gradient("484B54", "18191E"),
+            SocketEdge = Gradient("666974", "1D1E23"),
             Well = Gradient("05060A", "101115"),
-            Thumb = Gradient("464951", "141519"),
-            ThumbFace = Gradient("292B31", "1E2026"),
-            Key = Gradient("FAFBFF", "A6ACBD"),
-            KeyFace = Gradient("F7F8FE", "DBDEEA"),
-            WellInset = 10
+            Thumb = Gradient("60636C", "141519"),
+            ThumbFace = Gradient("33353D", "23252C"),
+            Key = Gradient("FFFFFF", "939AA9"),
+            KeyFace = Gradient("F7F8FE", "CFD4E1"),
+            WellInset = 8
         };
 
         internal static readonly PadPalette Ivory = JetBlack with
         {
+            Shoulder = Gradient("252628", "0D0E10"),
             Shell = Gradient("F9F7F1", "D6D3CE"),
             Socket = Gradient("FFFEFA", "B7B4AF"),
             SocketEdge = Gradient("E5E2DC", "C4C1BA"),
@@ -131,8 +133,7 @@ internal sealed partial class PadPreview
             ThumbFace: Gradient("2E2E31", "232325"),
             ThumbEdge: Gradient("121214", "525255"),
             Key: Gradient("323235", "101012"),
-            KeyFace: Gradient("343437", "202022"),
-            Shoulder: Gradient("272729", "101012"));
+            KeyFace: Gradient("343437", "202022"));
     }
 
     private sealed class StyledFace(PadControl control, Diagram style) : ControlFace
@@ -227,7 +228,7 @@ internal sealed partial class PadPreview
             }
             else
             {
-                Disc(r, palette.Key, style.LightKeys ? new Pen(Solid("444752"), 1.6) : new Pen(CapBlack, 2.3));
+                Disc(r, palette.Key, style.LightKeys ? new Pen(Solid("686D7B"), 1.6) : new Pen(CapBlack, 2.3));
                 Disc(r - 2, palette.KeyFace);
             }
             DrawHighlight(dc, accent, center, corner);
@@ -254,7 +255,7 @@ internal sealed partial class PadPreview
                 dc.DrawRoundedRectangle(null, backing, new Rect(RenderSize), corner, corner);
                 dc.DrawRoundedRectangle(fill, ring, new Rect(RenderSize), corner, corner);
             }
-            else if (palette == PadPalette.Ivory && control.Id is "A" or "B" or "X" or "Y")
+            else if ((style.LightKeys || palette == PadPalette.Ivory) && control.Id is "A" or "B" or "X" or "Y")
             {
                 // Meet the cap directly and keep the contrast stroke on the outside only.
                 double radius = r + ring.Thickness / 2;

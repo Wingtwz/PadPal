@@ -62,7 +62,7 @@ internal sealed partial class PadPreview
         dc.PushTransform(new MatrixTransform(.64, 0, 0, .64, 74.88, -49));
         void Draw(string path, Brush fill, Pen? pen = null) => dc.DrawGeometry(fill, pen, Geometry.Parse(path));
         Draw("M176 224 V209 Q225 181 288 201 V228 M840 224 V209 Q791 181 728 201 V228",
-            Gradient("77787E", "212225"), new Pen(Solid("8D8E93"), 2));
+            Gradient("85868E", "212225"), new Pen(Solid("8D8E93"), 2));
         var body = Geometry.Parse("M165 222 Q168 213 226 213 Q286 212 298 220 Q302 224 317 224 H699 " +
             "Q714 224 718 220 Q730 212 790 213 Q848 213 851 222 C868 254 889 272 906 333 " +
             "C937 446 971 585 953 681 C944 730 911 755 864 754 C802 753 778 716 727 568 " +
@@ -72,14 +72,14 @@ internal sealed partial class PadPreview
         dc.PushClip(body);
         Draw("M48 626 C74 687 192 721 247 681 L299 556 Q244 730 220 775 H40Z " +
             "M968 626 C942 687 824 721 769 681 L717 556 Q772 730 796 775 H976Z",
-            Gradient("292A2E", "131417"), new Pen(Solid("121316"), 1.6));
+            Gradient("303136", "131417"), new Pen(Solid("121316"), 1.6));
         Draw("M106 358 Q125 285 169 228 Q226 210 301 230 H715 Q790 210 847 228 " +
-            "Q891 285 910 358 L900 171 H91Z", Gradient("66676C", "26272A"));
+            "Q891 285 910 358 L900 171 H91Z", Gradient("74757C", "26272A"));
         Draw("M360 522 H656 V591 H360Z", Gradient("16171A", "090A0C"));
         dc.Pop();
-        dc.DrawGeometry(null, new Pen(Gradient("77787E", "393B40"), 2), body);
+        dc.DrawGeometry(null, new Pen(Gradient("85868E", "4A4C52"), 2), body);
         foreach (int x in new[] { 225, 791 })
-            dc.DrawEllipse(Gradient("2B2C30", "202125"), new Pen(Gradient("494A4F", "131417"), 2), new Point(x, 361), 107, 107);
+            dc.DrawEllipse(Gradient("34353A", "232428"), new Pen(Gradient("494A4F", "131417"), 2), new Point(x, 361), 107, 107);
         Draw("M358 232 Q358 221 370 221 H646 Q658 221 658 232 V372 Q658 392 637 392 H379 Q358 392 358 372Z",
             Gradient("1B1C20", "101114"), new Pen(Solid("060709"), 4));
         Draw("M360 249 V233 Q360 222 371 222 H645 Q656 222 656 233 V249Z", Gradient("55565E", "1D1E23"));

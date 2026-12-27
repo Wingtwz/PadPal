@@ -87,7 +87,7 @@ internal sealed partial class PadPreview
             dc.DrawGeometry(Solid("A6ABB6"), null, PlayStationLogo);
             dc.Pop();
         }
-        dc.DrawGeometry(down ? accent : Gradient("4F535D", "282A31"), null, PlayStationLogo);
+        dc.DrawGeometry(down ? accent : Gradient("696E7B", "363842"), null, PlayStationLogo);
         dc.Pop();
         dc.Pop();
         dc.Pop();
@@ -104,20 +104,25 @@ internal sealed partial class PadPreview
     private void DrawDualSense(DrawingContext dc)
     {
         void Draw(string path, Brush fill, Pen? edge = null) => dc.DrawGeometry(fill, edge, Geometry.Parse(path));
-        var edge = new Pen(Gradient("A8ADBC", "707482"), 1);
+        var edge = new Pen(Gradient("949BAA", "707482"), 1);
         Draw("M181 115 L185 95 Q209 73 253 78 Q263 79 264 100Z " +
             "M619 115 L615 95 Q591 73 547 78 Q537 79 536 100Z", Gradient("454851", "0A0B0F"),
             new Pen(Solid("656874"), 1));
         Draw("M259 103 Q277 95 310 94 H490 Q523 95 541 103 L513 129 H287Z", Solid("D8DBE8"));
         Draw("M151 456 L233 219 L280 98 Q400 80 520 98 L567 219 L649 456 L612 465 " +
             "C598 469 557 350 537 339 Q520 324 493 330 H307 Q280 324 263 339 " +
-            "C243 350 202 469 188 465Z", Gradient("34363D", "101115"), new Pen(Solid("42444E"), 1));
+            "C243 350 202 469 188 465Z", Gradient("393C43", "101115"), new Pen(Solid("42444E"), 1));
         for (int side = 0; side < 2; side++)
         {
             if (side == 1) dc.PushTransform(new ScaleTransform(-1, 1, 400, 0));
-            Draw("M173 113 Q218 100 262 96 Q279 94 285 110 L298 186 Q301 202 289 216 " +
+            var grip = Geometry.Parse("M173 113 Q218 100 262 96 Q279 94 285 110 L298 186 Q301 202 289 216 " +
                 "C229 289 208 357 173 442 Q163 474 139 451 C110 425 105 307 123 241 " +
-                "Q140 164 173 113Z", PadPalette.White.Shell, edge);
+                "Q140 164 173 113Z");
+            dc.DrawGeometry(PadPalette.White.Shell, edge, grip);
+            dc.PushClip(grip);
+            Draw("M109 305 C112 426 140 455 159 441 Q170 432 199 366 L173 442 Q163 474 139 451 C119 431 108 378 109 305Z",
+                Gradient("00898FA0", "67898FA0"));
+            dc.Pop();
             Draw("M173 113 Q218 100 262 96 Q279 94 285 110 Q277 99 262 100 Q218 104 173 117Z",
                 Solid("CCFFFFFF"));
             if (side == 1) dc.Pop();
@@ -125,7 +130,7 @@ internal sealed partial class PadPreview
         Draw("M284 116 Q285 95 310 94 H490 Q515 95 516 116 L502 193 Q496 218 467 218 H333 " +
             "Q304 218 298 193Z", Gradient("48494D", "141518"), new Pen(Solid("161719"), 1));
         dc.PushTransform(new TranslateTransform(290, 88));
-        dc.DrawGeometry(Gradient("F0F2FC", "D1D5E1"), new Pen(Gradient("FFFFFF", "8A91A0"), 1), SenseTouch);
+        dc.DrawGeometry(Gradient("F6F7FF", "C6CAD8"), new Pen(Gradient("FFFFFF", "8A91A0"), 1), SenseTouch);
         dc.Pop();
         var marks = new Pen(Solid("7F8694"), 1.6);
         dc.DrawGeometry(null, marks, Geometry.Parse("M260 108 L263 113 M266 106 L267 112 M273 107 L271 113 " +
