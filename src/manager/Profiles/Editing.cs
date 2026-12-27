@@ -189,11 +189,9 @@ public partial class MainWindow
         return answer;
     }
 
-    private Button ShortcutButton(bool shift)
+    private Button ShortcutButton(bool shift, out Action<PadModel> update)
     {
-        string label = shift ? T("Modifier · ") + AppliedProfile.ShortcutLabel(Preview.Modifier)
-            : T("Shortcut · ") + AppliedProfile.ShortcutLabel(Preview.Shortcut);
-        var button = CommandButton(label, () => PickShortcut(shift), Editable);
+        var button = CommandButton("", () => PickShortcut(shift), Editable);
         var content = new DockPanel();
         var pencil = new System.Windows.Shapes.Path
         {
@@ -204,10 +202,17 @@ public partial class MainWindow
         pencil.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "Ink");
         DockPanel.SetDock(pencil, Dock.Right);
         content.Children.Add(pencil);
-        content.Children.Add(new TextBlock { Text = label, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
+        var text = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+        content.Children.Add(text);
         button.Content = content;
-        button.ToolTip = label + (shift ? T(" · Change modifier") : T(" · Toggle Desktop"));
-        AutomationProperties.SetName(button, label);
+        update = model =>
+        {
+            text.Text = shift ? T("Modifier · ") + AppliedProfile.ShortcutLabel(Preview.Modifier, model)
+                : T("Shortcut · ") + AppliedProfile.ShortcutLabel(Preview.Shortcut, model);
+            button.ToolTip = text.Text + (shift ? T(" · Change modifier") : T(" · Toggle Desktop"));
+            AutomationProperties.SetName(button, text.Text);
+        };
+        update(PadModel.Generic);
         return button;
     }
 
@@ -249,9 +254,12 @@ public partial class MainWindow
                 var hint = Label("", 13, false, true);
                 var options = new WrapPanel { Margin = new Thickness(-3, 10, -3, 12) };
                 var buttons = new Dictionary<string, ToggleButton>();
+                var devices = agent?.Frame?.Devices;
+                var pad = devices?.FirstOrDefault(d => d.Active) ?? devices?.FirstOrDefault();
+                var model = pad?.Model ?? PadModel.Generic;
                 void Refresh()
                 {
-                    selection.Text = AppliedProfile.ShortcutLabel(codes);
+                    selection.Text = AppliedProfile.ShortcutLabel(codes, model);
                     foreach (var (id, button) in buttons)
                         button.IsChecked = codes.Any(code => AppliedProfile.Id(code) == id);
                     string? error = Preview.ShortcutError(shift, codes);
@@ -276,8 +284,6 @@ public partial class MainWindow
                     firstPress = false;
                     Select(id);
                 };
-                var devices = agent?.Frame?.Devices;
-                var pad = devices?.FirstOrDefault(d => d.Active) ?? devices?.FirstOrDefault();
                 var ids = PadPreview.ForDevice(pad).Where(c => !c.IsMovement).Select(c => c.Id)
                     .Concat((pad?.Mapped ?? []).Select(i => StandardButtons[i]))
                     .Concat(pad == null ? [] : RawButtons(pad).Select(i => $"button:{i}"))
@@ -287,7 +293,7 @@ public partial class MainWindow
                     if (shift && id is "LT" or "RT") continue;
                     var button = new ToggleButton
                     {
-                        Content = T(id), Style = (Style)FindResource("ModifierButton"),
+                        Content = T(model.Label(id)), Style = (Style)FindResource("ModifierButton"),
                         Margin = new Thickness(3), MinWidth = shift ? 81 : 66
                     };
                     button.Click += (_, _) => { firstPress = false; Select(id); };

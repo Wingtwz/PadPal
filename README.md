@@ -34,7 +34,11 @@ Hold **Back + Start** for 0.7 seconds to pause or resume the **Desktop** layer. 
 
 ## Customize your controls
 
-Open **Desktop** or **Shift**, select a control on the gamepad diagram and choose an action. Select **Save and apply** or press **Ctrl + S**.
+Open **Desktop** or **Shift**, select a control on the gamepad diagram or under **Additional controls** and choose an action. Select **Save and apply** or press **Ctrl + S**.
+
+PadPal shows a matching diagram for recognized Xbox 360, Xbox One, Xbox Series X|S, Nintendo Switch Pro, DualShock 4 and DualSense controllers. Bindings follow button positions, so an action assigned to the bottom button appears on A on Xbox 360, Xbox One and Xbox Series X|S, B on Switch Pro and × on DualShock 4 and DualSense. Other controllers and connections that hide the model use a generic diagram that matches the selected theme.
+
+When your controller reports L4, R4, L5 or R5, they appear under **Additional controls** below the diagram. Their physical positions vary by controller. Press a button in **Gamepad** to see which label lights up.
 
 In **Gamepad**, the controller name includes the input API when available. `DirectInput?` indicates a probable match based on the device path and SDL identifier.
 

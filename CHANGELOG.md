@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+- PadPal now automatically displays a custom diagram for supported controllers, matching each model’s shape, button layout and labels. The redesigned generic controller adapts to your theme.
+- All non-standard buttons now appear under **Additional controls** when detected.
+
 ### Fixed
 
 - The alternative keyboard key Shift modifier now works on the lock screen.

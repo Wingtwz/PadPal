@@ -3,6 +3,95 @@ using System.Diagnostics;
 
 Localization.English = false;
 
+if (args is ["--paddles"])
+{
+    var draft = new ProfileDraft(AppliedProfile.Base);
+    string[] ids = ["R4", "L4", "R5", "L5"];
+    string[] aliases = ["rightpaddle1", "leftpaddle1", "rightpaddle2", "leftpaddle2"];
+    for (int i = 0; i < ids.Length; i++)
+    {
+        string code = $"pad:paddle{i + 1}";
+        string alias = "pad:" + aliases[i];
+        if (AppliedProfile.StandardButtons[16 + i] != ids[i] || AppliedProfile.Code(ids[i]) != code ||
+            AppliedProfile.Id(alias) != ids[i])
+            throw new InvalidDataException($"Unexpected SDL mapping for {ids[i]}");
+        draft.Bind(1, ids[i], new PadAction("Keyboard", "A"));
+        draft.Edit(root =>
+        {
+            var bindings = root["desktop"]!["bindings"]!.AsObject();
+            bindings[alias] = bindings[code]!.DeepClone();
+            bindings.Remove(code);
+        });
+        draft.Bind(1, ids[i], new PadAction("Keyboard", "B"));
+        draft.Bind(2, ids[i], new PadAction("Keyboard", "C"));
+    }
+    using var document = System.Text.Json.JsonDocument.Parse(draft.Current.Json);
+    var reopened = AppliedProfile.Parse(document.RootElement);
+    for (int i = 0; i < ids.Length; i++)
+        if (reopened.Actions[(1, ids[i])].Value != "B" || reopened.Actions[(2, ids[i])].Value != "C" ||
+            !document.RootElement.GetProperty("desktop").GetProperty("bindings").TryGetProperty("pad:" + aliases[i], out _))
+            throw new InvalidDataException($"Lost binding for {ids[i]}");
+    Console.WriteLine("PASS");
+    return;
+}
+
+if (args is ["--dualsense"])
+{
+    var pad = new GamepadInfo(1, "Wireless Controller", true, 7, 17, 6, 1, [], [], true, [], 0x054c, 0x0ce6);
+    if (pad.Model != PadModel.DualSense || (pad with { Product = 0x0df2 }).Model != PadModel.Generic ||
+        (pad with { Vendor = 0x1234 }).Model != PadModel.Generic ||
+        AppliedProfile.ShortcutLabel(["pad:a", "pad:b", "pad:x", "pad:y"], pad.Model) != "× + ○ + □ + △" ||
+        AppliedProfile.ShortcutLabel(["pad:back", "pad:misc1", "pad:touchpad"], pad.Model) != "Crear + Silenciar micrófono + Panel táctil" ||
+        AppliedProfile.Code("Capture") != "pad:misc1")
+        throw new InvalidDataException("Unexpected DualSense diagram or labels");
+    return;
+}
+
+if (args is ["--dualshock4"])
+{
+    var pad = new GamepadInfo(1, "Wireless Controller", true, 5, 16, 6, 1, [], [], true, [], 0x054c, 0x05c4);
+    if (pad.Model != PadModel.DualShock4 || (pad with { Product = 0x09cc }).Model != PadModel.DualShock4 ||
+        (pad with { Product = 0x0ba0 }).Model != PadModel.DualShock4 ||
+        (pad with { Product = 0x0ce6 }).Model != PadModel.DualSense ||
+        (pad with { Vendor = 0x1234 }).Model != PadModel.Generic ||
+        AppliedProfile.ShortcutLabel(["pad:a", "pad:b", "pad:x", "pad:y"], pad.Model) != "× + ○ + □ + △" ||
+        AppliedProfile.ShortcutLabel(["pad:leftshoulder", "padaxis:righttrigger:+"], pad.Model) != "L1 + R2" ||
+        AppliedProfile.Code("Touchpad") != "pad:touchpad")
+        throw new InvalidDataException("Unexpected DualShock 4 diagram or labels");
+    return;
+}
+
+if (args is ["--xbox-one"])
+{
+    var pad = new GamepadInfo(1, "Xbox One Controller", true, 3, 15, 6, 1, [], [], true, [], 0x045e, 0x02ff);
+    if (pad.Model != PadModel.XboxOne || (pad with { Product = 0x02ea }).Model != PadModel.XboxOne ||
+        (pad with { Product = 0x0b13 }).Model != PadModel.XboxSeries ||
+        (pad with { Product = 0x0b12 }).Model != PadModel.XboxSeries ||
+        (pad with { Product = 0x028e, Kind = 2 }).Model != PadModel.Xbox360 ||
+        (pad with { Product = 0x0719 }).Model != PadModel.Xbox360 ||
+        (pad with { Name = "XInput Controller #1", Vendor = 0x3537, Product = 0x10c8 }).Model != PadModel.Xbox360 ||
+        (pad with { Vendor = 0x3537, Product = 0x10c9 }).Model != PadModel.Generic ||
+        (pad with { Vendor = 0x1234, Product = 0x10c8 }).Model != PadModel.Generic ||
+        PadModel.XboxSeries.Label("Capture") != "Share" ||
+        AppliedProfile.Code("Capture") != "pad:misc1" ||
+        (pad with { Mapped = [Array.IndexOf(AppliedProfile.StandardButtons, "Capture")] }).Model != PadModel.XboxSeries ||
+        (pad with { Vendor = 0x1234 }).Model != PadModel.Generic)
+        throw new InvalidDataException("Unexpected Xbox One detection");
+    return;
+}
+
+if (args is ["--switch-pro"])
+{
+    var pad = new GamepadInfo(1, "Pro Controller", true, 8, 16, 6, 1, [], [], true, [], 0x057e, 0x2009);
+    if (pad.Model != PadModel.SwitchPro || (pad with { Product = 0x2006 }).Model != PadModel.Generic ||
+        (pad with { Vendor = 0x045e }).Model != PadModel.Generic ||
+        AppliedProfile.ShortcutLabel(["pad:a", "pad:b", "pad:x", "pad:y"], pad.Model) != "B + A + Y + X" ||
+        AppliedProfile.ShortcutLabel(["pad:leftshoulder", "pad:rightshoulder"], pad.Model) != "L + R" ||
+        AppliedProfile.ShortcutLabel(["pad:a"]) != "A")
+        throw new InvalidDataException("Unexpected Switch Pro diagram or labels");
+    return;
+}
+
 if (args is ["--api"])
 {
     var options = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)

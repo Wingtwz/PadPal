@@ -10,10 +10,57 @@ using System.Text.Json;
 
 namespace PadPal;
 
+internal enum PadModel { Generic, SwitchPro, XboxOne, XboxSeries, DualShock4, DualSense, Xbox360 }
+
+internal static class PadLabels
+{
+    // Profile IDs follow SDL positions, irrespective of the letters on the caps.
+    internal static string Label(this PadModel model, string id) => model switch
+    {
+        PadModel.Xbox360 when id == "Back" => "BACK",
+        PadModel.XboxSeries when id == "Capture" => "Share",
+        PadModel.DualSense when id == "Back" => "Create",
+        PadModel.DualSense when id == "Capture" => "Mic mute",
+        PadModel.DualShock4 or PadModel.DualSense => id switch
+        {
+            "A" => "×", "B" => "○", "X" => "□", "Y" => "△",
+            "LB" => "L1", "RB" => "R1", "LT" => "L2", "RT" => "R2",
+            "Back" => "SHARE", "Start" => "OPTIONS", "Guide" => "PS",
+            _ => id
+        },
+        PadModel.SwitchPro => id switch
+        {
+            "A" => "B", "B" => "A", "X" => "Y", "Y" => "X",
+            "LB" => "L", "RB" => "R", "LT" => "ZL", "RT" => "ZR",
+            "Back" => "−", "Start" => "+", "Guide" => "HOME",
+            _ => id
+        },
+        _ => id
+    };
+}
+
 internal sealed record GamepadInfo(uint Id, string Name, bool Active, int Kind, int Buttons, int Axes, int Hats,
-    int[] Mapped, int[] MappedAxes, bool Rumble, string[] Missing, string? Api = null)
+    int[] Mapped, int[] MappedAxes, bool Rumble, string[] Missing, ushort Vendor = 0, ushort Product = 0,
+    string? Api = null)
 {
     public string DisplayName => string.IsNullOrWhiteSpace(Api) ? Name : $"{Name} · {Api}";
+
+    public PadModel Model => Vendor == 0x057e && Product == 0x2009 ? PadModel.SwitchPro :
+        Vendor == 0x054c && Product == 0x0ce6 ? PadModel.DualSense :
+        Vendor == 0x054c && Product is 0x05c4 or 0x09cc or 0x0ba0 ? PadModel.DualShock4 :
+        // This Xbox 360-compatible pad reports the Xbox One type through XInput.
+        Vendor == 0x3537 && Product == 0x10c8 ? PadModel.Xbox360 :
+        Vendor != 0x045e ? PadModel.Generic : Product switch
+        {
+            0x028e or 0x028f or 0x0291 or 0x02a9 or 0x0719 => PadModel.Xbox360,
+            0x0b12 or 0x0b13 => PadModel.XboxSeries,
+            0x02d1 or 0x02dd or 0x02ea or 0x02e0 or 0x02fd or 0x0b20 => PadModel.XboxOne,
+            // XInput can expose a shared ID for One and Series controllers.
+            0x02ff when Name == "Xbox One Controller" =>
+                Mapped.Contains(Array.IndexOf(AppliedProfile.StandardButtons, "Capture"))
+                    ? PadModel.XboxSeries : PadModel.XboxOne,
+            _ => PadModel.Generic
+        };
 }
 internal sealed record GamepadSample(uint Id, int[] Pressed, short[] Standard, int[] Raw, short[] Values, int[] Directions);
 internal sealed record MonitorRequest(uint? Selected = null, bool Pulse = false, bool InventoryOnly = false, bool Capture = false);

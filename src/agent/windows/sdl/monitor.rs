@@ -236,10 +236,12 @@ impl Gamepad<'_> {
             .collect();
         let mapped_axes: Vec<_> = (0..6).filter(|&i| has_axis(i)).collect();
         let joystick = self.joystick.as_ptr();
+        let vendor = unsafe { (self.sdl.vendor)(joystick) };
+        let product = unsafe { (self.sdl.product)(joystick) };
         let guid = unsafe { (self.sdl.guid)(joystick) };
         let api = input_api(guid.data, || self.sdl.joystick_path(self.id));
         json!({"id":self.id,"name":self.name,"active":active,"kind":kind,"buttons":buttons,"axes":axes,"hats":hats,
-            "api":api,
+            "vendor":vendor,"product":product,"api":api,
             "mapped":mapped,"mappedAxes":mapped_axes,"rumble":self.can_rumble(),"missing":missing})
     }
 
