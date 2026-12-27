@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- The alternative keyboard key Shift modifier now works on the lock screen.
+
 ## [0.2.2] - 2026-12-23
 
 ### Added

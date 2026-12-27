@@ -1,5 +1,10 @@
-use super::{event_log::event, exe_name, integrity::foreground_pid, tray::input_desktop_is};
+mod shortcut;
+use super::{
+    event_log::event, exe_name, integrity::foreground_pid, output::send_input,
+    tray::input_desktop_is,
+};
 use padpal_shared::windows::session::SessionUser;
+use shortcut::ShiftShortcut;
 use std::{
     collections::HashMap,
     fs::File,
@@ -28,9 +33,9 @@ use windows_sys::Win32::{
         },
     },
     UI::Input::KeyboardAndMouse::{
-        SendInput, INPUT, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
-        KEYEVENTF_KEYUP, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN,
-        MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEINPUT,
+        INPUT, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
+        MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP,
+        MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEINPUT,
     },
 };
 
@@ -41,6 +46,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 const FRAME_LEN: usize = 5 * size_of::<u32>();
 const PACKET_LEN: usize = 1 + 2 * FRAME_LEN;
+// Output packets start with their input count (1 or 2). The shortcut is
+// fixed at startup. Neither control message accepts a key or other payload.
+const SHIFT_OFF: u8 = 0x80;
+const SHIFT_POLL: u8 = 0x81;
 
 struct Process(HANDLE);
 
@@ -64,17 +73,19 @@ impl Drop for Attributes {
 }
 
 pub(super) struct Emitter {
+    // Drop the request pipe before Process so the child sees EOF and can clean up.
     requests: Option<File>,
     responses: File,
     completion: super::KernelHandle,
     process: Process,
-    failed: bool,
+    polling_shift: bool,
 }
 
 impl Emitter {
-    pub(super) fn start() -> io::Result<Self> {
-        let (child_read, requests) = pipe()?;
+    pub(super) fn start(shortcut: Option<u16>) -> io::Result<Self> {
+        let (child_read, mut requests) = pipe()?;
         let (responses, child_write) = pipe()?;
+        requests.write_all(&shortcut.unwrap_or_default().to_le_bytes())?;
         for file in [&requests, &responses] {
             check(unsafe { SetHandleInformation(file.as_raw_handle(), HANDLE_FLAG_INHERIT, 0) })?;
         }
@@ -154,7 +165,7 @@ impl Emitter {
             responses,
             completion,
             process: Process(process.hProcess),
-            failed: false,
+            polling_shift: false,
         };
         if emitter.response(500)? != 0xff {
             return Err(io::Error::other("Unexpected Winlogon emitter handshake."));
@@ -163,29 +174,43 @@ impl Emitter {
     }
 
     pub(super) fn is_alive(&self) -> bool {
-        !self.failed && unsafe { WaitForSingleObject(self.process.0, 0) } != WAIT_OBJECT_0
+        self.requests.is_some()
+            && unsafe { WaitForSingleObject(self.process.0, 0) } != WAIT_OBJECT_0
     }
 
     pub(super) fn send(&mut self, inputs: &[INPUT]) -> u32 {
         let Some(packet) = encode(inputs) else {
             return 0;
         };
+        self.exchange(&packet, inputs.len() as u8).into()
+    }
+
+    pub(super) fn shift_active(&mut self, enabled: bool) -> bool {
+        if !enabled && !self.polling_shift {
+            return false;
+        }
+        self.polling_shift = enabled;
+        let mut packet = [0; PACKET_LEN];
+        packet[0] = if enabled { SHIFT_POLL } else { SHIFT_OFF };
+        self.exchange(&packet, u8::from(enabled)) == 1
+    }
+
+    fn exchange(&mut self, packet: &[u8; PACKET_LEN], max: u8) -> u8 {
         let Some(requests) = self.requests.as_mut() else {
             return 0;
         };
-        let result = requests.write_all(&packet).and_then(|_| self.response(100));
+        let result = requests.write_all(packet).and_then(|_| self.response(100));
         match result {
-            Ok(count) if usize::from(count) <= inputs.len() => u32::from(count),
+            Ok(value) if value <= max => value,
             result => {
-                self.failed = true;
-                drop(self.requests.take());
+                self.requests = None;
                 let reason = result
                     .err()
                     .map_or_else(|| "invalid response".into(), |e| e.to_string());
                 event(
                     149,
                     true,
-                    &format!("Winlogon emitter output failed: {reason}"),
+                    &format!("Winlogon emitter request failed: {reason}"),
                 );
                 0
             }
@@ -240,12 +265,6 @@ fn wait_for_reply(handles: &[HANDLE; 2], timeout_ms: u32) -> io::Result<()> {
     }
 }
 
-impl Drop for Emitter {
-    fn drop(&mut self) {
-        drop(self.requests.take());
-    }
-}
-
 pub fn run(request: usize, response: usize, completion: usize) -> Result<(), String> {
     if SessionUser::current_sid().as_deref().ok() != Some("S-1-5-18")
         || request == 0
@@ -257,19 +276,21 @@ pub fn run(request: usize, response: usize, completion: usize) -> Result<(), Str
     {
         return Err("The Winlogon emitter requires LocalSystem and private pipe handles.".into());
     }
-    serve(request as HANDLE, response as HANDLE, completion as HANDLE)
-        .map_err(|error| error.to_string())
+    // The handles are inherited directly from the agent.
+    let requests = unsafe { File::from_raw_handle(request as HANDLE) };
+    let responses = unsafe { File::from_raw_handle(response as HANDLE) };
+    let completion = super::KernelHandle(completion as HANDLE);
+    serve(requests, responses, completion.0).map_err(|error| error.to_string())
 }
 
-fn serve(request: HANDLE, response: HANDLE, completion: HANDLE) -> io::Result<()> {
-    // The handles are inherited directly from the agent.
-    let mut requests = unsafe { File::from_raw_handle(request) };
-    let mut responses = unsafe { File::from_raw_handle(response) };
-    let completion = super::KernelHandle(completion);
-    respond(&mut responses, completion.0, 0xff)?;
+fn serve(mut requests: File, mut responses: File, completion: HANDLE) -> io::Result<()> {
+    let mut binding = [0; 2];
+    requests.read_exact(&mut binding)?;
+    let mut shortcut = ShiftShortcut::new(u16::from_le_bytes(binding))?;
+    respond(&mut responses, completion, 0xff)?;
     let mut packet = [0; PACKET_LEN];
     let mut pid = None;
-    let mut allowed = false;
+    let mut foreground = None;
     let mut held = HeldInput::default();
     loop {
         match requests.read_exact(&mut packet) {
@@ -284,33 +305,48 @@ fn serve(request: HANDLE, response: HANDLE, completion: HANDLE) -> io::Result<()
             }
             Err(error) => return Err(error),
         }
-        let Some((inputs, len)) = decode(&packet) else {
-            return Err(io::Error::other("Invalid Winlogon input packet."));
-        };
         let current = foreground_pid();
         if pid != Some(current) {
             pid = Some(current);
-            allowed = matches!(
-                exe_name(current).as_deref(),
-                Some("consent.exe" | "logonui.exe" | "osk.exe")
-            );
+            foreground = exe_name(current);
         }
-        let sent = if allowed && input_desktop_is("Winlogon") {
-            unsafe { SendInput(len as u32, inputs.as_ptr(), size_of::<INPUT>() as i32) }
-        } else {
-            0
+        let winlogon = input_desktop_is("Winlogon");
+        let unlock = winlogon && matches!(foreground.as_deref(), Some("logonui.exe" | "osk.exe"));
+        if let Some(poll) = shift_request(&packet) {
+            let active = shortcut.update(poll && unlock, &mut held);
+            respond(&mut responses, completion, active.into())?;
+            continue;
+        }
+        let Some((inputs, len)) = decode(&packet) else {
+            return Err(io::Error::other("Invalid Winlogon input packet."));
         };
-        for input in &inputs[..sent as usize] {
-            held.observe(*input);
+        let inputs = &inputs[..len];
+        if !unlock || inputs.iter().any(|i| shortcut.matches_output(i)) {
+            shortcut.release();
         }
-        respond(&mut responses, completion.0, sent as u8)?;
+        let allowed = unlock || (winlogon && foreground.as_deref() == Some("consent.exe"));
+        let sent = if allowed { held.send(inputs) } else { 0 };
+        respond(&mut responses, completion, sent as u8)?;
     }
+}
+
+fn shift_request(packet: &[u8; PACKET_LEN]) -> Option<bool> {
+    (matches!(packet[0], SHIFT_OFF | SHIFT_POLL) && packet[1..].iter().all(|&b| b == 0))
+        .then_some(packet[0] == SHIFT_POLL)
 }
 
 #[derive(Default)]
 struct HeldInput(HashMap<u32, INPUT>);
 
 impl HeldInput {
+    fn send(&mut self, inputs: &[INPUT]) -> u32 {
+        let sent = send_input(inputs);
+        for input in &inputs[..sent as usize] {
+            self.observe(*input);
+        }
+        sent
+    }
+
     fn observe(&mut self, mut input: INPUT) {
         let (id, released) = match input.r#type {
             INPUT_KEYBOARD => {
@@ -353,13 +389,7 @@ impl Drop for HeldInput {
             return;
         }
         let releases: Vec<_> = self.0.values().copied().collect();
-        unsafe {
-            SendInput(
-                releases.len() as u32,
-                releases.as_ptr(),
-                size_of::<INPUT>() as i32,
-            )
-        };
+        send_input(&releases);
     }
 }
 
@@ -465,6 +495,56 @@ fn check(result: i32) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shortcut_requests_accept_no_payload_and_never_decode_as_output() {
+        for opcode in [SHIFT_OFF, SHIFT_POLL] {
+            let mut packet = [0; PACKET_LEN];
+            packet[0] = opcode;
+            assert_eq!(shift_request(&packet), Some(opcode == SHIFT_POLL));
+            assert!(decode(&packet).is_none());
+            for index in 1..PACKET_LEN {
+                packet[index] = 0x41;
+                assert!(shift_request(&packet).is_none());
+                packet[index] = 0;
+            }
+        }
+        assert!(shift_request(&[0; PACKET_LEN]).is_none());
+    }
+
+    #[test]
+    fn private_pipe_disarms_on_default_and_rejects_rebinding() {
+        let (reader, mut requests) = pipe().unwrap();
+        let (mut responses, writer) = pipe().unwrap();
+        let completion = super::super::KernelHandle(unsafe { CreateEventW(null(), 0, 0, null()) });
+        assert!(!completion.0.is_null());
+        let event = completion.0 as usize;
+        std::thread::scope(|scope| {
+            let child = scope.spawn(move || serve(reader, writer, event as HANDLE));
+            let mut receive = || {
+                assert_eq!(
+                    unsafe { WaitForSingleObject(completion.0, 2000) },
+                    WAIT_OBJECT_0
+                );
+                let mut reply = [0];
+                responses.read_exact(&mut reply).unwrap();
+                reply[0]
+            };
+            requests.write_all(&0x87u16.to_le_bytes()).unwrap();
+            assert_eq!(receive(), 0xff);
+            let mut packet = [0; PACKET_LEN];
+            for opcode in [SHIFT_POLL, SHIFT_POLL, SHIFT_OFF] {
+                packet[0] = opcode;
+                requests.write_all(&packet).unwrap();
+                assert_eq!(receive(), 0);
+            }
+            packet[0] = SHIFT_POLL;
+            packet[1] = 0x41;
+            requests.write_all(&packet).unwrap();
+            drop(requests);
+            assert!(child.join().unwrap().is_err());
+        });
+    }
 
     #[test]
     fn reply_wait_services_sent_messages_and_preserves_posted_messages() {

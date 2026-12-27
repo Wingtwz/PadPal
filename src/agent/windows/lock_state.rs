@@ -103,8 +103,8 @@ pub(super) fn layer_filter(
     layer: bool,
 ) -> bool {
     if lock_screen {
-        // LockApp uses the desktop layer to dismiss the curtain before the PIN.
-        desktop
+        // Both layers can dismiss the curtain before the PIN.
+        desktop || layer
     } else {
         output_ready && ((normal && layer) || (login && (desktop || layer)))
     }
@@ -117,6 +117,7 @@ fn default_filter_follows_layers_on_every_lock() {
             layer_filter(false, false, true, false, initial, false),
             initial
         );
+        assert!(layer_filter(false, false, true, false, initial, true)); // Shift only
         for desktop in [initial, !initial, initial] {
             assert_eq!(
                 layer_filter(false, true, false, true, desktop, false),

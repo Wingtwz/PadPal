@@ -344,7 +344,13 @@ fn run_agent(
             retry_secure = now + Duration::from_secs(2);
         }
         if secure && output.winlogon.is_none() && now >= retry_secure {
-            match winlogon_emitter::Emitter::start() {
+            // The profile can only change on Default. Bind one shortcut for
+            // this emitter's lifetime, never for a pre-login agent.
+            let shortcut = engine
+                .profile
+                .shift_key
+                .filter(|_| seen_default && engine.shift_on);
+            match winlogon_emitter::Emitter::start(shortcut) {
                 Ok(emitter) => output.winlogon = Some(emitter),
                 Err(error) => {
                     event_log::event(
@@ -367,7 +373,8 @@ fn run_agent(
             && !normal
             && tray::input_desktop_is_default()
             && exe_name(foreground_pid).as_deref() == Some("lockapp.exe");
-        if lock_screen && seen_default && tray.session_locked() {
+        let locked_app = lock_screen && seen_default && tray.session_locked();
+        if locked_app {
             lock_input.saw_lock_app = true;
         }
         // Only the foreground pipe client can briefly suspend Default output.
@@ -376,9 +383,11 @@ fn run_agent(
         {
             editor_capture = None;
         }
-        let output_ready = (output.winlogon.is_some() || normal)
+        let input_ready = (output.winlogon.is_some() || normal || locked_app)
             && editor_capture.is_none()
             && capture.is_available();
+        // LockApp is on Default, but can only receive the curtain dismissal.
+        let output_ready = input_ready && !locked_app;
         if !normal || !output_ready {
             keyboard.close();
         }
@@ -392,10 +401,21 @@ fn run_agent(
         if let Some(pad) = device.as_ref() {
             pad.read(&mut down);
         }
+        let key = engine
+            .profile
+            .shift_key
+            .filter(|_| engine.shift_on && input_ready && device.is_some() && !keyboard.is_open());
+        let desktop_shift = gamepad_filter.shift_key(normal || locked_app, key);
+        let unlock_shift = output
+            .winlogon
+            .as_mut()
+            .is_some_and(|emitter| emitter.shift_active(locked && key.is_some()));
+        engine.shift_key_down = desktop_shift || unlock_shift;
+        let mut shift = locked_app && input_ready && engine.shift_active(&down);
         if device.is_some() && lock_screen {
             engine.reset(&mut output);
             let pressed = down.iter().any(|button| *button);
-            if engine.desktop_on
+            if (engine.desktop_on || shift)
                 && pressed
                 && lock_button == Some(false)
                 && tray::input_desktop_is_default()
@@ -408,19 +428,9 @@ fn run_agent(
         } else {
             lock_button = None;
         }
-        let key = engine.profile.shift_key.filter(|_| {
-            engine.shift_on
-                && normal
-                && output_ready
-                && device.is_some()
-                && !keyboard.is_open()
-                && !locked
-        });
-        engine.shift_key_down = gamepad_filter.shift_key(key);
         let mut effective = false;
         let mut paused = false;
         let mut fullscreen_paused = false;
-        let mut shift = false;
         if let Some(pad) = device.as_ref().filter(|_| output_ready) {
             if normal {
                 foreground.refresh(foreground_pid, &engine.profile, now);
@@ -578,7 +588,7 @@ fn run_agent(
                     ipc::Status {
                         manual: engine.desktop_on,
                         effective,
-                        shift,
+                        shift: normal && shift,
                         device: device.as_ref().map(|pad| pad.name.clone()),
                         reason: if !normal {
                             Some("desktop")
