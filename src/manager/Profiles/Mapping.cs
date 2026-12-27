@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 
@@ -68,38 +69,9 @@ public partial class MainWindow
         var row = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center };
         GamepadInfo? inventory = null;
         var controls = PadPreview.ForDevice(null);
-        var tabs = Horizontal();
-        var segment = Frame(tabs, "Rule", new Thickness(1), 8);
-        void SelectFace(bool back)
-        {
-            bool hasRear = controls.Any(c => c.Rear);
-            segment.Visibility = hasRear ? Visibility.Visible : Visibility.Collapsed;
-            rear = back && hasRear;
-            view.Child = new PadPreview(section, rear, SelectControl, Preview, controls, inventory?.Model ?? PadModel.Generic);
-            foreach (Button button in tabs.Children)
-            {
-                bool active = (bool)button.Tag == rear;
-                button.Background = active ? Paint("Card") : Brushes.Transparent;
-                button.FontWeight = active ? FontWeights.Bold : FontWeights.Normal;
-            }
-        }
-        foreach (bool back in new[] { false, true })
-        {
-            var button = new Button
-            {
-                Content = back ? T("Rear") : T("Front"),
-                Tag = back,
-                Width = 105,
-                BorderThickness = new Thickness(),
-                Padding = new Thickness(5)
-            };
-            button.Click += (_, _) => { selection = null; SelectFace(back); UpdatePanel(); };
-            tabs.Children.Add(button);
-        }
+        void RefreshDiagram() =>
+            view.Child = new PadPreview(section, SelectControl, Preview, controls, inventory?.Model ?? PadModel.Generic, Resources);
 
-        segment.HorizontalAlignment = HorizontalAlignment.Center;
-        DockPanel.SetDock(segment, Dock.Top);
-        canvas.Children.Add(segment);
         Border Line() => new() { Height = 1, Width = 75, Background = Paint("Rule"), Margin = new Thickness(15, 0, 15, 0) };
         extra.Children.Add(Horizontal(Line(), Label(T("Additional controls")), Line()));
 
@@ -122,7 +94,7 @@ public partial class MainWindow
                     if (selection is { Additional: false } && !controls.Contains(selection)) selection = null;
                     if (view.Child != null)
                     {
-                        SelectFace(rear);
+                        RefreshDiagram();
                         UpdatePanel();
                     }
                 }
@@ -144,7 +116,9 @@ public partial class MainWindow
             if (changed)
             {
                 var ids = (pad?.Mapped ?? []).Select(i => StandardButtons[i])
-                    .Where(id => !controls.Any(c => c.Id == id)).ToList();
+                    .Where(id => !controls.Any(c => c.Id == id))
+                    .OrderBy(id => id switch { "L4" => 0, "R4" => 1, "L5" => 2, "R5" => 3, _ => 4 })
+                    .ToList();
                 if (pad != null)
                 {
                     IEnumerable<int> indices = pad.Kind < 0 ? Enumerable.Range(0, pad.Buttons) : raw!;
@@ -159,6 +133,13 @@ public partial class MainWindow
                         string name = id.StartsWith("button:") ? "B" + id[7..] : id;
                         var control = new PadControl(id, name, 0, 0, 0);
                         var button = new Button { Content = T(name), ToolTip = T(name), Margin = new Thickness(4, 12, 4, 0) };
+                        AutomationProperties.SetAutomationId(button, "Pad." + id);
+                        if (section != 3)
+                        {
+                            var action = PadPreview.ActionLabel(Preview.Actions.GetValueOrDefault((section, id)));
+                            AutomationProperties.SetHelpText(button, action);
+                            button.ToolTip = $"{T(name)} · {action}";
+                        }
                         button.Click += (_, _) => SelectControl(control);
                         shortcuts.Add(control, button);
                         row.Children.Add(button);
@@ -188,8 +169,13 @@ public partial class MainWindow
         {
             if (!control.Additional && !controls.Contains(control)) return;
             selection = control;
-            if (!control.Additional && rear != control.Rear) SelectFace(control.Rear);
             UpdatePanel();
+        }
+        void SelectPressed(string? id)
+        {
+            if (id == null) return;
+            var control = controls.Concat(shortcuts.Keys).FirstOrDefault(c => c.Id == id);
+            if (control != null && selection != control) SelectControl(control);
         }
         void ClearSelection()
         {
@@ -207,14 +193,14 @@ public partial class MainWindow
             HighlightExtras(held);
             if (section == 3)
             {
-                if (displayFrame == null) BuildMonitor(editor, view, UpdateExtras, SelectControl);
+                if (displayFrame == null) BuildMonitor(editor, view, UpdateExtras, SelectPressed);
                 return;
             }
             editor.Children.Clear();
             if (selection == null)
             {
                 editor.Children.Add(Label(T("Mappings"), 18.5, true));
-                editor.Children.Add(Label(T("\nPress a gamepad button or select a control in the diagram.\n")));
+                editor.Children.Add(Label(T("\nPress a gamepad button or select a control on screen.\n")));
                 editor.Children.Add(Label(T("Select the center of a stick for its click or the outer ring for movement."), 13, false, true));
             }
             else ShowAssignment(editor, selection, ClearSelection, inventory?.Model ?? PadModel.Generic);
@@ -244,9 +230,7 @@ public partial class MainWindow
                         if (Math.Max(Math.Abs((int)x), Math.Abs((int)y)) > 20000) down.Add("LeftStick");
                         if (Math.Max(Math.Abs((int)u), Math.Abs((int)v)) > 20000) down.Add("RightStick");
                     }
-                    var fresh = FreshPress(sample.Id, down);
-                    var control = controls.Concat(shortcuts.Keys).FirstOrDefault(c => c.Id == fresh);
-                    if (control != null && selection != control) SelectControl(control);
+                    SelectPressed(FreshPress(sample.Id, down));
                 }
                 else previousButtons = null;
                 if (view.Child is PadPreview preview) preview.ShowPressed(down, capture ? sample!.Standard : []);
@@ -260,7 +244,7 @@ public partial class MainWindow
         }
         if (selection is { Additional: false } && !controls.Contains(selection)) selection = null;
         if (selection is { Additional: true } && !shortcuts.ContainsKey(selection)) selection = null;
-        SelectFace(rear);
+        RefreshDiagram();
         UpdatePanel();
         return grid;
     }
@@ -410,6 +394,6 @@ public partial class MainWindow
             remove.Margin = new Thickness(0, 16, 0, 0);
             editor.Children.Add(remove);
         }
-        Hint(Editable ? T("Press a physical button to select it or click the diagram.") : T("Connect to the agent to edit."));
+        Hint(Editable ? T("Press a gamepad button or click a control to select it.") : T("Connect to the agent to edit."));
     }
 }

@@ -21,7 +21,7 @@ public partial class MainWindow
         return down;
     }
 
-    private void BuildMonitor(StackPanel editor, Viewbox view, Action<GamepadInfo?, GamepadSample?, HashSet<string>> updateExtras, Action<PadControl> select)
+    private void BuildMonitor(StackPanel editor, Viewbox view, Action<GamepadInfo?, GamepadSample?, HashSet<string>> updateExtras, Action<string?> select)
     {
         TextBlock Line(string value = "", bool muted = false)
         {
@@ -112,8 +112,7 @@ public partial class MainWindow
             updateExtras(pad, sample, down);
             if (IsActive && previous != null)
             {
-                var newlyPressed = PadPreview.Controls.FirstOrDefault(c => down.Contains(c.Id) && !previous.Contains(c.Id));
-                if (newlyPressed != null) select(newlyPressed);
+                select(down.FirstOrDefault(id => !previous.Contains(id)));
             }
             previous = down;
             ((PadPreview)view.Child).ShowPressed(down, sample.Standard);

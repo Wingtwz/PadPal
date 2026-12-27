@@ -23,7 +23,7 @@ public partial class MainWindow : Window
     private readonly Dictionary<string, (Button Button, Border Ring)> samples = new();
     private Palette theme = Themes[0];
     private int section;
-    private bool compact, narrow, shortWindow, rear;
+    private bool compact, narrow, shortWindow;
     private ColumnDefinition side = new();
     private Viewbox? diagram;
     private double diagramLimit = 424;

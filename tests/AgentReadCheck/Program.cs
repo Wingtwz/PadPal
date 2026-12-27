@@ -3,6 +3,38 @@ using System.Diagnostics;
 
 Localization.English = false;
 
+if (args is ["--paddles"])
+{
+    var draft = new ProfileDraft(AppliedProfile.Base);
+    string[] ids = ["R4", "L4", "R5", "L5"];
+    string[] aliases = ["rightpaddle1", "leftpaddle1", "rightpaddle2", "leftpaddle2"];
+    for (int i = 0; i < ids.Length; i++)
+    {
+        string code = $"pad:paddle{i + 1}";
+        string alias = "pad:" + aliases[i];
+        if (AppliedProfile.StandardButtons[16 + i] != ids[i] || AppliedProfile.Code(ids[i]) != code ||
+            AppliedProfile.Id(alias) != ids[i])
+            throw new InvalidDataException($"Unexpected SDL mapping for {ids[i]}");
+        draft.Bind(1, ids[i], new PadAction("Keyboard", "A"));
+        draft.Edit(root =>
+        {
+            var bindings = root["desktop"]!["bindings"]!.AsObject();
+            bindings[alias] = bindings[code]!.DeepClone();
+            bindings.Remove(code);
+        });
+        draft.Bind(1, ids[i], new PadAction("Keyboard", "B"));
+        draft.Bind(2, ids[i], new PadAction("Keyboard", "C"));
+    }
+    using var document = System.Text.Json.JsonDocument.Parse(draft.Current.Json);
+    var reopened = AppliedProfile.Parse(document.RootElement);
+    for (int i = 0; i < ids.Length; i++)
+        if (reopened.Actions[(1, ids[i])].Value != "B" || reopened.Actions[(2, ids[i])].Value != "C" ||
+            !document.RootElement.GetProperty("desktop").GetProperty("bindings").TryGetProperty("pad:" + aliases[i], out _))
+            throw new InvalidDataException($"Lost binding for {ids[i]}");
+    Console.WriteLine("PASS");
+    return;
+}
+
 if (args is ["--dualsense"])
 {
     var pad = new GamepadInfo(1, "Wireless Controller", true, 7, 17, 6, 1, [], [], true, [], 0x054c, 0x0ce6);

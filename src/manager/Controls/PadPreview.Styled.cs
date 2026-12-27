@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 
 namespace PadPal;
@@ -12,10 +13,9 @@ internal sealed partial class PadPreview
         Geometry? TouchSurface = null, bool LightKeys = false,
         Func<DrawingContext, PadControl, Point, bool>? DrawKey = null);
 
-    private readonly Diagram? diagram;
-    private bool IsStyled => diagram != null;
+    private readonly Diagram diagram;
 
-    private Diagram? DiagramFor(PadModel kind) => kind switch
+    private Diagram DiagramFor(PadModel kind, ResourceDictionary resources) => kind switch
     {
         PadModel.SwitchPro => new(PadPalette.Graphite, SwitchLayout, SwitchRoute, DrawSwitch,
             _ => Brushes.WhiteSmoke, SwitchIcon, LetterSize: 27),
@@ -27,7 +27,7 @@ internal sealed partial class PadPreview
             DualShockInk, PlayStationIcon, SplitDirections: true),
         PadModel.DualSense => new(PadPalette.White, DualSenseLayout, DualSenseRoute, DrawDualSense,
             DualSenseInk, id => id == "Guide" ? null : PlayStationIcon(id), Height: 488, SplitDirections: true, TouchSurface: SenseTouch, LightKeys: true),
-        _ => null
+        _ => GenericDiagram(resources)
     };
 
     internal static string ControlName(PadModel model, PadControl c) => model switch
@@ -136,7 +136,7 @@ internal sealed partial class PadPreview
             KeyFace: Gradient("343437", "202022"));
     }
 
-    private sealed class StyledFace(PadControl control, Diagram style) : ControlFace
+    private sealed class StyledFace(PadControl control, Diagram style) : Border
     {
         private readonly PadPalette palette = style.Palette;
         private bool selected, down, focused, active;

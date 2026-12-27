@@ -4,7 +4,8 @@
 
 ### Changed
 
-- PadPal now automatically displays a custom diagram for supported controllers, matching each model’s shape, button layout and labels. On supported PlayStation controllers, you can select the touchpad directly in the diagram when its click is available.
+- PadPal now automatically displays a custom diagram for supported controllers, matching each model’s shape, button layout and labels. The redesigned generic controller adapts to your theme.
+- All non-standard buttons now appear under **Additional controls** when detected.
 
 ## [0.2.2] - 2026-12-23
 
