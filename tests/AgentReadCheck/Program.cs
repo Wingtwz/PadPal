@@ -298,23 +298,36 @@ if (args is ["--shortcuts"])
 {
     var draft = new ProfileDraft(AppliedProfile.Base);
     var profile = draft.Current;
-    if (profile.ToggleHoldMs != 700 || !profile.Modifier.SequenceEqual(["pad:guide"]) ||
+    if (profile.ToggleHoldMs != 700 || profile.Modifier != "pad:guide" ||
         profile.ShortcutError(false, ["pad:back"]) == null ||
         profile.ShortcutError(false, ["pad:back", "pad:start"]) != null ||
-        profile.ShortcutError(true, ["pad:guide", "pad:a"]) == null ||
+        profile.ShortcutError(true, ["pad:guide", "button:43"]) == null ||
         profile.ShortcutError(true, ["pad:start"]) == null)
         throw new InvalidDataException("Shortcut validation");
     draft.SetShortcut(false, ["button:42"], 850);
-    draft.SetShortcut(true, ["pad:guide", "button:43"], 700);
+    draft.SetShortcut(true, ["button:43"], 700);
     if (!draft.Current.IsReserved("button:42") || !draft.Current.IsReserved("button:43") ||
-        draft.Current.ToggleHoldMs != 850 || draft.Current.Modifier.Length != 2 ||
+        draft.Current.ToggleHoldMs != 850 || draft.Current.Modifier != "button:43" ||
         draft.Current.ShortcutError(false, ["button:43"]) == null)
         throw new InvalidDataException("Shortcut round trip");
     draft.Step(-1);
-    if (draft.Current.Modifier.Length != 1 || draft.Current.ToggleHoldMs != 850)
+    if (draft.Current.Modifier != "pad:guide" || draft.Current.ToggleHoldMs != 850)
         throw new InvalidDataException("Shortcut undo");
     draft.SetShortcut(false, ["pad:back", "pad:start"], 700);
     if (draft.Dirty) throw new InvalidDataException("Restore default shortcut");
+
+    var legacy = System.Text.Json.Nodes.JsonNode.Parse(profile.Json)!;
+    legacy["shift"]!["modifier"] = new System.Text.Json.Nodes.JsonArray("pad:guide", "button:43");
+    var loaded = AppliedProfile.Parse(System.Text.Json.JsonSerializer.SerializeToElement(legacy));
+    var migrated = new ProfileDraft(loaded);
+    if (loaded.Modifier != "pad:guide" || loaded.IsReserved("button:43") ||
+        migrated.Dirty || migrated.Source != loaded.Json)
+        throw new InvalidDataException("Legacy Shift modifier");
+    migrated.SetShortcut(false, ["button:43"], 850);
+    using var saved = System.Text.Json.JsonDocument.Parse(migrated.Current.Json);
+    if (saved.RootElement.GetProperty("shift").GetProperty("modifier").GetString() != "pad:guide" ||
+        AppliedProfile.Parse(saved.RootElement).Shortcut.Single() != "button:43")
+        throw new InvalidDataException("Legacy Shift round trip");
     Console.WriteLine("PASS");
     return;
 }

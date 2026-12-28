@@ -26,8 +26,16 @@ internal sealed class ProfileDraft
     internal ProfileDraft(AppliedProfile profile)
     {
         Source = profile.Json;
-        original = AppliedProfile.Parse(JsonSerializer.SerializeToElement(JsonNode.Parse(Source)));
+        original = Snapshot(JsonNode.Parse(Source)!.AsObject());
         history = [original];
+    }
+
+    private static AppliedProfile Snapshot(JsonObject root)
+    {
+        // Keep Source intact for revision checks. Save legacy pairs as a single button.
+        if (root["shift"]?["modifier"] is JsonArray buttons)
+            root["shift"]!["modifier"] = buttons[0]!.GetValue<string>();
+        return AppliedProfile.Parse(JsonSerializer.SerializeToElement(root));
     }
 
     internal void Step(int delta) => index = Math.Clamp(index + delta, 0, history.Count - 1);
@@ -36,7 +44,7 @@ internal sealed class ProfileDraft
     {
         var root = JsonNode.Parse(Current.Json)!.AsObject();
         edit(root);
-        var next = AppliedProfile.Parse(JsonSerializer.SerializeToElement(root));
+        var next = Snapshot(root);
         if (next.Json == Current.Json) return;
         history.RemoveRange(index + 1, history.Count - index - 1);
         history.Add(next);
@@ -48,7 +56,7 @@ internal sealed class ProfileDraft
     {
         if (shift)
         {
-            root["shift"]!["modifier"] = codes.Count == 1 ? JsonValue.Create(codes[0]) : JsonSerializer.SerializeToNode(codes);
+            root["shift"]!["modifier"] = codes.Single();
             return;
         }
         var desktop = root["desktop"]!.AsObject();

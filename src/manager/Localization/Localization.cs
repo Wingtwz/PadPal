@@ -18,7 +18,7 @@ internal static class Localization
 
     internal static string ExplainProfileError(string error) => error switch
     {
-        "Choose one or two Desktop controls distinct from Shift." => T("Choose one or two Desktop buttons different from the Shift buttons."),
+        "Choose one or two Desktop controls distinct from Shift." => T("Choose one or two Desktop buttons different from the Shift button."),
         "A single Desktop shortcut button must be unassigned." => T("This button has an action. Add another button or choose an unassigned one."),
         "Desktop hold time must be between 300 and 2000 ms." => T("Hold time must be between 300 and 2000 ms."),
         _ => ProfileError(error)
@@ -206,8 +206,8 @@ internal static class Localization
         "Valid draft · Not applied" => "Borrador válido · Sin aplicar",
         "Valid draft · Missing controls on this gamepad · " => "Borrador válido · Controles ausentes en este mando · ",
         "A layer shortcut control is also assigned to an action." => "El modificador de Shift debe quedar libre de otras asignaciones.",
-        "Choose one or two Desktop buttons different from the Shift buttons." => "Elige uno o dos botones de Escritorio diferentes de los de Shift.",
-        "Choose one or two distinct buttons for Shift." => "Elige uno o dos botones distintos para Shift.",
+        "Choose one or two Desktop buttons different from the Shift button." => "Elige uno o dos botones de Escritorio diferentes del botón de Shift.",
+        "Choose one button for Shift." => "Elige un botón para Shift.",
         "Hold time must be between 300 and 2000 ms." => "El tiempo de pulsación debe estar entre 300 y 2000 ms.",
         "Desktop and Shift must use different buttons." => "Escritorio y Shift deben usar botones diferentes.",
         "This button has an action. Add another button or choose an unassigned one." => "Este botón ya tiene una acción. Añade otro botón o elige uno libre.",
@@ -223,7 +223,8 @@ internal static class Localization
         " · Toggle Desktop" => " · Activar o desactivar Escritorio",
         "Shift modifier" => "Modificador de Shift",
         "Desktop shortcut" => "Combinación de Escritorio",
-        "Choose one or two unassigned buttons. Hold them to activate Shift." => "Elige uno o dos botones libres. Shift se activa mientras los mantienes pulsados.",
+        "Choose one unassigned button. Hold it to activate Shift." => "Elige un botón libre. Mantenlo pulsado para activar Shift.",
+        "Press a gamepad button or select one here." => "Pulsa un botón del mando o elige uno aquí.",
         "Choose one unassigned button or two buttons you can also use individually." => "Elige un botón libre o dos botones que también puedas usar por separado.",
         "Press the gamepad buttons or select them here." => "Pulsa los botones del mando o selecciónalos aquí.",
         "Hold time" => "Tiempo de pulsación",

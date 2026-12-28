@@ -50,7 +50,8 @@ internal sealed class AppliedProfile
     internal bool ExcludeBrowsers { get; init; } = true;
     internal int? ShiftKey { get; init; }
     internal required bool ShiftEnabled { get; init; }
-    internal required string[] Modifier { get; init; }
+    internal string? Modifier { get; init; }
+    internal string[] ShortcutCodes(bool shift) => shift ? (Modifier == null ? [] : [Modifier]) : Shortcut;
     internal required string[] Shortcut { get; init; }
     internal const int DefaultToggleHoldMs = 700;
     internal int ToggleHoldMs { get; init; } = DefaultToggleHoldMs;
@@ -59,11 +60,12 @@ internal sealed class AppliedProfile
         ? T("Unassigned") : string.Join(" + ", codes.Select(code => T(model.Label(Id(code)))));
 
     internal bool IsReserved(string id) =>
-        Modifier.Any(code => Id(code) == id) || (Shortcut.Length == 1 && Id(Shortcut[0]) == id);
+        (Modifier != null && Id(Modifier) == id) || (Shortcut.Length == 1 && Id(Shortcut[0]) == id);
 
     internal string? ShortcutError(bool shift, IReadOnlyList<string> codes)
     {
-        var other = shift ? Shortcut : Modifier;
+        if (shift && codes.Count > 1) return "Choose one button for Shift.";
+        var other = ShortcutCodes(!shift);
         foreach (var code in codes)
         {
             var id = Id(code);
@@ -138,8 +140,8 @@ internal sealed class AppliedProfile
             ShiftKey = shift.TryGetProperty("keyboardKey", out var keyCode) ? keyCode.Deserialize<int?>() : null,
             ShiftEnabled = shift.GetProperty("enabled").GetBoolean(),
             Modifier = !shift.TryGetProperty("modifier", out var modifier) || modifier.ValueKind == JsonValueKind.Null
-                ? [] : modifier.ValueKind == JsonValueKind.Array
-                    ? modifier.Deserialize<string[]>()! : [modifier.GetString()!],
+                ? null : modifier.ValueKind == JsonValueKind.Array
+                    ? modifier[0].GetString() : modifier.GetString(),
             Shortcut = desktop.GetProperty("toggle").Deserialize<string[]>()!,
             ToggleHoldMs = desktop.TryGetProperty("toggleHoldMs", out var hold) ? hold.GetInt32() : DefaultToggleHoldMs
         };

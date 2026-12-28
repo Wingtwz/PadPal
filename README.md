@@ -34,6 +34,8 @@ Hold **Back + Start** for 0.7 seconds to pause or resume the **Desktop** layer. 
 
 ## Customize your controls
 
+Choose one unassigned button as the **Shift** modifier. Hold it to use the layer.
+
 Open **Desktop** or **Shift**, select a control on the gamepad diagram or under **Additional controls** and choose an action. Select **Save and apply** or press **Ctrl + S**.
 
 PadPal shows a matching diagram for recognized Xbox 360, Xbox One, Xbox Series X|S, Nintendo Switch Pro, DualShock 4 and DualSense controllers. Bindings follow button positions, so an action assigned to the bottom button appears on A on Xbox 360, Xbox One and Xbox Series X|S, B on Switch Pro and × on DualShock 4 and DualSense. Other controllers and connections that hide the model use a generic diagram that matches the selected theme.

@@ -207,7 +207,7 @@ public partial class MainWindow
         button.Content = content;
         update = model =>
         {
-            text.Text = shift ? T("Modifier · ") + AppliedProfile.ShortcutLabel(Preview.Modifier, model)
+            text.Text = shift ? T("Modifier · ") + AppliedProfile.ShortcutLabel(Preview.ShortcutCodes(true), model)
                 : T("Shortcut · ") + AppliedProfile.ShortcutLabel(Preview.Shortcut, model);
             button.ToolTip = text.Text + (shift ? T(" · Change modifier") : T(" · Toggle Desktop"));
             AutomationProperties.SetName(button, text.Text);
@@ -242,11 +242,11 @@ public partial class MainWindow
 
     private void PickShortcut(bool shift)
     {
-        var codes = (shift ? Preview.Modifier : Preview.Shortcut).ToList();
+        var codes = Preview.ShortcutCodes(shift).ToList();
         int holdMs = Preview.ToggleHoldMs;
         var accept = new Button { IsDefault = true };
         var answer = Prompt(shift ? T("Shift modifier") : T("Desktop shortcut"),
-            shift ? T("Choose one or two unassigned buttons. Hold them to activate Shift.") :
+            shift ? T("Choose one unassigned button. Hold it to activate Shift.") :
                 T("Choose one unassigned button or two buttons you can also use individually."),
             shift ? ["Cancel", "Remove modifier", "OK"] : ["Cancel", "OK"], (_, box, _) =>
             {
@@ -264,14 +264,15 @@ public partial class MainWindow
                         button.IsChecked = codes.Any(code => AppliedProfile.Id(code) == id);
                     string? error = Preview.ShortcutError(shift, codes);
                     accept.IsEnabled = codes.Count > 0 && error == null;
-                    hint.Text = T(error ?? "Press the gamepad buttons or select them here.");
+                    hint.Text = T(error ?? (shift ? "Press a gamepad button or select one here."
+                        : "Press the gamepad buttons or select them here."));
                 }
                 void Select(string id)
                 {
                     if (id is "LeftStick" or "RightStick" || shift && id is "LT" or "RT") return;
                     if (codes.RemoveAll(code => AppliedProfile.Id(code) == id) == 0)
                     {
-                        if (codes.Count == 2) codes.Clear();
+                        if (shift || codes.Count == 2) codes.Clear();
                         codes.Add(AppliedProfile.Code(id));
                     }
                     Refresh();

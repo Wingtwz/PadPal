@@ -35,7 +35,7 @@ pub struct Profile {
     pub toggle_hold_ms: u64,
     pub shift_enabled: bool,
     pub shift_key: Option<u16>,
-    pub shift: Vec<usize>,
+    pub shift: Option<usize>,
     pub desktop: HashMap<usize, Action>,
     pub shift_map: HashMap<usize, Action>,
     pub suspend: HashSet<String>,
@@ -101,12 +101,12 @@ struct Shift {
     bindings: Bindings,
 }
 
-// Existing JSON v1 profiles store a single modifier as a string.
+// Older profiles may store a pair. Only the first button is still reserved.
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum Modifier {
     Single(String),
-    Chord(Vec<String>),
+    Legacy(Vec<String>),
 }
 
 #[derive(Default, Deserialize)]
@@ -294,7 +294,7 @@ impl Profile {
             toggle_hold_ms: doc.desktop.toggle_hold_ms,
             shift_enabled: doc.shift.enabled,
             shift_key: doc.shift.keyboard_key,
-            shift: vec![],
+            shift: None,
             desktop: HashMap::new(),
             shift_map: HashMap::new(),
             suspend: HashSet::new(),
@@ -308,23 +308,18 @@ impl Profile {
             }
             profile.toggle.push(index);
         }
-        let modifiers = match doc.shift.modifier {
-            Some(Modifier::Single(id)) => vec![id],
-            Some(Modifier::Chord(ids)) if (1..=2).contains(&ids.len()) => ids,
-            None if !doc.shift.enabled || doc.shift.keyboard_key.is_some() => Vec::new(),
-            _ => return Err("Choose one or two distinct buttons for Shift.".into()),
+        let modifier = match doc.shift.modifier {
+            Some(Modifier::Single(id)) => Some(id),
+            Some(Modifier::Legacy(ids)) if (1..=2).contains(&ids.len()) => ids.into_iter().next(),
+            None if !doc.shift.enabled || doc.shift.keyboard_key.is_some() => None,
+            _ => return Err("Choose one button for Shift.".into()),
         };
-        let mut named_shift = Vec::new();
-        for id in modifiers {
+        if let Some(id) = modifier {
             let control = parse_control(&id, dedicated)?;
             if !matches!(control, Control::Pad(_) | Control::Button(_)) {
-                return Err("Choose one or two distinct buttons for Shift.".into());
+                return Err("Choose one button for Shift.".into());
             }
-            let index = intern(&mut profile.controls, control);
-            if named_shift.contains(&index) {
-                return Err("Choose one or two distinct buttons for Shift.".into());
-            }
-            named_shift.push(index);
+            profile.shift = Some(intern(&mut profile.controls, control));
         }
         let suspension = doc.foreground_suspension;
         for exe in suspension.executables {
@@ -352,9 +347,9 @@ impl Profile {
             }
         }
         if !(1..=2).contains(&profile.toggle.len())
-            || named_shift
-                .iter()
-                .any(|index| profile.toggle.contains(index))
+            || profile
+                .shift
+                .is_some_and(|index| profile.toggle.contains(&index))
         {
             return Err("Choose one or two Desktop controls distinct from Shift.".into());
         }
@@ -369,16 +364,14 @@ impl Profile {
         if profile.toggle.len() == 1 && assigned(&profile.toggle[0]) {
             return Err("A single Desktop shortcut button must be unassigned.".into());
         }
-        if named_shift.iter().any(assigned) {
+        if profile.shift.as_ref().is_some_and(assigned) {
             return Err("A layer shortcut control is also assigned to an action.".into());
         }
-        // Keep configured readers available for a session-only toggle from the tray.
-        profile.shift = named_shift;
         Ok(profile)
     }
 
     pub fn has_shift(&self) -> bool {
-        self.shift_key.is_some() || !self.shift.is_empty()
+        self.shift_key.is_some() || self.shift.is_some()
     }
 
     pub fn control_is_needed(&self, index: usize, available_shift: bool) -> bool {
@@ -386,7 +379,7 @@ impl Profile {
             || self.toggle.contains(&index)
             || (self.shift_key.is_some() && self.shift_map.contains_key(&index))
             || (available_shift
-                && (self.shift.contains(&index) || self.shift_map.contains_key(&index)))
+                && (self.shift == Some(index) || self.shift_map.contains_key(&index)))
     }
 }
 
@@ -714,7 +707,10 @@ mod tests {
             );
         }
         assert_eq!(base.shift_map.len(), 5);
-        assert_eq!(base.controls[base.shift[0]], Control::Pad("guide".into()));
+        assert_eq!(
+            base.controls[base.shift.unwrap()],
+            Control::Pad("guide".into())
+        );
         assert_eq!(
             base.toggle
                 .iter()
@@ -797,10 +793,9 @@ mod tests {
         doc["desktop"]["toggle"] = json!(["button:0"]);
         for modifier in [
             json!([]),
-            json!(["pad:guide", "pad:a"]),
-            json!(["pad:guide", "pad:back"]),
-            json!(["button:1", "button:01"]),
-            json!(["button:1", "button:0"]),
+            json!(["pad:a", "pad:guide"]),
+            json!(["pad:back", "pad:guide"]),
+            json!(["button:0", "button:1"]),
             json!(["button:1", "button:2", "button:3"]),
         ] {
             doc["shift"]["modifier"] = modifier;
@@ -809,7 +804,7 @@ mod tests {
         doc["shift"]["modifier"] = json!(["pad:guide", "button:1"]);
         let p = Profile::parse(&doc.to_string()).unwrap();
         assert_eq!(p.toggle_hold_ms, 850);
-        assert_eq!(p.shift.len(), 2);
+        assert_eq!(p.controls[p.shift.unwrap()], Control::Pad("guide".into()));
         doc["shift"]["enabled"] = json!(false);
         let disabled = Profile::parse(&doc.to_string()).unwrap();
         assert!(!disabled.shift_enabled);
@@ -824,7 +819,7 @@ mod tests {
         let p = Profile::parse(&v.to_string()).unwrap();
         assert!(
             !p.shift_enabled
-                && p.shift.len() == 1
+                && p.shift.is_some()
                 && p.shift_map.len() == 1
                 && p.suspend.contains("game.exe")
         );

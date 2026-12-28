@@ -65,8 +65,7 @@ impl Engine {
     pub fn shift_active(&self, down: &[bool]) -> bool {
         self.shift_on
             && ((self.profile.shift_key.is_some() && self.shift_key_down)
-                || (!self.profile.shift.is_empty()
-                    && self.profile.shift.iter().all(|&index| down[index])))
+                || self.profile.shift.is_some_and(|index| down[index]))
     }
 
     fn release_inputs(&mut self, output: &mut impl Output) -> bool {
@@ -460,21 +459,21 @@ mod tests {
     }
 
     #[test]
-    fn keyboard_shift_is_an_alternative_to_the_whole_chord() {
+    fn keyboard_shift_is_an_alternative_to_the_button() {
         let json = r#"{"version":1,"name":"Test",
             "desktop":{"enabled":false,"toggle":["button:0"],"bindings":{}},
-            "shift":{"enabled":true,"keyboardKey":145,"modifier":["button:1","button:2"],"bindings":{
+            "shift":{"enabled":true,"keyboardKey":145,"modifier":"button:1","bindings":{
                 "button:3":{"type":"keyboard","keys":["Enter"],"mode":"hold"}}}}"#;
         let profile = Profile::parse(json).unwrap();
         let mut engine = Engine::new(&profile);
-        let partial = [false, true, false, false];
-        assert!(!engine.shift_active(&partial));
+        let released = [false; 3];
+        assert!(!engine.shift_active(&released));
         engine.shift_key_down = true;
-        assert!(engine.shift_active(&partial));
+        assert!(engine.shift_active(&released));
         engine.shift_key_down = false;
-        assert!(engine.shift_active(&[false, true, true, false]));
-        assert!(!engine.shift_active(&partial));
-        let only = json.replace(r#""modifier":["button:1","button:2"],"#, "");
+        assert!(engine.shift_active(&[false, true, false]));
+        assert!(!engine.shift_active(&released));
+        let only = json.replace(r#""modifier":"button:1","#, "");
         let profile = Profile::parse(&only).unwrap();
         assert!(profile.has_shift() && profile.control_is_needed(1, false));
         let mut engine = Engine::new(&profile);
@@ -659,30 +658,23 @@ mod tests {
     }
 
     #[test]
-    fn shift_pair_requires_both_buttons_even_with_desktop_off() {
+    fn legacy_shift_pair_uses_only_the_first_button() {
         let profile = Profile::parse(
             r#"{"version":1,"name":"Pair",
             "desktop":{"enabled":false,"toggle":["button:0"],"bindings":{}},
             "shift":{"enabled":true,"modifier":["button:1","button:2"],"bindings":{
-                "button:3":{"type":"keyboard","keys":["Enter"],"mode":"hold"}}}}"#,
+                "button:2":{"type":"keyboard","keys":["Enter"],"mode":"hold"}}}}"#,
         )
         .unwrap();
         let mut engine = Engine::new(&profile);
         let mut out = Recording::default();
-        for (a, b, key) in [
-            (false, false, false),
-            (true, false, true),
-            (true, true, false),
-            (true, true, true),
-            (false, true, true),
-            (false, false, false),
-        ] {
-            let down = [false, a, b, key];
-            assert_eq!(engine.shift_active(&down), a && b);
+        for (a, b) in [(false, true), (true, false), (true, true), (false, true)] {
+            let down = [false, a, b];
+            assert_eq!(engine.shift_active(&down), a);
             engine.update(&down, false, Instant::now(), &mut out);
         }
         assert_eq!(out.0, [(13, true), (13, false)]);
-        for index in 1..4 {
+        for index in 1..3 {
             assert!(profile.control_is_needed(index, true));
             assert!(!profile.control_is_needed(index, false));
         }

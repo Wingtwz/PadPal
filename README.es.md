@@ -34,6 +34,8 @@ Mantén pulsados **Back + Start** durante 0,7 segundos para pausar o reanudar la
 
 ## Personaliza los controles
 
+Elige un botón libre como modificador de **Shift**. Mantenlo pulsado para usar la capa.
+
 Abre **Escritorio** o **Shift**, selecciona un control en el dibujo del mando o en **Controles adicionales** y elige una acción. Pulsa **Guardar y aplicar** o **Ctrl + S**.
 
 PadPal muestra el dibujo correspondiente cuando reconoce un mando Xbox 360, Xbox One, Xbox Series X|S, Nintendo Switch Pro, DualShock 4 o DualSense. Las asignaciones siguen la posición de los botones. Por ejemplo, la acción del botón inferior aparece en A en Xbox 360, Xbox One y Xbox Series X|S, en B en Switch Pro y en × en DualShock 4 y DualSense. Los demás mandos y las conexiones que ocultan el modelo usan un dibujo genérico que se adapta al tema elegido.

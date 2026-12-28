@@ -483,14 +483,14 @@ impl Gamepad<'_> {
         let (id, name) = (self.id, &self.name);
         let mut readers = Vec::with_capacity(profile.controls.len());
         let mut unavailable = Vec::new();
-        let mut shift_available = !profile.shift.is_empty();
-        for &index in &profile.shift {
+        let shift_available = profile.shift.is_some_and(|index| {
             let control = &profile.controls[index];
             if self.resolve(control).is_none() {
                 unavailable.push(format!("Shift gamepad modifier unavailable: {control:?}"));
-                shift_available = false;
+                return false;
             }
-        }
+            true
+        });
         for stick in [profile.cursor.as_ref(), profile.scroll.as_ref()]
             .into_iter()
             .flatten()
