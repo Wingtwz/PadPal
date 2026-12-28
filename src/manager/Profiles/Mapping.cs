@@ -11,6 +11,38 @@ public partial class MainWindow
 
     private readonly Dictionary<uint, SortedSet<int>> unmappedButtons = new();
 
+    private sealed class CenteredWrapPanel : WrapPanel
+    {
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            double y = 0;
+            int first = 0;
+            while (first < InternalChildren.Count)
+            {
+                double width = 0, height = 0;
+                int end = first;
+                while (end < InternalChildren.Count)
+                {
+                    var size = InternalChildren[end].DesiredSize;
+                    if (end > first && width + size.Width > finalSize.Width) break;
+                    width += size.Width;
+                    height = Math.Max(height, size.Height);
+                    end++;
+                }
+
+                double x = (finalSize.Width - width) / 2;
+                while (first < end)
+                {
+                    var child = InternalChildren[first++];
+                    child.Arrange(new Rect(x, y, child.DesiredSize.Width, height));
+                    x += child.DesiredSize.Width;
+                }
+                y += height;
+            }
+            return finalSize;
+        }
+    }
+
     private Grid Mapping()
     {
         var grid = new Grid();
@@ -66,14 +98,16 @@ public partial class MainWindow
         }
         var editor = new StackPanel { Margin = new Thickness(20, 22, 20, 22) };
         var extra = new StackPanel { Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Center };
-        var row = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center };
+        var row = new CenteredWrapPanel { HorizontalAlignment = HorizontalAlignment.Center };
         GamepadInfo? inventory = null;
         var controls = PadPreview.ForDevice(null);
         void RefreshDiagram() =>
             view.Child = new PadPreview(section, SelectControl, Preview, controls, inventory?.Model ?? PadModel.Generic, Resources);
 
         Border Line() => new() { Height = 1, Width = 75, Background = Paint("Rule"), Margin = new Thickness(15, 0, 15, 0) };
-        extra.Children.Add(Horizontal(Line(), Label(T("Additional controls")), Line()));
+        var extraHeading = Horizontal(Line(), Label(T("Additional controls")), Line());
+        extraHeading.HorizontalAlignment = HorizontalAlignment.Center;
+        extra.Children.Add(extraHeading);
 
         void UpdateExtras(GamepadInfo? pad, GamepadSample? sample, HashSet<string> down)
         {
@@ -136,7 +170,10 @@ public partial class MainWindow
                         AutomationProperties.SetAutomationId(button, "Pad." + id);
                         if (section != 3)
                         {
-                            var action = PadPreview.ActionLabel(Preview.Actions.GetValueOrDefault((section, id)));
+                            var binding = Preview.Actions.GetValueOrDefault((section, id));
+                            var action = PadPreview.ActionLabel(binding);
+                            button.SetResourceReference(StyleProperty, "AdditionalControl");
+                            if (binding != null) button.Tag = action;
                             AutomationProperties.SetHelpText(button, action);
                             button.ToolTip = $"{T(name)} · {action}";
                         }

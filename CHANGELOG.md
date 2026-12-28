@@ -6,7 +6,7 @@
 
 - Hold one gamepad button to activate Shift. If your profile used two buttons, the first now activates Shift and the second is free to reassign.
 - PadPal now automatically displays a custom diagram for supported controllers, matching each model’s shape, button layout and labels. The redesigned generic controller adapts to your theme.
-- All non-standard buttons now appear under **Additional controls** when detected.
+- All detected non-standard buttons appear under **Additional controls**. In Desktop and Shift, assigned buttons have a tinted background and show their action underneath.
 
 ### Fixed
 

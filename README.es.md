@@ -42,6 +42,8 @@ PadPal muestra el dibujo correspondiente cuando reconoce un mando Xbox 360, Xbox
 
 Los botones L4, R4, L5 y R5 que PadPal detecte aparecen en **Controles adicionales**, debajo del dibujo. Su ubicación física varía según el mando. En **Mando**, pulsa un botón para ver qué etiqueta se ilumina.
 
+En **Escritorio** y **Shift**, los botones adicionales con asignación tienen el fondo resaltado y muestran debajo la acción de esa capa. Si el texto aparece cortado, pasa el ratón sobre el botón para leer la acción completa.
+
 En **Mando**, junto al nombre aparece la API de entrada cuando se puede identificar. `DirectInput?` indica una coincidencia probable según la ruta del dispositivo y el identificador de SDL.
 
 Para activar o desactivar temporalmente una capa, haz clic derecho en el icono de PadPal de la bandeja del sistema y selecciona **Capa Escritorio** o **Capa Shift**. El perfil guardado se mantiene intacto.

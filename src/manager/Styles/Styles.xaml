@@ -195,6 +195,41 @@
    </Setter.Value>
   </Setter>
  </Style>
+ <Style x:Key="AdditionalControl" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+  <Setter Property="Width" Value="100"/>
+  <Setter Property="VerticalAlignment" Value="Top"/>
+  <Setter Property="Template">
+   <Setter.Value>
+    <ControlTemplate TargetType="Button">
+     <StackPanel Background="Transparent">
+      <Grid>
+       <Border x:Name="Tint" CornerRadius="7" Background="{DynamicResource Accent}" Opacity="0.14"/>
+       <Border CornerRadius="7" Background="{TemplateBinding Background}"
+               BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" Padding="3,8">
+        <ContentPresenter HorizontalAlignment="Center"/>
+       </Border>
+       <Border x:Name="Outline" CornerRadius="7" IsHitTestVisible="False"/>
+      </Grid>
+      <TextBlock x:Name="Action" Text="{TemplateBinding Tag}" Foreground="{DynamicResource Ink}"
+                 FontSize="13" TextAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,4,0,0"/>
+     </StackPanel>
+     <ControlTemplate.Triggers>
+      <Trigger Property="Tag" Value="{x:Null}">
+       <Setter TargetName="Tint" Property="Visibility" Value="Collapsed"/>
+       <Setter TargetName="Action" Property="Visibility" Value="Collapsed"/>
+      </Trigger>
+      <Trigger Property="IsMouseOver" Value="True">
+       <Setter TargetName="Outline" Property="Background" Value="{DynamicResource Hover}"/>
+      </Trigger>
+      <Trigger Property="IsKeyboardFocused" Value="True">
+       <Setter TargetName="Outline" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+       <Setter TargetName="Outline" Property="BorderThickness" Value="2"/>
+      </Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate>
+   </Setter.Value>
+  </Setter>
+ </Style>
  <Style x:Key="NavigationButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
   <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
   <Setter Property="BorderBrush" Value="Transparent"/>

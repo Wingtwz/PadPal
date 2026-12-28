@@ -42,6 +42,8 @@ PadPal shows a matching diagram for recognized Xbox 360, Xbox One, Xbox Series X
 
 When your controller reports L4, R4, L5 or R5, they appear under **Additional controls** below the diagram. Their physical positions vary by controller. Press a button in **Gamepad** to see which label lights up.
 
+In **Desktop** and **Shift**, each assigned additional button has a tinted background and shows its action for that layer underneath. Hover over the button to read the full action if the text is cut off.
+
 In **Gamepad**, the controller name includes the input API when available. `DirectInput?` indicates a probable match based on the device path and SDL identifier.
 
 To turn either layer on or off temporarily, right-click the PadPal icon in the system tray and select **Desktop layer** or **Shift layer**. This leaves your saved profile unchanged.
