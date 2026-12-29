@@ -6,9 +6,8 @@ namespace PadPal;
 
 internal sealed partial class PadPreview
 {
-    private PadControl DualShockLayout(PadControl binding)
+    private PadControl DualShockLayout(PadControl c)
     {
-        var c = binding with { Name = ControlName(model, binding), Symbol = model.Label(binding.Id) };
         return c.Id switch
         {
             "LT" or "RT" => c with { X = c.Id == "LT" ? 223 : 577, Y = 19, HalfHeight = 13 },
@@ -91,10 +90,10 @@ internal sealed partial class PadPreview
         for (int j = 0; j < 3; j++)
             for (int i = 0; i < 5 - j; i++)
                 dc.DrawEllipse(CapBlack, null, new Point(508 + (i - (4 - j) / 2d) * 16, 415 + j * 12), 4.7, 4.7);
-        foreach (var (id, x) in new[] { ("Back", 323), ("Start", 693) })
+        foreach (var (id, inscription, x) in new[] { ("Back", "SHARE", 323), ("Start", "OPTIONS", 693) })
         {
             if (!buttons.ContainsKey(id)) continue;
-            var text = new FormattedText(model.Label(id), CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+            var text = new FormattedText(inscription, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
                 new Typeface("Segoe UI"), 13, Brushes.WhiteSmoke, VisualTreeHelper.GetDpi(this).PixelsPerDip);
             dc.DrawText(text, new Point(x - text.Width / 2, 228));
         }

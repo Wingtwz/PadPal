@@ -10,7 +10,7 @@ internal sealed partial class PadPreview
     {
         "Guide" => c with { Y = 170, Radius = 32 },
         "Back" or "Start" => c with { X = c.Id == "Back" ? 340 : 460, Y = 170,
-            Radius = 17, HalfHeight = 10, Name = ControlName(PadModel.Xbox360, c) },
+            Radius = 17, HalfHeight = 10 },
         "LeftStick" or "L3" => c with { X = 253, Y = 170, Radius = c.IsMovement ? 53 : 36 },
         "RightStick" or "R3" => c with { X = 474, Y = 263, Radius = c.IsMovement ? 53 : 36 },
         "A" => c with { X = 550, Y = 210, Radius = 19 },

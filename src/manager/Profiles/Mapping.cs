@@ -192,15 +192,15 @@ public partial class MainWindow
                     IEnumerable<int> indices = pad.Kind < 0 ? Enumerable.Range(0, pad.Buttons) : raw!;
                     ids.AddRange(indices.Select(i => $"button:{i}"));
                 }
-                if (!shortcuts.Keys.Select(c => c.Id).SequenceEqual(ids))
+                if (skinChanged || !shortcuts.Keys.Select(c => c.Id).SequenceEqual(ids))
                 {
                     row.Children.Clear();
                     shortcuts.Clear();
                     foreach (var id in ids)
                     {
-                        string name = id.StartsWith("button:") ? "B" + id[7..] : id;
-                        var control = new PadControl(id, name, 0, 0, 0);
-                        var button = new Button { Content = T(name), ToolTip = T(name), Margin = new Thickness(4, 12, 4, 0) };
+                        string name = (pad?.Model ?? PadModel.Generic).Label(id);
+                        var control = new PadControl(id, 0, 0, 0);
+                        var button = new Button { Content = name, ToolTip = name, Margin = new Thickness(4, 12, 4, 0) };
                         AutomationProperties.SetAutomationId(button, "Pad." + id);
                         if (section != 3)
                         {
@@ -209,7 +209,7 @@ public partial class MainWindow
                             button.SetResourceReference(StyleProperty, "AdditionalControl");
                             if (binding != null) button.Tag = action;
                             AutomationProperties.SetHelpText(button, action);
-                            button.ToolTip = $"{T(name)} · {action}";
+                            button.ToolTip = $"{name} · {action}";
                         }
                         button.Click += (_, _) => SelectControl(control);
                         shortcuts.Add(control, button);
@@ -328,7 +328,7 @@ public partial class MainWindow
         var header = new DockPanel();
         DockPanel.SetDock(close, Dock.Right);
         header.Children.Add(close);
-        header.Children.Add(Label(T(PadPreview.ControlName(model, control)), 18.5, true));
+        header.Children.Add(Label(model.ControlName(control.Id), 18.5, true));
         editor.Children.Add(header);
 
         int layer = section;

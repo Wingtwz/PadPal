@@ -51,8 +51,9 @@ internal sealed partial class PadPreview
         return brush;
     }
 
-    private static Path? GenericIcon(string id)
+    private Path? GenericIcon(string id)
     {
+        if (model.IsPlayStation() && PlayStationIcon(id) is { } icon) return icon;
         if (id != "Guide") return XboxIcon(id);
         var mark = new Path
         {

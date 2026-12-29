@@ -358,7 +358,7 @@ public partial class MainWindow
                 {
                     var button = new ToggleButton
                     {
-                        Content = T(model.Label(id)), Style = (Style)FindResource("ModifierButton"),
+                        Content = model.Label(id), Style = (Style)FindResource("ModifierButton"),
                         Margin = new Thickness(3), MinWidth = 66
                     };
                     button.Click += (_, _) => { firstPress = false; Select(id); };

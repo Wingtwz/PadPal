@@ -30,27 +30,6 @@ internal sealed partial class PadPreview
         _ => GenericDiagram(resources)
     };
 
-    internal static string ControlName(PadModel model, PadControl c) => model switch
-    {
-        PadModel.Xbox360 when c.Id == "Back" => model.Label(c.Id),
-        PadModel.DualSense or PadModel.XboxSeries when c.Id == "Capture" => model.Label(c.Id),
-        PadModel.DualShock4 or PadModel.DualSense => c.Id switch
-        {
-            "A" => "Cross button", "B" => "Circle button", "X" => "Square button", "Y" => "Triangle button",
-            "LB" or "RB" or "LT" or "RT" => model.Label(c.Id) + " button",
-            "Back" or "Start" or "Guide" => model.Label(c.Id),
-            _ => c.Name
-        },
-        PadModel.SwitchPro => c.Id switch
-        {
-            "A" or "B" or "X" or "Y" or "LT" or "RT" or "LB" or "RB" => model.Label(c.Id) + " button",
-            "Back" or "Start" or "Guide" => model.Label(c.Id),
-            "Capture" => "Capture",
-            _ => c.Name
-        },
-        _ => c.Name
-    };
-
     private static SolidColorBrush Solid(string hex)
     {
         var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#" + hex));

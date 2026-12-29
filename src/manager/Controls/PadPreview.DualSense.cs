@@ -5,9 +5,8 @@ namespace PadPal;
 
 internal sealed partial class PadPreview
 {
-    private PadControl DualSenseLayout(PadControl binding)
+    private PadControl DualSenseLayout(PadControl c)
     {
-        var c = binding with { Name = ControlName(model, binding), Symbol = model.Label(binding.Id) };
         return c.Id switch
         {
             "LT" or "RT" => c with { X = c.Id == "LT" ? 223 : 577, Y = 19, HalfHeight = 13 },

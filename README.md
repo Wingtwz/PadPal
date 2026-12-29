@@ -28,7 +28,7 @@ To use your gamepad at the sign-in screen, enable **General → Start with Windo
 | A / B | Enter / Escape |
 | Hold Guide and press A | Play or pause media |
 
-Hold **Back + Start** for 0.7 seconds to pause or resume the **Desktop** layer. The **Shift** shortcuts still work while Desktop is paused. By default, PadPal also pauses Desktop when it detects a full-screen application.
+Hold **Select + Start** (**View + Menu** on Xbox One and Series) for 0.7 seconds to pause or resume the **Desktop** layer. The **Shift** shortcuts still work while Desktop is paused. By default, PadPal also pauses Desktop when it detects a full-screen application.
 
 ![Shift layer with Guide as the modifier and A mapped to Play / Pause](docs/screenshots/shift-en.png)
 

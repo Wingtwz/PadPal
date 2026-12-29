@@ -5,28 +5,27 @@ namespace PadPal;
 
 internal sealed partial class PadPreview
 {
-    private PadControl SwitchLayout(PadControl c)
+    private static PadControl SwitchLayout(PadControl c)
     {
-        var control = c with { Name = ControlName(model, c), Symbol = model.Label(c.Id) };
         return c.Id switch
         {
-            "LT" or "RT" => control with { Y = 19, HalfHeight = 13 },
-            "LB" or "RB" => control with { Y = 54, HalfHeight = 13 },
-            "Back" => control with { X = 328, Y = 136, Radius = 15, HalfHeight = 0 },
-            "Start" => control with { X = 477, Y = 136, Radius = 15, HalfHeight = 0 },
-            "Capture" => control with { X = 359, Y = 183, Radius = 16, HalfHeight = 0 },
-            "Guide" => control with { X = 445, Y = 183, Radius = 16 },
-            "LeftStick" or "L3" => control with { X = 248, Y = 178, Radius = c.IsMovement ? 46 : 33 },
-            "RightStick" or "R3" => control with { X = 472, Y = 259, Radius = c.IsMovement ? 46 : 33 },
-            "Y" => control with { X = 550, Y = 141, Radius = 21 },
-            "X" => control with { X = 511, Y = 179, Radius = 21 },
-            "B" => control with { X = 590, Y = 179, Radius = 21 },
-            "A" => control with { X = 551, Y = 221, Radius = 21 },
-            "Up" => control with { X = 317, Y = 226, Radius = 14 },
-            "Down" => control with { X = 317, Y = 284, Radius = 14 },
-            "Left" => control with { X = 288, Y = 255, Radius = 14 },
-            "Right" => control with { X = 346, Y = 255, Radius = 14 },
-            _ => control
+            "LT" or "RT" => c with { Y = 19, HalfHeight = 13 },
+            "LB" or "RB" => c with { Y = 54, HalfHeight = 13 },
+            "Back" => c with { X = 328, Y = 136, Radius = 15, HalfHeight = 0 },
+            "Start" => c with { X = 477, Y = 136, Radius = 15, HalfHeight = 0 },
+            "Capture" => c with { X = 359, Y = 183, Radius = 16, HalfHeight = 0 },
+            "Guide" => c with { X = 445, Y = 183, Radius = 16 },
+            "LeftStick" or "L3" => c with { X = 248, Y = 178, Radius = c.IsMovement ? 46 : 33 },
+            "RightStick" or "R3" => c with { X = 472, Y = 259, Radius = c.IsMovement ? 46 : 33 },
+            "Y" => c with { X = 550, Y = 141, Radius = 21 },
+            "X" => c with { X = 511, Y = 179, Radius = 21 },
+            "B" => c with { X = 590, Y = 179, Radius = 21 },
+            "A" => c with { X = 551, Y = 221, Radius = 21 },
+            "Up" => c with { X = 317, Y = 226, Radius = 14 },
+            "Down" => c with { X = 317, Y = 284, Radius = 14 },
+            "Left" => c with { X = 288, Y = 255, Radius = 14 },
+            "Right" => c with { X = 346, Y = 255, Radius = 14 },
+            _ => c
         };
     }
 

@@ -10,32 +10,69 @@ using System.Text.Json;
 
 namespace PadPal;
 
-internal enum PadModel { Generic, SwitchPro, XboxOne, XboxSeries, DualShock4, DualSense, Xbox360 }
+internal enum PadModel { Generic, SwitchPro, XboxOne, XboxSeries, DualShock4, DualSense, Xbox360, DualShock3, DualSenseEdge }
 
 internal static class PadLabels
 {
-    // Profile IDs follow SDL positions, irrespective of the letters on the caps.
-    internal static string Label(this PadModel model, string id) => model switch
+    internal static bool IsPlayStation(this PadModel model) =>
+        model is PadModel.DualShock3 or PadModel.DualShock4 or PadModel.DualSense or PadModel.DualSenseEdge;
+
+    // Keep profile IDs independent of the localized names and physical button positions.
+    internal static string Label(this PadModel model, string id) => id switch
     {
-        PadModel.Xbox360 when id == "Back" => "BACK",
-        PadModel.XboxSeries when id == "Capture" => "Share",
-        PadModel.DualSense when id == "Back" => "Create",
-        PadModel.DualSense when id == "Capture" => "Mic mute",
-        PadModel.DualShock4 or PadModel.DualSense => id switch
+        "L3" when !model.IsPlayStation() => "LS",
+        "R3" when !model.IsPlayStation() => "RS",
+        "Back" => model switch
+        {
+            PadModel.Xbox360 => "Back",
+            PadModel.XboxOne or PadModel.XboxSeries => T("View"),
+            PadModel.DualShock4 => "Share",
+            PadModel.DualSense or PadModel.DualSenseEdge => T("Create"),
+            PadModel.SwitchPro => "−",
+            _ => "Select"
+        },
+        "Start" => model switch
+        {
+            PadModel.XboxOne or PadModel.XboxSeries => T("Menu"),
+            PadModel.DualShock4 => "Options",
+            PadModel.DualSense or PadModel.DualSenseEdge => T("Options"),
+            PadModel.SwitchPro => "+",
+            _ => "Start"
+        },
+        "Guide" => model switch
+        {
+            PadModel.Xbox360 => T("Xbox Guide"),
+            PadModel.XboxOne or PadModel.XboxSeries => "Xbox",
+            PadModel.SwitchPro => "HOME",
+            _ when model.IsPlayStation() => "PS",
+            _ => T("Guide")
+        },
+        "Capture" when model == PadModel.XboxSeries => T("Share"),
+        "Capture" when model is PadModel.DualSense or PadModel.DualSenseEdge => T("Mic mute"),
+        _ when id.StartsWith("button:") => "B" + id[7..],
+        _ when model.IsPlayStation() => id switch
         {
             "A" => "×", "B" => "○", "X" => "□", "Y" => "△",
             "LB" => "L1", "RB" => "R1", "LT" => "L2", "RT" => "R2",
-            "Back" => "SHARE", "Start" => "OPTIONS", "Guide" => "PS",
-            _ => id
+            _ => T(id)
         },
-        PadModel.SwitchPro => id switch
+        _ when model == PadModel.SwitchPro => id switch
         {
             "A" => "B", "B" => "A", "X" => "Y", "Y" => "X",
             "LB" => "L", "RB" => "R", "LT" => "ZL", "RT" => "ZR",
-            "Back" => "−", "Start" => "+", "Guide" => "HOME",
-            _ => id
+            _ => T(id)
         },
-        _ => id
+        _ => T(id)
+    };
+
+    internal static string ControlName(this PadModel model, string id) => id switch
+    {
+        "LeftStick" => T("Left stick · movement"),
+        "RightStick" => T("Right stick · movement"),
+        "L3" => T("Left stick · click"),
+        "R3" => T("Right stick · click"),
+        "A" or "B" or "X" or "Y" or "LB" or "RB" or "LT" or "RT" => T(model.Label(id) + " button"),
+        _ => model.Label(id)
     };
 }
 
@@ -46,6 +83,8 @@ internal sealed record GamepadInfo(uint Id, string Name, bool Active, int Kind, 
     public string DisplayName => string.IsNullOrWhiteSpace(Api) ? Name : $"{Name} · {Api}";
 
     public PadModel Model => Vendor == 0x057e && Product == 0x2009 ? PadModel.SwitchPro :
+        Vendor == 0x054c && Product == 0x0268 ? PadModel.DualShock3 :
+        Vendor == 0x054c && Product == 0x0df2 ? PadModel.DualSenseEdge :
         Vendor == 0x054c && Product == 0x0ce6 ? PadModel.DualSense :
         Vendor == 0x054c && Product is 0x05c4 or 0x09cc or 0x0ba0 ? PadModel.DualShock4 :
         // This Xbox 360-compatible pad reports the Xbox One type through XInput.

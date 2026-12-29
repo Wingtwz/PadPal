@@ -2,7 +2,7 @@
 
 [English](README.md) · **Español**
 
-Controla el escritorio de Windows con tu mando. Mueve el puntero, haz clic, desplázate por una página y abre el teclado en pantalla. Con la capa **Shift**, tus atajos siguen disponibles incluso mientras juegas. Por ejemplo, mantén pulsado **Guide** y pulsa **A** para pausar o reanudar la música.
+Controla el escritorio de Windows con tu mando. Mueve el puntero, haz clic, desplázate por una página y abre el teclado en pantalla. Con la capa **Shift**, tus atajos siguen disponibles incluso mientras juegas. Por ejemplo, mantén pulsado **Guía** y pulsa **A** para pausar o reanudar la música.
 
 ![Capa Escritorio con los controles predeterminados del mando y el botón A configurado para mantener pulsada la tecla Intro](docs/screenshots/desktop-es.png)
 
@@ -26,9 +26,9 @@ Para usar el mando en la pantalla de inicio de sesión, activa **General → Ini
 | RT / LT | Clic izquierdo / derecho |
 | Cruceta | Teclas de dirección |
 | A / B | Intro / Escape |
-| Mantener pulsado Guide y pulsar A | Reproducir o pausar contenido multimedia |
+| Mantener pulsado Guía y pulsar A | Reproducir o pausar contenido multimedia |
 
-Mantén pulsados **Back + Start** durante 0,7 segundos para pausar o reanudar la capa **Escritorio**. Los atajos de **Shift** siguen funcionando mientras Escritorio está en pausa. De forma predeterminada, PadPal también pausa Escritorio al detectar una aplicación a pantalla completa.
+Mantén pulsados **Select + Start** (**Vista + Menú** en Xbox One y Series) durante 0,7 segundos para pausar o reanudar la capa **Escritorio**. Los atajos de **Shift** siguen funcionando mientras Escritorio está en pausa. De forma predeterminada, PadPal también pausa Escritorio al detectar una aplicación a pantalla completa.
 
 ![Capa Shift con Guía como modificador y el botón A asignado a Reproducir / Pausar](docs/screenshots/shift-es.png)
 
@@ -50,7 +50,7 @@ PadPal utiliza el primer mando activo hasta que se desconecta. Entonces seleccio
 
 1. Comprueba que el mando que quieres personalizar esté activo y abre **Escritorio** o **Shift**.
 2. Activa **Configuración personalizada**. La primera vez, PadPal copia la configuración predeterminada guardada de ambas capas. Si un atajo usa un botón que tu mando no tiene, elige otro atajo o quítalo.
-3. Ajusta los controles y pulsa **Guardar y aplicar**. Por ejemplo, puedes usar Captura como modificador de Shift en un mando y Guide en otro.
+3. Ajusta los controles y pulsa **Guardar y aplicar**. Por ejemplo, puedes usar Captura como modificador de Shift en un mando y Guía en otro.
 
 Desactiva **Configuración personalizada** para usar o editar los ajustes predeterminados que comparten los mandos. Vuelve a activarla para recuperar tus controles. También puedes editar los ajustes predeterminados sin ningún mando conectado. Las opciones de pausa por pantalla completa y por aplicación se aplican a todos los mandos.
 

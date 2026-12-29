@@ -8,7 +8,7 @@ using System.Windows.Shapes;
 namespace PadPal;
 
 
-internal record PadControl(string Id, string Name, int X, int Y, int Radius, int HalfHeight = 0, string? Symbol = null)
+internal record PadControl(string Id, int X, int Y, int Radius, int HalfHeight = 0, string? Symbol = null)
 {
     public bool IsMovement => Id is "LeftStick" or "RightStick";
     public bool Additional => Radius == 0;
@@ -19,20 +19,20 @@ internal sealed partial class PadPreview : Canvas
     // Same viewBox as controller.js. Draw movement rings before the centre buttons.
     internal static readonly PadControl[] Controls =
     [
-        new("LT","LT button",245,28,40,16), new("RT","RT button",555,28,40,16),
-        new("LB","LB button",250,69,46,16), new("RB","RB button",550,69,46,16),
-        new("Guide","Guide",400,130,18),
-        new("Back","View",358,186,19,14), new("Start","Start",442,186,19,14,"☰"),
-        new("LeftStick","Left stick · movement",242,191,53),
-        new("L3","Left stick · click",242,191,19),
-        new("RightStick","Right stick · movement",475,295,53),
-        new("R3","Right stick · click",475,295,19),
-        new("Y","Y button",555,146,25), new("X","X button",511,190,25),
-        new("B","B button",599,190,25), new("A","A button",555,234,25),
-        new("Up","Up",330,264,16,0,"↑"), new("Left","Left",299,295,16,0,"←"),
-        new("Right","Right",361,295,16,0,"→"), new("Down","Down",330,326,16,0,"↓"),
-        new("Touchpad","Touchpad",400,147,96,55),
-        new("Capture","Capture · misc1",400,217,20,13)
+        new("LT",245,28,40,16), new("RT",555,28,40,16),
+        new("LB",250,69,46,16), new("RB",550,69,46,16),
+        new("Guide",400,130,18),
+        new("Back",358,186,19,14), new("Start",442,186,19,14,"☰"),
+        new("LeftStick",242,191,53),
+        new("L3",242,191,19),
+        new("RightStick",475,295,53),
+        new("R3",475,295,19),
+        new("Y",555,146,25), new("X",511,190,25),
+        new("B",599,190,25), new("A",555,234,25),
+        new("Up",330,264,16,0,"↑"), new("Left",299,295,16,0,"←"),
+        new("Right",361,295,16,0,"→"), new("Down",330,326,16,0,"↓"),
+        new("Touchpad",400,147,96,55),
+        new("Capture",400,217,20,13)
     ];
 
     // The drawing defines positions, not capabilities. SDL reports stick clicks
@@ -187,7 +187,7 @@ internal sealed partial class PadPreview : Canvas
             face.Child = icon;
         else if (!direction && !movingCap && !stickClick && c.Symbol != "") face.Child = new TextBlock
         {
-            Text = c.Symbol ?? c.Id,
+            Text = c.Symbol ?? model.Label(c.Id),
             FontSize = c.Id is "A" or "B" or "X" or "Y" ? diagram.LetterSize : 15,
             FontWeight = FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center,
@@ -199,7 +199,7 @@ internal sealed partial class PadPreview : Canvas
             Content = face,
             Width = 2 * r,
             Height = 2 * h,
-            ToolTip = T(c.Name),
+            ToolTip = model.ControlName(c.Id),
             UseLayoutRounding = false
         };
         if (stickClick)
@@ -213,7 +213,7 @@ internal sealed partial class PadPreview : Canvas
             glyph.SetBinding(glyph.StrokeThickness == 0 ? Shape.FillProperty : Shape.StrokeProperty,
                 new System.Windows.Data.Binding("Foreground") { Source = button });
         button.SetResourceReference(StyleProperty, "PadButton");
-        AutomationProperties.SetName(button, T(c.Name));
+        AutomationProperties.SetName(button, model.ControlName(c.Id));
         AutomationProperties.SetAutomationId(button, "Pad." + c.Id);
         var description = ActionLabel(action);
         AutomationProperties.SetHelpText(button, description);
@@ -272,7 +272,7 @@ internal sealed partial class PadPreview : Canvas
             Width = 800,
             Height = this.Height,
             Cursor = Cursors.Hand,
-            ToolTip = T(c.Name) + " · " + value
+            ToolTip = model.ControlName(c.Id) + " · " + value
         };
         var label = new TextBlock
         {

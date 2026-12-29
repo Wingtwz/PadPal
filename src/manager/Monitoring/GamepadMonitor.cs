@@ -118,15 +118,14 @@ public partial class MainWindow
             ((PadPreview)view.Child).ShowPressed(down, sample.Standard);
             string buttons = string.Join(" + ", sample.Raw.Where(i => !down.Contains($"button:{i}")).Select(i => $"B{i}"));
             string hats = string.Join("  ", sample.Directions.Select((v, i) => $"H{i} {v}"));
-            live.Text = down.Count > 0 ? string.Join(" + ", down.Select(id => id.StartsWith("button:") ? "B" + id[7..] :
-                pad.Model.Label(id) switch { "Back" => T("View"), var name => T(name) })) : buttons.Length > 0 ? buttons :
+            live.Text = down.Count > 0 ? string.Join(" + ", down.Select(id => pad.Model.Label(id))) : buttons.Length > 0 ? buttons :
                 sample.Directions.Any(v => v != 0) ? hats :
                 sample.Standard.Take(4).Any(v => Math.Abs((int)v) > 6500) ? T("Stick moving") : T("Idle");
             details.Text = $"{(pad.Kind < 0 ? T("No standard mapping") : T("Standard"))} · {pad.Buttons} {T("buttons")} · {pad.Axes} {T("axes")} · {pad.Hats} {(pad.Hats == 1 ? "hat" : "hats")}";
             axes.Text = string.Join("   ", sample.Values.Select((v, i) => $"E{i} {v / (v < 0 ? 32768d : 32767d):0.00}"));
             raw.Text = string.Join("   ", new[] { down.Count > 0 ? buttons : "", hats }.Where(s => s.Length > 0));
             missing.Text = pad.Missing.Length == 0 ? "" : T("Saved mappings unsupported in this mode · ") +
-                string.Join(", ", pad.Missing.Select(id => T(pad.Model.Label(AppliedProfile.Id(id))) + (id == "pad:misc1" ? " (misc1)" : "")));
+                string.Join(", ", pad.Missing.Select(id => pad.Model.Label(AppliedProfile.Id(id))));
             note.Text = pad.Active ? T("Mappings still work when Desktop is active.") :
                 T("Selection only affects this test.");
         };

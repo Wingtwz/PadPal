@@ -9,7 +9,7 @@ internal sealed partial class PadPreview
     {
         "LT" or "RT" => c with { X = c.Id == "LT" ? 251 : 549, Y = 19, HalfHeight = 13 },
         "LB" or "RB" => c with { X = c.Id == "LB" ? 251 : 549, Y = 54, HalfHeight = 13 },
-        "Capture" => c with { X = 400, Y = 215, Radius = 17, HalfHeight = 9, Name = "Share" },
+        "Capture" => c with { X = 400, Y = 215, Radius = 17, HalfHeight = 9 },
         "Guide" => c with { Y = 126, Radius = 22 },
         "Back" or "Start" => c with { X = c.Id == "Back" ? 359 : 441, Y = 183, Radius = 13, HalfHeight = 0 },
         "LeftStick" or "L3" => c with { X = 256, Y = 183, Radius = c.IsMovement ? 43 : 32 },

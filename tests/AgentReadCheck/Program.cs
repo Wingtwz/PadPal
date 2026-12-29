@@ -38,7 +38,16 @@ if (args is ["--paddles"])
 if (args is ["--dualsense"])
 {
     var pad = new GamepadInfo(1, "Wireless Controller", true, 7, 17, 6, 1, [], [], true, [], 0x054c, 0x0ce6);
-    if (pad.Model != PadModel.DualSense || (pad with { Product = 0x0df2 }).Model != PadModel.Generic ||
+    foreach (var (product, expected) in new (ushort, PadModel)[] { (0x0268, PadModel.DualShock3), (0x0df2, PadModel.DualSenseEdge) })
+    {
+        var device = pad with { Product = product };
+        if (device.Model != expected || !device.Model.IsPlayStation() ||
+            (device with { Vendor = 0x1234 }).Model != PadModel.Generic ||
+            AppliedProfile.ShortcutLabel(["pad:a", "pad:b", "pad:x", "pad:y"], device.Model) != "× + ○ + □ + △" ||
+            device.Model.Label("Back") != (expected == PadModel.DualShock3 ? "Select" : "Crear"))
+            throw new InvalidDataException($"Unexpected labels for {expected}");
+    }
+    if (pad.Model != PadModel.DualSense ||
         (pad with { Vendor = 0x1234 }).Model != PadModel.Generic ||
         AppliedProfile.ShortcutLabel(["pad:a", "pad:b", "pad:x", "pad:y"], pad.Model) != "× + ○ + □ + △" ||
         AppliedProfile.ShortcutLabel(["pad:back", "pad:misc1", "pad:touchpad"], pad.Model) != "Crear + Silenciar micrófono + Panel táctil" ||
@@ -72,7 +81,7 @@ if (args is ["--xbox-one"])
         (pad with { Name = "XInput Controller #1", Vendor = 0x3537, Product = 0x10c8 }).Model != PadModel.Xbox360 ||
         (pad with { Vendor = 0x3537, Product = 0x10c9 }).Model != PadModel.Generic ||
         (pad with { Vendor = 0x1234, Product = 0x10c8 }).Model != PadModel.Generic ||
-        PadModel.XboxSeries.Label("Capture") != "Share" ||
+        PadModel.XboxSeries.Label("Capture") != "Compartir" ||
         AppliedProfile.Code("Capture") != "pad:misc1" ||
         (pad with { Mapped = [Array.IndexOf(AppliedProfile.StandardButtons, "Capture")] }).Model != PadModel.XboxSeries ||
         (pad with { Vendor = 0x1234 }).Model != PadModel.Generic)
@@ -281,6 +290,27 @@ if (args is ["--language"])
         Expect(T("Start service"), "Start service", "Iniciar");
         Expect(T("Save and apply"), "Save and apply", "Guardar y aplicar");
         Expect(ThemeLabel("Lavanda"), "Lavender", "Lavanda");
+        void CheckButtons(PadModel model, string en, string es)
+        {
+            string[] codes = ["pad:back", "pad:start", "pad:guide", "pad:leftstick", "pad:rightstick"];
+            Expect(AppliedProfile.ShortcutLabel(codes, model), en, es);
+            foreach (var id in new[] { "Back", "Start", "Guide", "Capture" })
+                if (model.ControlName(id) != model.Label(id))
+                    throw new InvalidDataException($"Inconsistent {model} label for {id}");
+            Expect(model.ControlName("L3"), "Left stick · click", "Stick izquierdo · clic");
+            Expect(model.ControlName("LeftStick"), "Left stick · movement", "Stick izquierdo · movimiento");
+        }
+        CheckButtons(PadModel.Generic, "Select + Start + Guide + LS + RS", "Select + Start + Guía + LS + RS");
+        CheckButtons(PadModel.Xbox360, "Back + Start + Xbox Guide + LS + RS", "Back + Start + Guía Xbox + LS + RS");
+        foreach (var model in new[] { PadModel.XboxOne, PadModel.XboxSeries })
+            CheckButtons(model, "View + Menu + Xbox + LS + RS", "Vista + Menú + Xbox + LS + RS");
+        CheckButtons(PadModel.SwitchPro, "− + + + HOME + LS + RS", "− + + + HOME + LS + RS");
+        CheckButtons(PadModel.DualShock3, "Select + Start + PS + L3 + R3", "Select + Start + PS + L3 + R3");
+        CheckButtons(PadModel.DualShock4, "Share + Options + PS + L3 + R3", "Share + Options + PS + L3 + R3");
+        foreach (var model in new[] { PadModel.DualSense, PadModel.DualSenseEdge })
+            CheckButtons(model, "Create + Options + PS + L3 + R3", "Crear + Opciones + PS + L3 + R3");
+        Expect(PadModel.XboxSeries.ControlName("Capture"), "Share", "Compartir");
+        Expect(PadModel.DualShock3.ControlName("X"), "□ button", "Botón □");
         Expect(AppliedProfile.ShortcutLabel(["pad:start", "pad:misc1"]), "Start + Capture", "Start + Captura");
         Expect(ExplainProfileError("Invalid key: F25."), "Invalid key: F25.", "Tecla no válida: F25.");
         Expect(ExplainProfileError("The profile exceeds 256 KiB."), "The profile exceeds 256 KiB.", "El perfil supera los 256 KiB.");
