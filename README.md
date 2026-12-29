@@ -34,7 +34,7 @@ Hold **Back + Start** for 0.7 seconds to pause or resume the **Desktop** layer. 
 
 ## Customize your controls
 
-Choose one unassigned button as the **Shift** modifier. Hold it to use the layer.
+To set the **Shift** modifier, open the modifier dialog, press an unassigned button on your gamepad and select **OK**. Hold that button to use the layer.
 
 Open **Desktop** or **Shift**, select a control on the gamepad diagram or under **Additional controls** and choose an action. Select **Save and apply** or press **Ctrl + S**.
 

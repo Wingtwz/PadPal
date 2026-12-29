@@ -34,7 +34,7 @@ Mantén pulsados **Back + Start** durante 0,7 segundos para pausar o reanudar la
 
 ## Personaliza los controles
 
-Elige un botón libre como modificador de **Shift**. Mantenlo pulsado para usar la capa.
+Para configurar el modificador de **Shift**, abre el diálogo del modificador, pulsa un botón libre del mando y selecciona **Aceptar**. Mantén pulsado ese botón para usar la capa.
 
 Abre **Escritorio** o **Shift**, selecciona un control en el dibujo del mando o en **Controles adicionales** y elige una acción. Pulsa **Guardar y aplicar** o **Ctrl + S**.
 

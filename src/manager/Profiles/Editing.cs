@@ -246,13 +246,12 @@ public partial class MainWindow
         int holdMs = Preview.ToggleHoldMs;
         var accept = new Button { IsDefault = true };
         var answer = Prompt(shift ? T("Shift modifier") : T("Desktop shortcut"),
-            shift ? T("Choose one unassigned button. Hold it to activate Shift.") :
+            shift ? T("Press an unassigned button on your gamepad. Hold it to activate Shift.") :
                 T("Choose one unassigned button or two buttons you can also use individually."),
             shift ? ["Cancel", "Remove modifier", "OK"] : ["Cancel", "OK"], (_, box, _) =>
             {
                 var selection = Label("", 16, true);
                 var hint = Label("", 13, false, true);
-                var options = new WrapPanel { Margin = new Thickness(-3, 10, -3, 12) };
                 var buttons = new Dictionary<string, ToggleButton>();
                 var devices = agent?.Frame?.Devices;
                 var pad = devices?.FirstOrDefault(d => d.Active) ?? devices?.FirstOrDefault();
@@ -264,15 +263,33 @@ public partial class MainWindow
                         button.IsChecked = codes.Any(code => AppliedProfile.Id(code) == id);
                     string? error = Preview.ShortcutError(shift, codes);
                     accept.IsEnabled = codes.Count > 0 && error == null;
-                    hint.Text = T(error ?? (shift ? "Press a gamepad button or select one here."
-                        : "Press the gamepad buttons or select them here."));
+                    hint.Text = error != null ? T(error) : shift ? "" : T("Press the gamepad buttons or select them here.");
+                    hint.Visibility = hint.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
                 }
+                box.Children.Add(selection);
+                box.Children.Add(hint);
+                if (shift)
+                {
+                    selection.Margin = new Thickness(0, 0, 0, 8);
+                    hint.Margin = new Thickness(0, 0, 0, 12);
+                    pick = id =>
+                    {
+                        if (id is "LT" or "RT" or "LeftStick" or "RightStick") return;
+                        codes.Clear();
+                        codes.Add(AppliedProfile.Code(id));
+                        Refresh();
+                    };
+                    Refresh();
+                    return;
+                }
+
+                var options = new WrapPanel { Margin = new Thickness(-3, 10, -3, 12) };
                 void Select(string id)
                 {
-                    if (id is "LeftStick" or "RightStick" || shift && id is "LT" or "RT") return;
+                    if (id is "LeftStick" or "RightStick") return;
                     if (codes.RemoveAll(code => AppliedProfile.Id(code) == id) == 0)
                     {
-                        if (shift || codes.Count == 2) codes.Clear();
+                        if (codes.Count == 2) codes.Clear();
                         codes.Add(AppliedProfile.Code(id));
                     }
                     Refresh();
@@ -280,7 +297,6 @@ public partial class MainWindow
                 bool firstPress = true;
                 pick = id =>
                 {
-                    if (shift && id is "LT" or "RT") return;
                     if (firstPress) codes.Clear();
                     firstPress = false;
                     Select(id);
@@ -291,21 +307,17 @@ public partial class MainWindow
                     .Concat(codes.Select(AppliedProfile.Id)).Distinct();
                 foreach (var id in ids)
                 {
-                    if (shift && id is "LT" or "RT") continue;
                     var button = new ToggleButton
                     {
                         Content = T(model.Label(id)), Style = (Style)FindResource("ModifierButton"),
-                        Margin = new Thickness(3), MinWidth = shift ? 81 : 66
+                        Margin = new Thickness(3), MinWidth = 66
                     };
                     button.Click += (_, _) => { firstPress = false; Select(id); };
                     buttons.Add(id, button);
                     options.Children.Add(button);
                 }
                 Refresh();
-                box.Children.Add(selection);
-                box.Children.Add(hint);
                 box.Children.Add(options);
-                if (shift) return;
 
                 var duration = Label("");
                 var slider = new Slider
