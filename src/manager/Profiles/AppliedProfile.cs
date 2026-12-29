@@ -125,14 +125,26 @@ internal sealed class AppliedProfile
         _ => Array.IndexOf(StandardButtons, id) is var i && i >= 0 ? "pad:" + Controls[i] : id
     };
 
-    internal static AppliedProfile Parse(JsonElement root)
+    internal string? GamepadGuid { get; private init; }
+    internal bool HasCustomization { get; private init; }
+    internal string? ActiveKey { get; private init; }
+
+    internal static AppliedProfile Parse(JsonElement root, string? guid = null)
     {
         if (root.GetProperty("version").GetInt32() != 1) throw new NotSupportedException();
-        var desktop = root.GetProperty("desktop");
-        var shift = root.GetProperty("shift");
+        var copy = default(JsonElement);
+        bool exists = guid != null && root.TryGetProperty("customizations", out var copies)
+            && copies.TryGetProperty(guid, out copy);
+        bool enabled = exists && copy.GetProperty("enabled").GetBoolean();
+        var layers = enabled ? copy : root;
+        var desktop = layers.GetProperty("desktop");
+        var shift = layers.GetProperty("shift");
         var profile = new AppliedProfile
         {
             Json = root.GetRawText(),
+            GamepadGuid = guid,
+            HasCustomization = exists,
+            ActiveKey = enabled ? guid : null,
             VibrateOnToggle = !desktop.TryGetProperty("vibrateOnToggle", out var vibration) || vibration.GetBoolean(),
             DesktopOnStart = desktop.GetProperty("enabled").GetBoolean(),
             PauseOnFullscreen = root.TryGetProperty("pauseOnFullscreen", out var games) && games.GetBoolean(),

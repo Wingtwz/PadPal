@@ -26,6 +26,8 @@ pub enum Action {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Profile {
     pub source: String,
+    // Only enabled copies are needed at runtime. The full document stays in source.
+    customizations: HashMap<String, Profile>,
     pub desktop_on_start: bool,
     pub vibrate_on_toggle: bool,
     pub cursor: Option<Cursor>,
@@ -63,6 +65,8 @@ impl Cursor {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Document {
+    #[serde(default)]
+    customizations: Entries<Customization>,
     version: u32,
     name: String,
     #[serde(default)]
@@ -79,6 +83,16 @@ struct Document {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct Customization {
+    enabled: bool,
+    #[serde(rename = "dedicatedSticks", default)]
+    dedicated_sticks: bool,
+    desktop: Desktop,
+    shift: Shift,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Desktop {
     enabled: bool,
     #[serde(rename = "vibrateOnToggle", default = "default_true")]
@@ -88,7 +102,7 @@ struct Desktop {
     toggle_hold_ms: u64,
     cursor: Option<Stick>,
     scroll: Option<Stick>,
-    bindings: Bindings,
+    bindings: Entries<Binding>,
 }
 
 #[derive(Deserialize)]
@@ -98,7 +112,7 @@ struct Shift {
     modifier: Option<Modifier>,
     #[serde(rename = "keyboardKey")]
     keyboard_key: Option<u16>,
-    bindings: Bindings,
+    bindings: Entries<Binding>,
 }
 
 // Older profiles may store a pair. Only the first button is still reserved.
@@ -155,28 +169,35 @@ enum Binding {
     OnScreenKeyboard {},
 }
 
-// Keep every key in source order. A HashMap would silently discard duplicate bindings.
-struct Bindings(Vec<(String, Binding)>);
-impl<'de> Deserialize<'de> for Bindings {
+// Keep duplicates visible to validation for both bindings and gamepad GUIDs.
+struct Entries<T>(Vec<(String, T)>);
+
+impl<T> Default for Entries<T> {
+    fn default() -> Self {
+        Self(Vec::new())
+    }
+}
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Entries<T> {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct Entries;
-        impl<'de> serde::de::Visitor<'de> for Entries {
-            type Value = Bindings;
+        struct Visitor<T>(std::marker::PhantomData<T>);
+        impl<'de, T: Deserialize<'de>> serde::de::Visitor<'de> for Visitor<T> {
+            type Value = Entries<T>;
             fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-                f.write_str("a control-to-action object")
+                f.write_str("a JSON object")
             }
             fn visit_map<A: serde::de::MapAccess<'de>>(
                 self,
                 mut map: A,
-            ) -> Result<Bindings, A::Error> {
+            ) -> Result<Self::Value, A::Error> {
                 let mut entries = Vec::new();
                 while let Some(entry) = map.next_entry()? {
                     entries.push(entry);
                 }
-                Ok(Bindings(entries))
+                Ok(Entries(entries))
             }
         }
-        deserializer.deserialize_map(Entries)
+        deserializer.deserialize_map(Visitor(std::marker::PhantomData))
     }
 }
 
@@ -226,6 +247,14 @@ pub(crate) fn read_profile(reader: impl Read) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
+fn valid_guid(id: &str) -> bool {
+    id.len() == 32
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        && id != "00000000000000000000000000000000"
+}
+
 impl Profile {
     pub fn load(path: &Path) -> Result<Self, String> {
         let bytes = fs::File::open(path)
@@ -241,6 +270,10 @@ impl Profile {
         Self::parse(source).map_err(|error| format!("{}: {error}", path.display()))
     }
 
+    pub fn active_key<'a>(&self, guid: Option<&'a str>) -> Option<&'a str> {
+        guid.filter(|id| self.customizations.contains_key(*id))
+    }
+
     pub(crate) fn parse(source: &str) -> Result<Self, String> {
         if source.len() > MAX_PROFILE {
             return Err("The profile exceeds 256 KiB.".into());
@@ -251,15 +284,25 @@ impl Profile {
         // the typed pass below.
         let root: serde_json::Value =
             serde_json::from_str(source).map_err(|e| format!("Invalid JSON profile: {e}"))?;
-        if !root["desktop"].is_object()
-            || !root["shift"].is_object()
+        let valid_layers = |root: &serde_json::Value| {
+            root["desktop"].is_object()
+                && root["shift"].is_object()
+                && ["cursor", "scroll"].iter().all(|key| {
+                    root["desktop"]
+                        .get(key)
+                        .is_none_or(|v| v.is_null() || v.is_object())
+                })
+        };
+        if !valid_layers(&root)
             || root
                 .get("foregroundSuspension")
                 .is_some_and(|v| !v.is_object())
-            || ["cursor", "scroll"].iter().any(|key| {
-                root["desktop"]
-                    .get(key)
-                    .is_some_and(|v| !v.is_null() && !v.is_object())
+            || root.get("customizations").is_some_and(|v| {
+                v.as_object().is_none_or(|entries| {
+                    entries
+                        .iter()
+                        .any(|(guid, entry)| !valid_guid(guid) || !valid_layers(entry))
+                })
             })
         {
             return Err("Expected named JSON profile sections.".into());
@@ -272,55 +315,10 @@ impl Profile {
         if doc.name.trim().is_empty() {
             return Err("Supply a profile name.".into());
         }
-        if !(300..=2000).contains(&doc.desktop.toggle_hold_ms) {
-            return Err("Desktop hold time must be between 300 and 2000 ms.".into());
-        }
-        if doc
-            .shift
-            .keyboard_key
-            .is_some_and(|vk| !valid_shift_key(vk))
-        {
-            return Err("Invalid Shift keyboard key.".into());
-        }
-        let dedicated = doc.dedicated_sticks;
-        let mut profile = Self {
-            source: source.to_owned(),
-            desktop_on_start: doc.desktop.enabled,
-            vibrate_on_toggle: doc.desktop.vibrate_on_toggle,
-            cursor: doc.desktop.cursor.map(|s| s.validate(5000.0)).transpose()?,
-            scroll: doc.desktop.scroll.map(|s| s.validate(60.0)).transpose()?,
-            controls: vec![],
-            toggle: vec![],
-            toggle_hold_ms: doc.desktop.toggle_hold_ms,
-            shift_enabled: doc.shift.enabled,
-            shift_key: doc.shift.keyboard_key,
-            shift: None,
-            desktop: HashMap::new(),
-            shift_map: HashMap::new(),
-            suspend: HashSet::new(),
-            pause_on_fullscreen: doc.pause_on_fullscreen,
-            exclude_browsers: doc.exclude_browsers,
-        };
-        for id in doc.desktop.toggle {
-            let index = intern(&mut profile.controls, parse_control(&id, dedicated)?);
-            if profile.toggle.contains(&index) {
-                return Err("Duplicate Desktop shortcut control.".into());
-            }
-            profile.toggle.push(index);
-        }
-        let modifier = match doc.shift.modifier {
-            Some(Modifier::Single(id)) => Some(id),
-            Some(Modifier::Legacy(ids)) if (1..=2).contains(&ids.len()) => ids.into_iter().next(),
-            None if !doc.shift.enabled || doc.shift.keyboard_key.is_some() => None,
-            _ => return Err("Choose one button for Shift.".into()),
-        };
-        if let Some(id) = modifier {
-            let control = parse_control(&id, dedicated)?;
-            if !matches!(control, Control::Pad(_) | Control::Button(_)) {
-                return Err("Choose one button for Shift.".into());
-            }
-            profile.shift = Some(intern(&mut profile.controls, control));
-        }
+        let mut profile = Self::compile(doc.desktop, doc.shift, doc.dedicated_sticks)?;
+        profile.source = source.to_owned();
+        profile.pause_on_fullscreen = doc.pause_on_fullscreen;
+        profile.exclude_browsers = doc.exclude_browsers;
         let suspension = doc.foreground_suspension;
         for exe in suspension.executables {
             let name = exe.trim().to_lowercase();
@@ -334,9 +332,84 @@ impl Profile {
         if suspension.enabled && profile.suspend.is_empty() {
             return Err("Add at least one executable to enable suspension.".into());
         }
+        if doc.customizations.0.len()
+            != root["customizations"]
+                .as_object()
+                .map_or(0, |map| map.len())
+        {
+            return Err("Duplicate gamepad identifier.".into());
+        }
+        for (guid, entry) in doc.customizations.0 {
+            let custom = Self::compile(entry.desktop, entry.shift, entry.dedicated_sticks)?;
+            if entry.enabled {
+                profile.customizations.insert(guid, custom);
+            }
+        }
+        Ok(profile)
+    }
+
+    pub fn layers(&self, guid: Option<&str>) -> &Self {
+        guid.and_then(|id| self.customizations.get(id))
+            .unwrap_or(self)
+    }
+
+    pub fn resolve(&self, guid: Option<&str>) -> Self {
+        let mut active = self.layers(guid).clone();
+        active.suspend.clone_from(&self.suspend);
+        active.pause_on_fullscreen = self.pause_on_fullscreen;
+        active.exclude_browsers = self.exclude_browsers;
+        active
+    }
+
+    fn compile(desktop: Desktop, shift: Shift, dedicated: bool) -> Result<Self, String> {
+        if !(300..=2000).contains(&desktop.toggle_hold_ms) {
+            return Err("Desktop hold time must be between 300 and 2000 ms.".into());
+        }
+        if shift.keyboard_key.is_some_and(|vk| !valid_shift_key(vk)) {
+            return Err("Invalid Shift keyboard key.".into());
+        }
+        let mut profile = Self {
+            source: String::new(),
+            customizations: HashMap::new(),
+            desktop_on_start: desktop.enabled,
+            vibrate_on_toggle: desktop.vibrate_on_toggle,
+            cursor: desktop.cursor.map(|s| s.validate(5000.0)).transpose()?,
+            scroll: desktop.scroll.map(|s| s.validate(60.0)).transpose()?,
+            controls: vec![],
+            toggle: vec![],
+            toggle_hold_ms: desktop.toggle_hold_ms,
+            shift_enabled: shift.enabled,
+            shift_key: shift.keyboard_key,
+            shift: None,
+            desktop: HashMap::new(),
+            shift_map: HashMap::new(),
+            suspend: HashSet::new(),
+            pause_on_fullscreen: false,
+            exclude_browsers: true,
+        };
+        for id in desktop.toggle {
+            let index = intern(&mut profile.controls, parse_control(&id, dedicated)?);
+            if profile.toggle.contains(&index) {
+                return Err("Duplicate Desktop shortcut control.".into());
+            }
+            profile.toggle.push(index);
+        }
+        let modifier = match shift.modifier {
+            Some(Modifier::Single(id)) => Some(id),
+            Some(Modifier::Legacy(ids)) if (1..=2).contains(&ids.len()) => ids.into_iter().next(),
+            None if !shift.enabled || shift.keyboard_key.is_some() => None,
+            _ => return Err("Choose one button for Shift.".into()),
+        };
+        if let Some(id) = modifier {
+            let control = parse_control(&id, dedicated)?;
+            if !matches!(control, Control::Pad(_) | Control::Button(_)) {
+                return Err("Choose one button for Shift.".into());
+            }
+            profile.shift = Some(intern(&mut profile.controls, control));
+        }
         for (bindings, map) in [
-            (doc.desktop.bindings, &mut profile.desktop),
-            (doc.shift.bindings, &mut profile.shift_map),
+            (desktop.bindings, &mut profile.desktop),
+            (shift.bindings, &mut profile.shift_map),
         ] {
             for (id, binding) in bindings.0 {
                 let index = intern(&mut profile.controls, parse_control(&id, dedicated)?);
@@ -346,7 +419,7 @@ impl Profile {
                 }
             }
         }
-        if !(1..=2).contains(&profile.toggle.len())
+        if profile.toggle.len() > 2
             || profile
                 .shift
                 .is_some_and(|index| profile.toggle.contains(&index))
@@ -780,8 +853,9 @@ mod tests {
             assert!(Profile::parse(&doc.to_string()).is_err());
         }
         doc["desktop"]["toggleHoldMs"] = json!(850);
+        doc["desktop"]["toggle"] = json!([]);
+        assert!(Profile::parse(&doc.to_string()).unwrap().toggle.is_empty());
         for shortcut in [
-            json!([]),
             json!(["pad:a"]),
             json!(["pad:back"]),
             json!(["pad:guide"]),

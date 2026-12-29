@@ -111,15 +111,7 @@ impl<'a> Monitor<'a> {
                             .take(160)
                             .collect();
                         if let Some(joystick) = NonNull::new((sdl.open)(id)) {
-                            self.pads.push(Gamepad {
-                                id,
-                                name,
-                                sdl,
-                                joystick,
-                                pad: (sdl.open_pad)(id),
-                                readers: vec![],
-                                second_pulse: Default::default(),
-                            });
+                            self.pads.push(Gamepad::open(sdl, id, name, joystick));
                         }
                     }
                 }
@@ -212,10 +204,9 @@ impl Gamepad<'_> {
             .filter(|c| self.resolve(c).is_none())
             .map(control_id)
             .collect();
-        let has_axis = |i| !self.pad.is_null() && unsafe { (self.sdl.has_axis)(self.pad, i) };
         for stick in [&profile.cursor, &profile.scroll].into_iter().flatten() {
             let i = stick.horizontal_axis;
-            if !has_axis(i) || !has_axis(i + 1) {
+            if !self.has_stick(i) {
                 missing.push(if i == 0 { "LeftStick" } else { "RightStick" }.into())
             }
         }
@@ -241,7 +232,7 @@ impl Gamepad<'_> {
         let guid = unsafe { (self.sdl.guid)(joystick) };
         let api = input_api(guid.data, || self.sdl.joystick_path(self.id));
         json!({"id":self.id,"name":self.name,"active":active,"kind":kind,"buttons":buttons,"axes":axes,"hats":hats,
-            "vendor":vendor,"product":product,"api":api,
+            "guid":self.guid,"vendor":vendor,"product":product,"api":api,
             "mapped":mapped,"mappedAxes":mapped_axes,"rumble":self.can_rumble(),"missing":missing})
     }
 

@@ -35,6 +35,18 @@ struct JoystickGuid {
     data: [u8; 16],
 }
 
+impl JoystickGuid {
+    fn profile_key(self) -> Option<String> {
+        let mut bytes = self.data;
+        // SDL includes the player slot in the XInput name. Ignore its CRC
+        // only for profile lookup, keeping the driver and device subtype.
+        if bytes[14] == b'x' {
+            bytes[2..4].fill(0);
+        }
+        (bytes != [0; 16]).then(|| format!("{:032x}", u128::from_be_bytes(bytes)))
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum InputMode {
     #[default]
@@ -386,22 +398,13 @@ impl Sdl {
                     return None;
                 }
             }
-            let mut device = Gamepad {
-                id,
-                name: name.clone(),
-                sdl: self,
-                joystick,
-                pad: unsafe { (self.open_pad)(id) },
-                readers: Vec::new(),
-                second_pulse: Cell::new(None),
-            };
-            device.readers = match device.prepare(profile, &mut report) {
-                Ok(readers) => readers,
-                Err(()) => {
-                    rejected.insert(id);
-                    return None;
-                }
-            };
+            let mut device = Gamepad::open(self, id, name.clone(), joystick);
+            // Only a mapped gamepad can become active, even if it lacks some controls.
+            if device.pad.is_null() {
+                rejected.insert(id);
+                return None;
+            }
+            device.readers = device.prepare(profile.layers(device.guid.as_deref()), &mut report);
             let message = format!("[{id}] Active gamepad: {name}");
             println!("{message}");
             report(&message);
@@ -457,9 +460,11 @@ pub(super) enum Reader {
 pub struct Gamepad<'a> {
     pub id: u32,
     pub name: String,
+    pub guid: Option<String>,
     sdl: &'a Sdl,
     joystick: NonNull<c_void>,
     pad: Pad,
+    sticks: [bool; 2],
     pub(super) readers: Vec<Reader>,
     second_pulse: Cell<Option<Instant>>,
 }
@@ -469,17 +474,31 @@ pub(super) const ON_MS: u32 = 180;
 pub(super) const OFF_MS: u32 = 100;
 pub(super) const GAP_MS: u32 = 100;
 
-impl Gamepad<'_> {
+impl<'a> Gamepad<'a> {
+    fn open(sdl: &'a Sdl, id: u32, name: String, joystick: NonNull<c_void>) -> Self {
+        let pad = unsafe { (sdl.open_pad)(id) };
+        let sticks = [0, 2].map(|i| {
+            !pad.is_null() && unsafe { (sdl.has_axis)(pad, i) && (sdl.has_axis)(pad, i + 1) }
+        });
+        Self {
+            id,
+            name,
+            sdl,
+            guid: unsafe { (sdl.guid)(joystick.as_ptr()) }.profile_key(),
+            joystick,
+            pad,
+            sticks,
+            readers: Vec::new(),
+            second_pulse: Cell::new(None),
+        }
+    }
+
     pub(super) fn xinput_slot(&self) -> Option<u32> {
         let path = self.sdl.joystick_path(self.id);
         super::lock_xinput::slot(path.as_deref().and_then(|p| p.to_str().ok()), &self.name)
     }
 
-    pub(super) fn prepare(
-        &self,
-        profile: &Profile,
-        mut report: impl FnMut(&str),
-    ) -> Result<Vec<Reader>, ()> {
+    pub(super) fn prepare(&self, profile: &Profile, mut report: impl FnMut(&str)) -> Vec<Reader> {
         let (id, name) = (self.id, &self.name);
         let mut readers = Vec::with_capacity(profile.controls.len());
         let mut unavailable = Vec::new();
@@ -491,39 +510,9 @@ impl Gamepad<'_> {
             }
             true
         });
-        for stick in [profile.cursor.as_ref(), profile.scroll.as_ref()]
-            .into_iter()
-            .flatten()
-        {
-            if self.pad.is_null()
-                || !unsafe {
-                    (self.sdl.has_axis)(self.pad, stick.horizontal_axis)
-                        && (self.sdl.has_axis)(self.pad, stick.horizontal_axis + 1)
-                }
-            {
-                let reason = if self.pad.is_null() {
-                    "SDL could not open this device as a mapped gamepad"
-                } else {
-                    "the profile requires an unavailable SDL stick"
-                };
-                let message = format!("[{id}] {name}: {reason}.");
-                eprintln!("{message}");
-                report(&message);
-
-                return Err(());
-            }
-        }
         for (index, control) in profile.controls.iter().enumerate() {
             let reader = if profile.control_is_needed(index, shift_available) {
                 let Some(reader) = self.resolve(control) else {
-                    if profile.toggle.contains(&index) {
-                        let message =
-                            format!("[{id}] {name}: Desktop shortcut requires {control:?}.");
-                        eprintln!("{message}");
-                        report(&message);
-
-                        return Err(());
-                    }
                     unavailable.push(format!("{control:?}"));
                     readers.push(Reader::Unused);
                     continue;
@@ -543,7 +532,7 @@ impl Gamepad<'_> {
             report(&message);
         }
 
-        Ok(readers)
+        readers
     }
 
     pub fn keyboard_reserved(&self) -> Vec<bool> {
@@ -587,12 +576,21 @@ impl Gamepad<'_> {
         unsafe { (self.sdl.connected)(self.joystick.as_ptr()) }
     }
 
+    fn has_stick(&self, horizontal: i32) -> bool {
+        self.sticks[(horizontal / 2) as usize]
+    }
+
     pub fn stick_axes(&self, horizontal: i32) -> [i16; 2] {
+        if !self.has_stick(horizontal) {
+            return [0; 2];
+        }
         [self.axis(horizontal), self.axis(horizontal + 1)]
     }
 
     pub fn axis(&self, axis: i32) -> i16 {
-        debug_assert!(!self.pad.is_null());
+        if self.pad.is_null() {
+            return 0;
+        }
         unsafe { (self.sdl.get_axis)(self.pad, axis) }
     }
 
@@ -708,6 +706,42 @@ impl Drop for Gamepad<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn xinput_profile_keys_ignore_only_the_player_name_crc() {
+        let xbox = 0x0300fa675e0400008e02000014017801_u128.to_be_bytes();
+        let gamesir = 0x0300fa6737350000c810000035017801_u128.to_be_bytes();
+        for (mut data, expected) in [
+            (xbox, "030000005e0400008e02000014017801"),
+            (gamesir, "0300000037350000c810000035017801"),
+        ] {
+            for crc in [0xfa67_u16, 0xba66, 0x7ba6, 0x3a64, 0] {
+                data[2..4].copy_from_slice(&crc.to_be_bytes());
+                assert_eq!(
+                    JoystickGuid { data }.profile_key().as_deref(),
+                    Some(expected)
+                );
+            }
+        }
+        let mut data = xbox;
+        data[15] = 2;
+        assert_ne!(
+            JoystickGuid { data }.profile_key(),
+            JoystickGuid { data: xbox }.profile_key()
+        );
+    }
+
+    #[test]
+    fn other_profile_keys_preserve_the_entire_guid() {
+        let mut data = 0x0300fa675e0400008e02000014017801_u128.to_be_bytes();
+        for signature in [0, b'h', b'g', b'r', b'w', b'v', b'?'] {
+            data[14] = signature;
+            let expected = format!("{:032x}", u128::from_be_bytes(data));
+            assert_eq!(JoystickGuid { data }.profile_key(), Some(expected));
+        }
+        assert_eq!(JoystickGuid { data: [0; 16] }.profile_key(), None);
+    }
+
     #[test]
     fn only_maps_xbox_interfaces_with_the_expected_layout() {
         let path = b"hid#vid_045e&pid_02ff&ig_00";

@@ -61,19 +61,54 @@ pub(crate) fn merge(current: &str, bytes: &[u8]) -> Result<(Value, bool), String
     let text = std::str::from_utf8(bytes)
         .map_err(|e| e.to_string())?
         .trim_start_matches('\u{feff}');
-    let src: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    let mut src: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
     if !src.is_object() || src.get("version").is_some_and(|v| v != 1) {
         return Err("Unsupported profile".into());
-    }
-    // Preserve intentional removals and implicit defaults in complete profiles.
-    if Profile::parse(text).is_ok() {
-        return Ok((src, false));
     }
     let mut out: Value = serde_json::from_str(current).map_err(|e| e.to_string())?;
     if !valid(&out) {
         return Err("Invalid draft".into());
     }
     let original = out.clone();
+    let mut copies = out
+        .as_object_mut()
+        .unwrap()
+        .remove("customizations")
+        .unwrap_or(json!({}));
+    let mut partial = false;
+    if let Some(incoming) = src.as_object_mut().unwrap().remove("customizations") {
+        if let Value::Object(entries) = incoming {
+            let mut probe: Value = serde_json::from_str(BASE).unwrap();
+            for (id, copy) in entries {
+                probe["customizations"] = json!({(&id): &copy});
+                if valid(&probe) {
+                    copies[id] = copy;
+                } else {
+                    partial = true;
+                }
+            }
+        } else {
+            partial = true;
+        }
+    }
+    // Complete defaults replace both binding maps, including deliberate omissions.
+    if valid(&src) {
+        out = src;
+    } else {
+        partial = true;
+        recover_defaults(&mut out, &src)?;
+    }
+    if copies.as_object().is_some_and(|map| !map.is_empty()) {
+        out["customizations"] = copies;
+    }
+    if partial && out == original {
+        return Err("No usable changes".into());
+    }
+    Profile::parse(&out.to_string())?;
+    Ok((out, partial))
+}
+
+fn recover_defaults(out: &mut Value, src: &Value) -> Result<(), String> {
     let base: Value = serde_json::from_str(BASE).unwrap();
     let fields = |paths: &[&'static str]| {
         paths
@@ -82,7 +117,7 @@ pub(crate) fn merge(current: &str, bytes: &[u8]) -> Result<(Value, bool), String
             .collect()
     };
     apply(
-        &mut out,
+        out,
         fields(&[
             "/name",
             "/pauseOnFullscreen",
@@ -147,17 +182,17 @@ pub(crate) fn merge(current: &str, bytes: &[u8]) -> Result<(Value, bool), String
             tuning.push((path, stick));
         }
     }
-    apply(&mut out, sticks);
+    apply(out, sticks);
     // A conflicting stick assignment must not discard a valid speed or dead zone.
     for (path, mut stick) in tuning {
         if let Some(side) = out.pointer(path).and_then(|v| v.get("stick")) {
             stick["stick"] = side.clone();
-            apply(&mut out, vec![(path, stick)]);
+            apply(out, vec![(path, stick)]);
         }
     }
     let shortcuts = fields(&["/desktop/toggle", "/shift/modifier", "/shift/enabled"]);
-    apply(&mut out, fields(&["/shift/keyboardKey"]));
-    apply(&mut out, shortcuts);
+    apply(out, fields(&["/shift/keyboardKey"]));
+    apply(out, shortcuts);
 
     if let Some(s) = src.get("foregroundSuspension").filter(|s| s.is_object()) {
         let mut section = out["foregroundSuspension"].clone();
@@ -180,7 +215,7 @@ pub(crate) fn merge(current: &str, bytes: &[u8]) -> Result<(Value, bool), String
         if section["executables"] == json!([]) {
             section["enabled"] = json!(false);
         }
-        apply(&mut out, vec![("/foregroundSuspension", section)]);
+        apply(out, vec![("/foregroundSuspension", section)]);
     }
     let profile = Profile::parse(&out.to_string())?;
     let dedicated = out["dedicatedSticks"] == true;
@@ -216,16 +251,56 @@ pub(crate) fn merge(current: &str, bytes: &[u8]) -> Result<(Value, bool), String
             bindings.insert(id.clone(), value.clone());
         }
     }
-    if out == original {
-        return Err("No usable changes".into());
-    }
-    Profile::parse(&out.to_string())?;
-    Ok((out, true))
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn copies_are_independent_and_import_replaces_only_matching_guids() {
+        let a = "00112233445566778899aabbccddeeff";
+        let b = "ff112233445566778899aabbccddeeff";
+        let mut doc: Value = serde_json::from_str(BASE).unwrap();
+        let mut copy = json!({"enabled":true, "desktop":doc["desktop"], "shift":doc["shift"]});
+        copy["shift"]["modifier"] = json!("pad:misc1");
+        doc["customizations"] = json!({(a):copy,(b):copy});
+        let saved = doc.to_string();
+        let profile = Profile::parse(&saved).unwrap();
+        let selected = profile.resolve(Some(a));
+        assert_eq!(
+            selected.controls[selected.shift.unwrap()],
+            Control::Pad("misc1".into())
+        );
+        assert_eq!(selected.pause_on_fullscreen, profile.pause_on_fullscreen);
+        assert_eq!(profile.active_key(None), None);
+        assert_eq!(profile.active_key(Some("unknown")), None);
+        let (legacy, partial) = merge(&saved, BASE.as_bytes()).unwrap();
+        assert!(!partial);
+        assert_eq!(legacy["customizations"], doc["customizations"]);
+        copy["enabled"] = json!(false);
+        copy["desktop"]["bindings"]
+            .as_object_mut()
+            .unwrap()
+            .remove("pad:a");
+        let input = json!({"customizations":{(a):copy}});
+        let (merged, _) = merge(&saved, input.to_string().as_bytes()).unwrap();
+        assert_eq!(merged["customizations"][a], copy);
+        assert_eq!(merged["customizations"][b], doc["customizations"][b]);
+        assert_eq!(
+            Profile::parse(&merged.to_string())
+                .unwrap()
+                .active_key(Some(a)),
+            None
+        );
+        doc["customizations"][a]["desktop"]["toggle"] = json!(["pad:a"]);
+        assert!(Profile::parse(&doc.to_string()).is_err());
+        let (repaired, partial) = merge(BASE, doc.to_string().as_bytes()).unwrap();
+        assert!(partial);
+        assert!(repaired["customizations"].get(a).is_none());
+        assert_eq!(repaired["customizations"][b], doc["customizations"][b]);
+    }
 
     #[test]
     fn keeps_current_values_for_invalid_or_absent_fields() {

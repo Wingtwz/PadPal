@@ -40,6 +40,7 @@ use crate::profile::MAX_PROFILE;
 const VERSION: u64 = 2;
 
 pub(crate) struct Status {
+    pub guid: Option<String>,
     pub manual: bool,
     pub effective: bool,
     pub shift: bool,
@@ -86,6 +87,7 @@ impl Drop for Queries {
 
 #[derive(Debug, PartialEq)]
 pub(crate) struct Staged {
+    expected_guid: Option<String>,
     temp: PathBuf,
     target: PathBuf,
     original: String,
@@ -102,6 +104,7 @@ impl Staged {
         ));
         let mut file = File::create_new(&temp).map_err(|_| "ERR_SAVE")?;
         let staged = Self {
+            expected_guid: None,
             temp,
             target: path.to_owned(),
             original: current.to_owned(),
@@ -113,6 +116,18 @@ impl Staged {
         result.map_err(|_| "ERR_SAVE")?;
         Ok(staged)
     }
+    // Older clients omit the field. An empty string explicitly targets no GUID.
+    pub(super) fn check_gamepad(&self, guid: Option<&str>) -> Result<(), &'static str> {
+        if self
+            .expected_guid
+            .as_deref()
+            .is_some_and(|id| id != guid.unwrap_or(""))
+        {
+            return Err("ERR_CONFLICT");
+        }
+        Ok(())
+    }
+
     pub(super) fn commit(self) -> Result<(), &'static str> {
         use std::os::windows::fs::OpenOptionsExt;
         use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_DELETE, FILE_SHARE_READ};
@@ -497,7 +512,11 @@ impl Server {
                                 Err("ERR_SAVE")
                             }
                             Some(path) => Staged::prepare(path, &self.profile, &profile.source)
-                                .map(|file| Query::Apply(Box::new(profile), file)),
+                                .map(|mut file| {
+                                    file.expected_guid =
+                                        request["guid"].as_str().map(str::to_owned);
+                                    Query::Apply(Box::new(profile), file)
+                                }),
                         },
                         Ok(profile) => Ok(Query::Validate(Box::new(profile))),
                         Err(error) => {
@@ -557,7 +576,7 @@ impl Server {
                             }
                         }
                         result["status"] = json!({"manual":status.manual,"effective":status.effective,"shift":status.shift,
-                        "suspended":status.reason.is_some(),"reason":status.reason,"device":status.device});
+                        "suspended":status.reason.is_some(),"reason":status.reason,"device":status.device,"guid":status.guid});
                         if let Some(id) = monitored {
                             selected = (!data.is_null()).then_some(id);
                         }
@@ -669,6 +688,7 @@ mod tests {
                 queries.poll(|_| {
                     (
                         Status {
+                            guid: None,
                             manual: true,
                             effective: false,
                             shift: false,

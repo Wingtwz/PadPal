@@ -43,6 +43,37 @@ public partial class MainWindow
         }
     }
 
+    // Measure both groups so long shortcuts, translations and the delete button
+    // can move the customization controls to a second line without clipping.
+    private sealed class LayerHeader : Panel
+    {
+        private const double GroupGap = 32, RowGap = 16;
+        private bool stacked;
+
+        protected override Size MeasureOverride(Size available)
+        {
+            foreach (UIElement child in Children) child.Measure(available);
+            var layer = Children[0].DesiredSize;
+            var custom = Children[1].DesiredSize;
+            double width = layer.Width + GroupGap + custom.Width;
+            stacked = width > available.Width;
+            return stacked
+                ? new Size(Math.Max(layer.Width, custom.Width), layer.Height + RowGap + custom.Height)
+                : new Size(width, Math.Max(layer.Height, custom.Height));
+        }
+
+        protected override Size ArrangeOverride(Size size)
+        {
+            var layer = Children[0].DesiredSize;
+            var custom = Children[1].DesiredSize;
+            Children[0].Arrange(new Rect(new Point(0, stacked ? 0 : (size.Height - layer.Height) / 2), layer));
+            Children[1].Arrange(new Rect(stacked
+                ? new Point(0, layer.Height + RowGap)
+                : new Point(size.Width - custom.Width, (size.Height - custom.Height) / 2), custom));
+            return size;
+        }
+    }
+
     private Grid Mapping()
     {
         var grid = new Grid();
@@ -78,9 +109,12 @@ public partial class MainWindow
             shortcut.Margin = new Thickness(14, 0, 0, 0);
             heading.Children.Add(shortcut);
         }
-        heading.Margin = new Thickness(0, 0, 0, 15);
-        DockPanel.SetDock(heading, Dock.Top);
-        canvas.Children.Add(heading);
+        FrameworkElement header = section != 3 && Preview.GamepadGuid != null
+            ? new LayerHeader { Children = { heading, CustomizationControls() } }
+            : heading;
+        header.Margin = new Thickness(0, 0, 0, 16);
+        DockPanel.SetDock(header, Dock.Top);
+        canvas.Children.Add(header);
         var view = new Viewbox { MinHeight = narrow ? 0 : 285, MaxHeight = diagramLimit, VerticalAlignment = VerticalAlignment.Center };
         diagram = view;
         var shortcuts = new Dictionary<PadControl, Button>();

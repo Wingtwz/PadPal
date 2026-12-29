@@ -38,18 +38,30 @@ To set the **Shift** modifier, open the modifier dialog, press an unassigned but
 
 Open **Desktop** or **Shift**, select a control on the gamepad diagram or under **Additional controls** and choose an action. Select **Save and apply** or press **Ctrl + S**.
 
-PadPal shows a matching diagram for recognized Xbox 360, Xbox One, Xbox Series X|S, Nintendo Switch Pro, DualShock 4 and DualSense controllers. Bindings follow button positions, so an action assigned to the bottom button appears on A on Xbox 360, Xbox One and Xbox Series X|S, B on Switch Pro and × on DualShock 4 and DualSense. Other controllers and connections that hide the model use a generic diagram that matches the selected theme.
+PadPal shows a matching diagram for supported Xbox, Nintendo Switch Pro, DualShock 4 and DualSense controllers. Other gamepads use a generic diagram. Assignments follow button positions. For example, the bottom button is **A** on Xbox, **B** on Switch Pro and **×** on PlayStation controllers.
 
-When your controller reports L4, R4, L5 or R5, they appear under **Additional controls** below the diagram. Their physical positions vary by controller. Press a button in **Gamepad** to see which label lights up.
+To identify an extra button, open **Gamepad** and press it to see which label lights up. In **Desktop** and **Shift**, look under **Additional controls** to see what each button does. Hover over a button to read the full action.
 
-In **Desktop** and **Shift**, each assigned additional button has a tinted background and shows its action for that layer underneath. Hover over the button to read the full action if the text is cut off.
+To temporarily turn either layer on or off, right-click the PadPal icon in the system tray and choose **Desktop layer** or **Shift layer**. If you prefer to use the tray for Desktop, choose **Remove shortcut** in the **Desktop shortcut** dialog.
 
-In **Gamepad**, the controller name includes the input API when available. `DirectInput?` indicates a probable match based on the device path and SDL identifier.
+### Customize controls for one gamepad
 
-To turn either layer on or off temporarily, right-click the PadPal icon in the system tray and select **Desktop layer** or **Shift layer**. This leaves your saved profile unchanged.
+PadPal uses the first active gamepad until it disconnects, then selects the next available one. Save your changes before switching gamepads. Switching configurations discards unsaved edits.
 
-Choose **General → Advanced → Import profile** to open a JSON file up to 256 KiB. A complete profile replaces your draft. Partial imports apply valid settings and keep current values for the rest. You can undo the import before saving.
+1. Make sure the gamepad you want to customize is active, then open **Desktop** or **Shift**.
+2. Turn on **Custom settings**. The first time, PadPal copies the saved defaults for both layers. If a shortcut uses a button your gamepad lacks, choose another shortcut or remove it.
+3. Adjust the controls and select **Save and apply**. For example, you can use Capture for Shift on one gamepad and Guide on another.
 
-Use **Repair profile** only if you trust the saved file. PadPal recovers valid settings, fills in defaults and replaces the file without keeping a backup. If the JSON cannot be parsed, PadPal uses the default profile.
+Turn off **Custom settings** to use or edit the shared defaults. Turn it back on to restore your saved controls. You can also edit the defaults with no gamepad connected. Full-screen and app-specific pause settings apply to all gamepads.
+
+If PadPal recognizes two gamepads as the same device, they share custom settings. If you switch between wired and wireless connections, you may need to set up the same gamepad twice.
+
+### Import and repair
+
+Choose **General → Advanced → Import profile** and select a JSON file up to 256 KiB. A complete profile replaces the defaults and global settings. A partial profile updates only the valid settings it contains.
+
+Importing replaces all custom settings for each gamepad in the file. Other gamepads keep their settings. You can undo the import before saving.
+
+Use **Repair profile** only if you trust the saved file. PadPal replaces the file without keeping a backup. It keeps valid settings and restores defaults for the rest. If PadPal cannot read the file, it restores the entire default profile.
 
 [Changelog](CHANGELOG.md)

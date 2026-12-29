@@ -86,10 +86,10 @@ public partial class MainWindow
         var vibration = Setting(T("Vibrate on toggle"), Preview.VibrateOnToggle,
             Editable ? enabled => Change(d => d.Edit(root => root["desktop"]!["vibrateOnToggle"] = enabled)) : null);
         var games = Setting(T("Pause in full screen"), Preview.PauseOnFullscreen,
-            Editable ? enabled => Change(d => d.Edit(root => root["pauseOnFullscreen"] = enabled)) : null);
+            Editable ? enabled => Change(d => d.EditDocument(root => root["pauseOnFullscreen"] = enabled)) : null);
         var browsers = Setting(T("Exclude browsers"), Preview.ExcludeBrowsers,
             Editable && Preview.PauseOnFullscreen
-                ? enabled => Change(d => d.Edit(root => root["excludeBrowsers"] = enabled)) : null);
+                ? enabled => Change(d => d.EditDocument(root => root["excludeBrowsers"] = enabled)) : null);
         var browserRow = Row(T("Exclude browsers"), browsers);
         browserRow.Margin = new Thickness(18, 0, 0, 0);
         browserRow.Opacity = browsers.IsEnabled ? 1 : .65;

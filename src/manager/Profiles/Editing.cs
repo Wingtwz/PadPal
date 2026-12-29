@@ -90,7 +90,7 @@ public partial class MainWindow
                 Feedback.Text = ExplainProfileError(error);
                 UpdateChanges();
                 RefreshCapture();
-            }), draft.Instance, draft.Revision));
+            }), draft.Instance, draft.Revision, agent!.Profile.GamepadGuid ?? ""));
     }
 
     private void ValidateDraft()
@@ -189,6 +189,55 @@ public partial class MainWindow
         return answer;
     }
 
+    private FrameworkElement CustomizationControls()
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        string label = T("Custom settings");
+        string help = T("Use separate Desktop and Shift settings for this gamepad. Turn this off to use the defaults without losing your settings.");
+        var toggle = Setting(label, Preview.ActiveKey != null, enabled => Customize(enabled));
+        toggle.Margin = new Thickness(10, 0, 0, 0);
+        AutomationProperties.SetHelpText(toggle, help);
+        row.ToolTip = new TextBlock { Text = help, TextWrapping = TextWrapping.Wrap, MaxWidth = 320 };
+        row.Children.Add(Label(label, 14, muted: true));
+        row.Children.Add(toggle);
+        if (Preview.HasCustomization)
+        {
+            string title = T("Delete custom settings");
+            var delete = CommandButton(title, () => Customize(null));
+            delete.Margin = new Thickness(12, 0, 0, 0);
+            delete.Padding = new Thickness(8, 6, 8, 6);
+            delete.ToolTip = title;
+            AutomationProperties.SetName(delete, title);
+            var icon = new System.Windows.Shapes.Path
+            {
+                Data = System.Windows.Media.Geometry.Parse("M1,4 H15 M5,4 V1 H11 V4 M3,4 L4,15 H12 L13,4 M6,7 V12 M10,7 V12"),
+                StrokeThickness = 1.4, Width = 16, Height = 16
+            };
+            icon.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "Ink");
+            delete.Content = icon;
+            row.Children.Add(delete);
+        }
+        row.IsEnabled = Editable && agent?.Apply == true && !Conflict;
+        return row;
+    }
+
+    private void Customize(bool? enabled)
+    {
+        var pad = agent?.Frame?.Devices.FirstOrDefault(p => p.Active);
+        if (!Editable || Conflict || agent?.Apply != true || pad?.Guid == null ||
+            pad.Guid != agent.Profile.GamepadGuid) { Navigate(section); return; }
+        if (enabled == null && Prompt(T("Delete custom settings"),
+            T("Delete the Desktop and Shift settings for this gamepad? The default settings will be used."),
+            ["Cancel", "Delete"]) != "Delete") return;
+        if (!Editable || agent?.Profile.GamepadGuid != pad.Guid || Conflict) return;
+        // Switching configurations discards pending edits. Deleting an inactive
+        // copy must not commit unrelated changes to the shared defaults.
+        bool keepDraft = enabled == null && agent.Profile.ActiveKey == null && draft!.Dirty;
+        if (!keepDraft) draft = new(agent);
+        Change(d => d.Customize(pad, enabled));
+        if (!keepDraft) SaveDraft();
+    }
+
     private Button ShortcutButton(bool shift, out Action<PadModel> update)
     {
         var button = CommandButton("", () => PickShortcut(shift), Editable);
@@ -248,7 +297,7 @@ public partial class MainWindow
         var answer = Prompt(shift ? T("Shift modifier") : T("Desktop shortcut"),
             shift ? T("Press an unassigned button on your gamepad. Hold it to activate Shift.") :
                 T("Choose one unassigned button or two buttons you can also use individually."),
-            shift ? ["Cancel", "Remove modifier", "OK"] : ["Cancel", "OK"], (_, box, _) =>
+            shift ? ["Cancel", "Remove modifier", "OK"] : ["Cancel", "Remove shortcut", "OK"], (_, box, _) =>
             {
                 var selection = Label("", 16, true);
                 var hint = Label("", 13, false, true);
@@ -345,7 +394,8 @@ public partial class MainWindow
                 box.Children.Add(slider);
             }, primaryButton: accept);
         if (!Editable) return;
-        if (answer == "Remove modifier")
+        if (answer == "Remove shortcut") Change(d => d.SetShortcut(false, [], holdMs));
+        else if (answer == "Remove modifier")
         {
             Change(d => d.Edit(root =>
             {

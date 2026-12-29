@@ -38,18 +38,30 @@ Para configurar el modificador de **Shift**, abre el diálogo del modificador, p
 
 Abre **Escritorio** o **Shift**, selecciona un control en el dibujo del mando o en **Controles adicionales** y elige una acción. Pulsa **Guardar y aplicar** o **Ctrl + S**.
 
-PadPal muestra el dibujo correspondiente cuando reconoce un mando Xbox 360, Xbox One, Xbox Series X|S, Nintendo Switch Pro, DualShock 4 o DualSense. Las asignaciones siguen la posición de los botones. Por ejemplo, la acción del botón inferior aparece en A en Xbox 360, Xbox One y Xbox Series X|S, en B en Switch Pro y en × en DualShock 4 y DualSense. Los demás mandos y las conexiones que ocultan el modelo usan un dibujo genérico que se adapta al tema elegido.
+PadPal muestra el dibujo correspondiente para los mandos compatibles de Xbox, Nintendo Switch Pro, DualShock 4 y DualSense. Para los demás usa un dibujo genérico. Las asignaciones siguen la posición de los botones. Por ejemplo, el botón inferior es **A** en Xbox, **B** en Switch Pro y **×** en los mandos de PlayStation.
 
-Los botones L4, R4, L5 y R5 que PadPal detecte aparecen en **Controles adicionales**, debajo del dibujo. Su ubicación física varía según el mando. En **Mando**, pulsa un botón para ver qué etiqueta se ilumina.
+Para identificar un botón adicional, abre **Mando** y púlsalo para ver qué etiqueta se ilumina. En **Escritorio** y **Shift**, consulta **Controles adicionales** para ver la acción de cada botón. Pasa el ratón sobre el botón para leer la acción completa.
 
-En **Escritorio** y **Shift**, los botones adicionales con asignación tienen el fondo resaltado y muestran debajo la acción de esa capa. Si el texto aparece cortado, pasa el ratón sobre el botón para leer la acción completa.
+Para activar o desactivar temporalmente una capa, haz clic derecho en el icono de PadPal de la bandeja del sistema y selecciona **Capa Escritorio** o **Capa Shift**. Si prefieres controlar Escritorio desde la bandeja, selecciona **Quitar atajo** en **Combinación de Escritorio**.
 
-En **Mando**, junto al nombre aparece la API de entrada cuando se puede identificar. `DirectInput?` indica una coincidencia probable según la ruta del dispositivo y el identificador de SDL.
+### Personalizar los controles de un mando
 
-Para activar o desactivar temporalmente una capa, haz clic derecho en el icono de PadPal de la bandeja del sistema y selecciona **Capa Escritorio** o **Capa Shift**. El perfil guardado se mantiene intacto.
+PadPal utiliza el primer mando activo hasta que se desconecta. Entonces selecciona el siguiente disponible. Guarda los cambios antes de cambiar de mando. Al cambiar de configuración se descartan los cambios sin guardar.
 
-En **General → Avanzado → Importar perfil**, elige un JSON de hasta 256 KiB. Un perfil completo sustituye el borrador. Si el archivo es parcial, se incorporan los ajustes válidos y se mantienen los valores actuales de los demás. Puedes deshacer la importación antes de guardar.
+1. Comprueba que el mando que quieres personalizar esté activo y abre **Escritorio** o **Shift**.
+2. Activa **Configuración personalizada**. La primera vez, PadPal copia la configuración predeterminada guardada de ambas capas. Si un atajo usa un botón que tu mando no tiene, elige otro atajo o quítalo.
+3. Ajusta los controles y pulsa **Guardar y aplicar**. Por ejemplo, puedes usar Captura como modificador de Shift en un mando y Guide en otro.
 
-Si aparece **Reparar perfil**, úsalo solo si confías en el archivo guardado. PadPal recupera los ajustes válidos, completa el resto con valores predeterminados y sustituye el archivo sin guardar una copia. Si el JSON no se puede interpretar, se usa el perfil predeterminado.
+Desactiva **Configuración personalizada** para usar o editar los ajustes predeterminados que comparten los mandos. Vuelve a activarla para recuperar tus controles. También puedes editar los ajustes predeterminados sin ningún mando conectado. Las opciones de pausa por pantalla completa y por aplicación se aplican a todos los mandos.
+
+Si PadPal reconoce dos mandos como el mismo dispositivo, ambos comparten la configuración personalizada. Si alternas entre la conexión por cable y la inalámbrica, puede que tengas que configurar el mismo mando dos veces.
+
+### Importar y reparar
+
+En **General → Avanzado → Importar perfil**, elige un archivo JSON de hasta 256 KiB. Un perfil completo sustituye la configuración predeterminada y los ajustes globales. Un perfil parcial solo actualiza los ajustes válidos que contiene.
+
+La importación sustituye toda la configuración personalizada de cada mando incluido en el archivo. Los demás mandos conservan sus ajustes. Puedes deshacer la importación antes de guardar.
+
+Usa **Reparar perfil** solo si confías en el archivo guardado. PadPal sustituye el archivo sin guardar una copia de seguridad. Conserva los ajustes válidos y restablece los demás a sus valores predeterminados. Si PadPal no puede leer el archivo, restaura todo el perfil predeterminado.
 
 [Historial de cambios (en inglés)](CHANGELOG.md)

@@ -212,7 +212,7 @@ public partial class MainWindow
                 Prompt(T(action), T("Connect the authorized editor to restore the profile."), ["Close"]);
                 return;
             }
-            if (Prompt(T(action), T("Appearance will reset immediately. The default profile will replace your draft. You can undo the profile change before saving."),
+            if (Prompt(T(action), T("Appearance will reset immediately. Restoring defaults removes all custom gamepad settings from the draft. You can undo this before saving."),
                 ["Cancel", "Reset"]) != "Reset") return;
             Change(d => d.RestoreBase(), rebuild: false);
             SavePreferences(preferences with { Theme = Themes[0].Name, CustomFont = true });

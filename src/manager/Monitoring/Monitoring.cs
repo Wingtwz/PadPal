@@ -67,7 +67,9 @@ public partial class MainWindow
 
     private void ShowAgent(AgentInfo? next, string error)
     {
-        bool rebuild = agent?.Instance != next?.Instance || agent?.Revision != next?.Revision;
+        bool changedPad = next != null && next.Profile.GamepadGuid != agent?.Profile.GamepadGuid;
+        bool changedTarget = next != null && draft != null && draft.AppliedKey != next.Profile.ActiveKey;
+        bool rebuild = changedPad || agent?.Instance != next?.Instance || agent?.Revision != next?.Revision;
         if (rebuild) unmappedButtons.Clear();
         else if (next?.Frame != null)
             foreach (var id in unmappedButtons.Keys.Where(id => !next.Frame.Devices.Any(d => d.Id == id)).ToArray())
@@ -83,9 +85,10 @@ public partial class MainWindow
             if (saved) savedUntil = Environment.TickCount64 + 5000;
             if (saving && next == null) Feedback.Text = T("No confirmation. The revision will be checked on reconnection.");
             if (next != null) saving = false;
-            if (saved || (draft?.Dirty != true && draft?.CanRedo != true))
+            if (saved || changedTarget || (draft?.Dirty != true && draft?.CanRedo != true))
                 draft = next == null ? null : new(next);
-            if (next == null && pick != null) dialog?.Close();
+            else if (changedPad) draft?.Retarget(next!.Profile.GamepadGuid);
+            if (changedTarget || changedPad || (next == null && pick != null)) dialog?.Close();
         }
         lastConnectionError = next == null ? error : null;
         if (next == null) failedAttempts++;

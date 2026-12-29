@@ -2,15 +2,20 @@
 
 ## [Unreleased]
 
+### Added
+
+- Use **Custom settings** to personalize Desktop and Shift controls for a specific gamepad without changing the shared defaults.
+
 ### Changed
 
-- Set the Shift modifier by pressing a button on your gamepad. Hold that button to activate Shift. If your profile used two buttons, the first now activates Shift and the second is free to reassign.
-- PadPal now automatically displays a custom diagram for supported controllers, matching each model’s shape, button layout and labels. The redesigned generic controller adapts to your theme.
-- All detected non-standard buttons appear under **Additional controls**. In Desktop and Shift, assigned buttons have a tinted background and show their action underneath.
+- Choose a single Shift modifier by pressing it on your gamepad. If your profile used two buttons, the first now activates Shift and you can reassign the second.
+- PadPal now shows the button layout and labels of supported gamepads. The redesigned generic diagram adapts to your theme.
+- **Additional controls** now lists all detected extra buttons and shows their assigned actions in Desktop and Shift.
 
 ### Fixed
 
-- The alternative keyboard key Shift modifier now works on the lock screen.
+- A missing stick or Desktop shortcut button no longer prevents PadPal from using the rest of the gamepad.
+- The optional keyboard key for activating Shift now works on the lock screen.
 
 ## [0.2.2] - 2026-12-23
 

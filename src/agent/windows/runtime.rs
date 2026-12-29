@@ -124,6 +124,8 @@ fn run_agent(
     let mut down = vec![false; profile.controls.len()];
     let mut desktop_down = down.clone();
     let mut keyboard_reserved = Vec::new();
+    let mut saved = profile.clone();
+    let mut active_key: Option<String> = None;
     let mut engine = Engine::new(profile);
     let mut keyboard = keyboard::Keyboard::default();
     let mut gamepad_filter = gamepad_filter::Filter::default();
@@ -297,7 +299,7 @@ fn run_agent(
                 rejected.clear();
                 retry_rejected = now + Duration::from_secs(8);
             }
-            match sdl.find_gamepad_with(&engine.profile, "*", &mut rejected, |message| {
+            match sdl.find_gamepad_with(&saved, "*", &mut rejected, |message| {
                 if service_stop.is_some() && discovery_reports.insert(message.to_owned()) {
                     event_log::event(114, false, message);
                 }
@@ -306,6 +308,29 @@ fn run_agent(
                 Err(error) => break Err(error),
             }
             next_discovery = now + Duration::from_secs(1);
+        }
+        let guid = device.as_ref().and_then(|pad| pad.guid.as_deref());
+        let next_key = saved.active_key(guid);
+        if active_key.as_deref() != next_key {
+            let selected = saved.resolve(guid);
+            if engine
+                .replace(Engine::new(&selected), &mut output, || Ok(()))
+                .is_err()
+            {
+                std::thread::sleep(Duration::from_millis(8));
+                continue;
+            }
+            active_key = next_key.map(str::to_owned);
+            down = vec![false; selected.controls.len()];
+            desktop_down = down.clone();
+            engine.desktop_on = selected.desktop_on_start;
+            engine.shift_on = selected.shift_enabled;
+            tray.set_desktop_enabled(engine.desktop_on);
+            tray.set_shift_enabled(selected.has_shift().then_some(engine.shift_on));
+            foreground.profile_changed(selected.pause_on_fullscreen);
+            editor_capture = None;
+            output.winlogon = None;
+            retry_secure = now;
         }
         if let Some(pad) = &device {
             pad.poll_rumble();
@@ -344,7 +369,7 @@ fn run_agent(
             retry_secure = now + Duration::from_secs(2);
         }
         if secure && output.winlogon.is_none() && now >= retry_secure {
-            // The profile can only change on Default. Bind one shortcut for
+            // Recreate the emitter on profile changes. Bind one shortcut for
             // this emitter's lifetime, never for a pre-login agent.
             let shortcut = engine
                 .profile
@@ -537,19 +562,26 @@ fn run_agent(
                         {
                             return Err("ERR_SESSION");
                         }
-                        let readers = device
-                            .as_ref()
-                            .map(|pad| pad.prepare(&candidate, |_| {}))
-                            .transpose()
-                            .map_err(|_| "ERR_DEVICE")?;
-                        let next = Engine::new(&candidate);
-                        let buttons = vec![false; candidate.controls.len()];
+                        let guid = device.as_ref().and_then(|pad| pad.guid.as_deref());
+                        staged.check_gamepad(guid)?;
+                        let selected = candidate.resolve(guid);
+                        let readers = device.as_ref().map(|pad| pad.prepare(&selected, |_| {}));
+                        let next = Engine::new(&selected);
+                        let buttons = vec![false; selected.controls.len()];
                         let desktop_buttons = buttons.clone();
                         editor_capture = None;
                         keyboard.close();
                         cursor.reset();
                         scroll.reset();
                         engine.replace(next, &mut output, || staged.commit())?;
+                        saved = *candidate;
+                        let next_key = saved.active_key(guid);
+                        if active_key.as_deref() != next_key {
+                            active_key = next_key.map(str::to_owned);
+                            engine.desktop_on = selected.desktop_on_start;
+                            engine.shift_on = selected.shift_enabled;
+                            tray.set_desktop_enabled(engine.desktop_on);
+                        }
                         tray.set_shift_enabled(
                             engine.profile.has_shift().then_some(engine.shift_on),
                         );
@@ -565,6 +597,7 @@ fn run_agent(
                     })();
                     return (
                         ipc::Status {
+                            guid: device.as_ref().and_then(|p| p.guid.clone()),
                             manual: engine.desktop_on,
                             effective: false,
                             shift: false,
@@ -586,6 +619,7 @@ fn run_agent(
                 }
                 (
                     ipc::Status {
+                        guid: device.as_ref().and_then(|p| p.guid.clone()),
                         manual: engine.desktop_on,
                         effective,
                         shift: normal && shift,
@@ -607,7 +641,7 @@ fn run_agent(
                             .as_ref()
                             .filter(|_| normal)
                             .map_or(serde_json::Value::Null, |pad| {
-                                serde_json::json!(pad.missing(&candidate))
+                                serde_json::json!(pad.missing(candidate.layers(pad.guid.as_deref())))
                             })
                     } else if normal {
                         monitor.query(

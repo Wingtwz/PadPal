@@ -7,9 +7,11 @@ namespace PadPal;
 internal sealed class ProfileDraft
 {
     private readonly List<AppliedProfile> history;
-    private readonly AppliedProfile original;
+    private AppliedProfile original;
+    private string? guid;
     private int index;
     internal AppliedProfile Current => history[index];
+    internal string? AppliedKey => original.ActiveKey;
     internal bool Dirty => Current.Json != original.Json;
     internal bool CanUndo => index > 0;
     internal bool CanRedo => index + 1 < history.Count;
@@ -25,22 +27,40 @@ internal sealed class ProfileDraft
 
     internal ProfileDraft(AppliedProfile profile)
     {
+        guid = profile.GamepadGuid;
         Source = profile.Json;
         original = Snapshot(JsonNode.Parse(Source)!.AsObject());
         history = [original];
     }
 
-    private static AppliedProfile Snapshot(JsonObject root)
+    private AppliedProfile Snapshot(JsonObject root)
     {
         // Keep Source intact for revision checks. Save legacy pairs as a single button.
         if (root["shift"]?["modifier"] is JsonArray buttons)
             root["shift"]!["modifier"] = buttons[0]!.GetValue<string>();
-        return AppliedProfile.Parse(JsonSerializer.SerializeToElement(root));
+        if (guid != null && root["customizations"]?[guid]?["shift"]?["modifier"] is JsonArray legacy)
+            root["customizations"]![guid]!["shift"]!["modifier"] = legacy[0]!.GetValue<string>();
+        return AppliedProfile.Parse(JsonSerializer.SerializeToElement(root), guid);
     }
 
     internal void Step(int delta) => index = Math.Clamp(index + delta, 0, history.Count - 1);
 
-    internal void Edit(Action<JsonObject> edit)
+    // Two gamepads using the default share the same unsaved edits.
+    internal void Retarget(string? next)
+    {
+        if (next == guid) return;
+        guid = next;
+        original = Snapshot(JsonNode.Parse(original.Json)!.AsObject());
+        for (int i = 0; i < history.Count; i++)
+            history[i] = Snapshot(JsonNode.Parse(history[i].Json)!.AsObject());
+    }
+
+    private JsonObject Layers(JsonObject root) => Current.ActiveKey is string key
+        ? root["customizations"]?[key]?.AsObject() ?? root : root;
+
+    internal void Edit(Action<JsonObject> edit) => EditDocument(root => edit(Layers(root)));
+
+    internal void EditDocument(Action<JsonObject> edit)
     {
         var root = JsonNode.Parse(Current.Json)!.AsObject();
         edit(root);
@@ -51,6 +71,45 @@ internal sealed class ProfileDraft
         if (history.Count > 64) history.RemoveAt(0);
         index = history.Count - 1;
     }
+
+    internal void Customize(GamepadInfo pad, bool? enabled) => EditDocument(root =>
+    {
+        if (guid == null || guid != pad.Guid || !pad.Active) throw new InvalidOperationException();
+        var copies = (root["customizations"] ??= new JsonObject()).AsObject();
+        if (enabled == null)
+        {
+            copies.Remove(guid);
+            if (copies.Count == 0) root.Remove("customizations");
+            return;
+        }
+        if (copies[guid] is not JsonObject copy)
+        {
+            if (!enabled.Value) throw new InvalidOperationException();
+            var desktop = root["desktop"]!.DeepClone().AsObject();
+            var shift = root["shift"]!.DeepClone().AsObject();
+            copy = new JsonObject { ["desktop"] = desktop, ["shift"] = shift,
+                ["dedicatedSticks"] = root["dedicatedSticks"]?.GetValue<bool>() ?? false };
+            var missing = pad.Missing.ToHashSet();
+            foreach (var layer in new[] { desktop, shift })
+                foreach (var code in missing) layer["bindings"]!.AsObject().Remove(code);
+            if (shift["modifier"] is JsonNode modifier && missing.Contains(modifier.GetValue<string>()))
+            {
+                shift.Remove("modifier");
+                if (shift["keyboardKey"] == null) shift["enabled"] = false;
+            }
+            if (desktop["toggle"]!.AsArray().Any(code => missing.Contains(code!.GetValue<string>())))
+                desktop["toggle"] = new JsonArray();
+            foreach (var role in new[] { "cursor", "scroll" })
+            {
+                if (desktop[role]?["stick"] is not JsonNode stick) continue;
+                if (!missing.Contains(stick.GetValue<string>() == "left" ? "LeftStick" : "RightStick")) continue;
+                desktop.Remove(role);
+                copy["dedicatedSticks"] = false;
+            }
+            copies[guid] = copy;
+        }
+        copy["enabled"] = enabled.Value;
+    });
 
     internal void SetShortcut(bool shift, IReadOnlyList<string> codes, int holdMs) => Edit(root =>
     {
@@ -73,7 +132,7 @@ internal sealed class ProfileDraft
     internal void Replace(AppliedProfile profile)
     {
         var settings = JsonNode.Parse(profile.Json)!.AsObject();
-        Edit(root =>
+        EditDocument(root =>
         {
             if (JsonNode.DeepEquals(root, settings)) return;
             root.Clear();
@@ -125,7 +184,8 @@ internal sealed class ProfileDraft
         }
         desktop[target] ??= JsonNode.Parse(AppliedProfile.Base.Json)!["desktop"]![target]!.DeepClone();
         desktop[target]!["stick"] = side;
-        if (desktop["cursor"] != null && desktop["scroll"] != null && JsonNode.Parse(Source)!["dedicatedSticks"]?.GetValue<bool>() == true)
+        if (desktop["cursor"] != null && desktop["scroll"] != null &&
+            Layers(JsonNode.Parse(original.Json)!.AsObject())["dedicatedSticks"]?.GetValue<bool>() == true)
             root["dedicatedSticks"] = true;
     });
 }

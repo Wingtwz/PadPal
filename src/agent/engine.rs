@@ -155,7 +155,8 @@ impl Engine {
         if suspended || !any {
             self.shortcut_latched = any;
         }
-        let chord = self.profile.toggle.iter().all(|&index| down[index]);
+        let chord =
+            !self.profile.toggle.is_empty() && self.profile.toggle.iter().all(|&index| down[index]);
         if self.shortcut_latched || !chord {
             self.shortcut_started = None;
         } else if now.duration_since(*self.shortcut_started.get_or_insert(now))
@@ -621,6 +622,32 @@ mod tests {
                 )
                 .0
         );
+    }
+
+    #[test]
+    fn empty_or_incomplete_desktop_shortcut_never_fires() {
+        for toggle in [r#"[]"#, r#"["button:0","button:1"]"#] {
+            let profile = Profile::parse(&format!(
+                r#"{{"version":1,"name":"Unavailable",
+                "desktop":{{"enabled":true,"toggle":{toggle},"bindings":{{}}}},
+                "shift":{{"enabled":false,"bindings":{{}}}}}}"#
+            ))
+            .unwrap();
+            let mut engine = Engine::new(&profile);
+            let mut output = Recording::default();
+            let start = Instant::now();
+            let mut down = vec![false; profile.controls.len()];
+            engine.update(&down, false, start, &mut output);
+            for ms in [10, 800, 2000] {
+                if ms > 0 && !down.is_empty() {
+                    down[0] = true;
+                }
+                assert_eq!(
+                    engine.update(&down, false, start + Duration::from_millis(ms), &mut output),
+                    (true, false)
+                );
+            }
+        }
     }
 
     #[test]

@@ -20,6 +20,7 @@ use windows_sys::Win32::{
 
 /// Exercise the production server without opening SDL, the service or Windows output.
 pub(crate) fn read_probe(test_name: Option<&str>) -> Result<(), String> {
+    const GUID: &str = "00112233445566778899aabbccddeeff";
     let profile = Profile::parse(
         include_str!("../../../../profiles/Base.json").trim_start_matches('\u{feff}'),
     )?;
@@ -37,6 +38,7 @@ pub(crate) fn read_probe(test_name: Option<&str>) -> Result<(), String> {
         use super::Query;
         use serde_json::json;
         queries.poll(|q| (super::Status {
+            guid: Some(GUID.into()),
             manual: false,
             effective: false,
             shift: false,
@@ -44,7 +46,7 @@ pub(crate) fn read_probe(test_name: Option<&str>) -> Result<(), String> {
             device: Some("Simulated G7".into()),
         },match q {
             Query::Validate(_)=>json!(["pad:misc1"]),
-            Query::Devices => json!([1,2].map(|id|json!({"id":id,"name":"Simulated G7","active":id==1,"kind":2,"buttons":12,"axes":6,"hats":1,"mapped":[0,1],"mappedAxes":[0,1,2,3,4,5],"rumble":id==1,"missing":["pad:misc1"]}))),
+            Query::Devices => json!([1,2].map(|id|json!({"id":id,"name":"Simulated G7","active":id==1,"guid":if id==1 {Some(GUID)} else {None},"kind":2,"buttons":12,"axes":6,"hats":1,"mapped":[0,1],"mappedAxes":[0,1,2,3,4,5],"rumble":id==1,"missing":["pad:misc1"]}))),
             Query::Monitor(id @ (1|2))=>json!({"id":id,"pressed":[id-1],"standard":[18000,0,0,0,0,0],"raw":[id-1],"values":[18000,0,0,0,-32768,-32768],"directions":[1]}),
             Query::Rumble(1)=>json!("accepted"),
             Query::Rumble(_)=>json!("unsupported"),
@@ -76,13 +78,15 @@ pub(crate) fn apply_probe(nonce: &str, pid: u32) -> Result<(), String> {
             queries.poll(|q| {
                 let mut data = serde_json::Value::Null;
                 if let super::Query::Apply(profile, staged) = q {
-                    let result =
-                        engine.replace(Engine::new(&profile), &mut output, || staged.commit());
+                    let result = staged.check_gamepad(None).and_then(|_| {
+                        engine.replace(Engine::new(&profile), &mut output, || staged.commit())
+                    });
                     data = serde_json::json!(result.err().unwrap_or("OK"));
                     deadline = Instant::now() + Duration::from_secs(4);
                 }
                 (
                     super::Status {
+                        guid: None,
                         manual: engine.desktop_on,
                         effective: false,
                         shift: false,

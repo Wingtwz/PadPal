@@ -294,6 +294,61 @@ if (args is ["--language"])
     return;
 }
 
+if (args is ["--profiles"])
+{
+    const string guid = "11112222333344445555666677778888";
+    const string other = "22223333444455556666777788889999";
+    AppliedProfile Read(string json, string? id)
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(json);
+        return AppliedProfile.Parse(doc.RootElement, id);
+    }
+    var pad = new GamepadInfo(1, "Gamepad", true, 1, 16, 6, 1, [], [], false,
+        ["pad:guide", "pad:back", "pad:paddle3", "RightStick"], Guid: guid);
+    var draft = new ProfileDraft(Read(AppliedProfile.Base.Json, guid));
+    draft.Bind(2, "R5", new PadAction("Keyboard", "K"));
+    var original = draft.Current;
+    draft.Customize(pad, true);
+    var custom = draft.Current;
+    if (custom.ActiveKey != guid || custom.Modifier != null || custom.ShiftEnabled ||
+        custom.Shortcut.Length != 0 || custom.Actions.ContainsKey((2,"R5")) ||
+        custom.Actions.ContainsKey((1,"RightStick")) || !custom.Actions.ContainsKey((1,"LeftStick")) ||
+        !custom.Actions.ContainsKey((2,"A")))
+        throw new InvalidDataException("Unsupported controls in new customization");
+    draft.SetShortcut(true, ["pad:misc1"], 700);
+    draft.Bind(1, "A", null);
+    draft.EditDocument(root => root["pauseOnFullscreen"] = false);
+    draft = new ProfileDraft(Read(draft.Current.Json, guid));
+    if (draft.Current.Modifier != "pad:misc1" || draft.Current.Actions.ContainsKey((1,"A")))
+        throw new InvalidDataException("Custom settings after reload");
+    var shared = Read(draft.Current.Json, other);
+    if (shared.HasCustomization || shared.Modifier != original.Modifier || shared.PauseOnFullscreen ||
+        !shared.Actions.ContainsKey((1,"A")) || !shared.Actions.ContainsKey((2,"R5")))
+        throw new InvalidDataException("Defaults changed when editing custom layers");
+    draft.Customize(pad, false);
+    draft.SetShortcut(false, [], 700);
+    draft.Bind(1, "A", new PadAction("Keyboard", "Z"));
+    draft.Retarget(other);
+    if (!draft.Dirty || draft.Current.HasCustomization || draft.Current.Actions[(1,"A")].Value != "Z")
+        throw new InvalidDataException("Shared draft lost");
+    draft.Retarget(guid);
+    draft.Customize(pad, true);
+    if (draft.Current.Actions.ContainsKey((1,"A"))) throw new InvalidDataException("Copy overwritten");
+    draft.Customize(pad, null);
+    if (draft.Current.HasCustomization || draft.Current.Json.Contains("customizations"))
+        throw new InvalidDataException("Stale customization");
+    draft.Customize(pad with { Missing = ["LeftStick","RightStick"] }, true);
+    if (draft.Current.Actions[(1,"A")].Value != "Z" || draft.Current.Shortcut.Length != 0 ||
+        draft.Current.Actions.Values.Any(a => a.Kind == "Stick"))
+        throw new InvalidDataException("Failed to recreate from latest default");
+    draft.Step(-1);
+    draft.Customize(pad with { Missing = [] }, true);
+    if (draft.Current.Actions.Values.Count(a => a.Kind == "Stick") != 2)
+        throw new InvalidDataException("Available sticks were dropped");
+    Console.WriteLine("PASS");
+    return;
+}
+
 if (args is ["--shortcuts"])
 {
     var draft = new ProfileDraft(AppliedProfile.Base);
@@ -451,6 +506,7 @@ if (args is ["--apply-temp"])
         ValidationRequest? request = null;
         using var finished = CancellationTokenSource.CreateLinkedTokenSource(limit.Token);
         bool stale = false;
+        bool wrongGamepad = false;
         try
         {
             await client.Watch(info =>
@@ -458,11 +514,17 @@ if (args is ["--apply-temp"])
                 instance ??= info.Instance;
                 if (info.CustomSdl != true || instance != info.Instance || info.Status.Manual || !info.Apply) throw new InvalidDataException();
                 Console.WriteLine($"PID {info.Pid} rev {info.Revision} Desktop {info.Status.Manual} A {info.Profile.Actions[(1,"A")].Value}");
-                if (info.Revision == 0 && pass == 0)
+                if (info.Revision == 0 && pass == 0 && !wrongGamepad)
+                    request = new(info.Profile.Json, (error, _) =>
+                    {
+                        if (error?.Contains("cambiado") != true) throw new InvalidDataException("Stale gamepad accepted");
+                        wrongGamepad = true;
+                    }, info.Instance, 0, "00112233445566778899aabbccddeeff");
+                else if (info.Revision == 0 && pass == 0)
                     request = new(info.Profile.Json.Replace("Enter","Esc"), (error, _) =>
                     {
                         if (error != null) throw new InvalidDataException(error);
-                    }, info.Instance, 0);
+                    }, info.Instance, 0, "");
                 else if (info.Revision != 1 || info.Profile.Actions[(1,"A")].Value != "Esc")
                     throw new InvalidDataException();
                 else if (pass == 0 && !stale)
@@ -502,7 +564,8 @@ for (int i = 0; i < 2; i++)
                 info.Status.Manual || !System.Text.Json.Nodes.JsonNode.DeepEquals(
                     System.Text.Json.Nodes.JsonNode.Parse(info.Profile.Json),
                     System.Text.Json.Nodes.JsonNode.Parse(AppliedProfile.Base.Json)) ||
-                info.Status.Device != "Simulated G7")
+                info.Status.Device != "Simulated G7" ||
+                info.Profile.GamepadGuid != "00112233445566778899aabbccddeeff")
                 throw new InvalidDataException("Unexpected probe state");
             Console.WriteLine($"{info.Instance} {info.Pid} {info.Sdl} {info.Status.Device}");
             if (++replies == 2) timeout.Cancel();
@@ -525,6 +588,7 @@ if (child != null)
             var frame = info.Frame!;
             if (frame.Devices.Length != 2 || frame.Sample == null || frame.Sample.Id != request.Selected ||
                 frame.Sample.Pressed.Single() != count || frame.Sample.Standard[0] != 18000 ||
+                frame.Devices[0].Guid != info.Profile.GamepadGuid ||
                 frame.Devices[count].Missing.Single() != "pad:misc1" ||
                 frame.Pulse != (count == 0 ? "accepted" : "unsupported") ||
                 info.Profile.Json != first!.Profile.Json)

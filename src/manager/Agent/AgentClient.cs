@@ -41,7 +41,7 @@ internal static class PadLabels
 
 internal sealed record GamepadInfo(uint Id, string Name, bool Active, int Kind, int Buttons, int Axes, int Hats,
     int[] Mapped, int[] MappedAxes, bool Rumble, string[] Missing, ushort Vendor = 0, ushort Product = 0,
-    string? Api = null)
+    string? Api = null, string? Guid = null)
 {
     public string DisplayName => string.IsNullOrWhiteSpace(Api) ? Name : $"{Name} · {Api}";
 
@@ -64,9 +64,9 @@ internal sealed record GamepadInfo(uint Id, string Name, bool Active, int Kind, 
 }
 internal sealed record GamepadSample(uint Id, int[] Pressed, short[] Standard, int[] Raw, short[] Values, int[] Directions);
 internal sealed record MonitorRequest(uint? Selected = null, bool Pulse = false, bool InventoryOnly = false, bool Capture = false);
-internal sealed record ValidationRequest(string Draft, Action<string?, string[]?> Complete, string? Instance = null, long? Revision = null);
+internal sealed record ValidationRequest(string Draft, Action<string?, string[]?> Complete, string? Instance = null, long? Revision = null, string? Guid = null);
 internal sealed record MonitorFrame(GamepadInfo[] Devices, GamepadSample? Sample, string? Pulse, string? Error = null);
-internal sealed record AgentStatus(bool Manual, bool Effective, bool Shift, bool Suspended, string? Reason, string? Device);
+internal sealed record AgentStatus(bool Manual, bool Effective, bool Shift, bool Suspended, string? Reason, string? Device, string? Guid = null);
 internal sealed record AgentInfo(string Instance, long Revision, int Pid, string Agent, string Sdl, string Mode,
     AgentStatus Status, AppliedProfile Profile, MonitorFrame? Frame = null, bool Editor = false, bool Apply = false, bool ProtectedDesktops = false, bool? CustomSdl = null, bool ProfileFallback = false, bool UnsafeCustomSdl = false);
 
@@ -161,13 +161,13 @@ internal sealed partial class AgentClient : IDisposable
     private sealed record Reply(int Version, int Id, string Instance, long Revision, int Pid, string Agent,
         string Sdl, string Mode, string Result, AgentStatus? Status = null, JsonElement Profile = default, JsonElement Data = default, string? Error = null, bool Editor = false, bool Apply = false, bool ManagedEditor = false, bool ProtectedDesktops = false, bool? CustomSdl = null, bool ProfileFallback = false, bool UnsafeCustomSdl = false);
 
-    private async Task<Reply> Request(string op, CancellationToken stop, uint? device = null, string? draft = null, bool capture = false, string? instance = null, long? revision = null)
+    private async Task<Reply> Request(string op, CancellationToken stop, uint? device = null, string? draft = null, bool capture = false, string? instance = null, long? revision = null, string? guid = null)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop);
         limit.CancelAfter(TimeSpan.FromSeconds(3));
         var token = limit.Token;
         int id = ++sequence;
-        var request = JsonSerializer.SerializeToUtf8Bytes(new { version = Version, id, op, device, draft, capture, instance, revision }, Wire);
+        var request = JsonSerializer.SerializeToUtf8Bytes(new { version = Version, id, op, device, draft, capture, instance, revision, guid }, Wire);
         if (request.Length > MaxFrameBytes) throw new InvalidDataException();
         byte[] prefix = new byte[4];
         BinaryPrimitives.WriteInt32LittleEndian(prefix, request.Length);
@@ -241,7 +241,7 @@ internal sealed partial class AgentClient : IDisposable
                 {
                     bool saving = check.Instance != null;
                     var result = await Request(saving ? "Apply" : "Validate", stop, draft: check.Draft,
-                        instance: check.Instance, revision: check.Revision);
+                        instance: check.Instance, revision: check.Revision, guid: check.Guid);
                     if (saving && result.Result == "OK")
                     {
                         if (result.Instance != hello.Instance || result.Revision != profile.Revision + 1)
@@ -302,6 +302,11 @@ internal sealed partial class AgentClient : IDisposable
             }
             else refresh = 0;
             reply ??= await Read("Status");
+            if (applied.GamepadGuid != reply.Status!.Guid)
+            {
+                applied = AppliedProfile.Parse(profile.Profile, reply.Status.Guid);
+                refresh = 0;
+            }
             publish(new(reply.Instance, reply.Revision, pid, reply.Agent, reply.Sdl, reply.Mode, reply.Status!, applied, frame, hello.Editor, hello.Apply, hello.ProtectedDesktops, hello.CustomSdl, hello.ProfileFallback, hello.UnsafeCustomSdl));
             await Task.Delay(command?.InventoryOnly == true ? 850 : frame?.Sample == null ? 400 : 12, stop);
         }
