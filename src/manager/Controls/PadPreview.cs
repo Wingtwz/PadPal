@@ -224,8 +224,8 @@ internal sealed partial class PadPreview : Canvas
         var label = action == null ? null : AddCallout(c, description, button, row, binding);
         void Update()
         {
-            bool active = pressed.Contains(c.Id) || binding == selected || button.IsMouseOver || label?.IsMouseOver == true;
-            bool down = pressed.Contains(c.Id);
+            bool down = !c.IsMovement && pressed.Contains(c.Id);
+            bool active = down || binding == selected || button.IsMouseOver || label?.IsMouseOver == true;
             face.Highlight(binding == selected, down, button.IsKeyboardFocused, active);
             if (down) button.SetResourceReference(Button.ForegroundProperty, "On");
             else button.Foreground = diagram.Ink(c.Id);
