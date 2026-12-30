@@ -6,6 +6,23 @@ namespace PadPal;
 
 internal sealed partial class PadPreview
 {
+    private static Point[] GenericRoute(PadControl c) => c.Id switch
+    {
+        "Guide" => [new(385, 123), new(348, 108), new(185, 108)],
+        "Back" => [new(342, 180), new(282, 120), new(185, 120)],
+        "Start" => [new(458, 180), new(528, 110), new(632, 110)],
+        "Y" => [new(575, 136), new(616, 126)],
+        "X" => [new(531, 181), new(548, 169), new(572, 169), new(593, 154), new(632, 154)],
+        "L3" => [new(219, 201), new(184, 222)],
+        "Capture" => [new(384, 221), new(326, 236), new(184, 236)],
+        "Up" => [new(314, 254), new(184, 254)],
+        "Left" => [new(286, 282), new(184, 282)],
+        "Down" => [new(314, 310), new(184, 310)],
+        "Right" => [new(353, 293), new(353, 329), new(332, 350), new(184, 350)],
+        "R3" => [new(501, 299), new(578, 358)],
+        _ => [new(c.X + (c.X <= 400 ? -1 : 1) * (c.Radius - 3), c.Y)]
+    };
+
     private Diagram GenericDiagram(ResourceDictionary resources)
     {
         // The preview has not joined the window's resource tree yet.

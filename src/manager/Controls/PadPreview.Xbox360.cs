@@ -6,6 +6,11 @@ namespace PadPal;
 
 internal sealed partial class PadPreview
 {
+    private Diagram Xbox360Diagram() => new(PadPalette.Ivory, Xbox360Layout, Xbox360Route, DrawXbox360,
+        Xbox360Ink, Xbox360Icon, Height: 496, LetterSize: 27, DrawKey: DrawXbox360Key,
+        LabelHeight: c => c.X <= 400 ? DefaultLabelHeight : 29,
+        ReserveRouteHeight: c => c.Id is "X" or "Y");
+
     private static PadControl Xbox360Layout(PadControl c) => c.Id switch
     {
         "Guide" => c with { Y = 170, Radius = 32 },
@@ -29,8 +34,8 @@ internal sealed partial class PadPreview
         "Guide" => [new(380,147), new(335,102), new(184,102)],
         "Back" => [new(329,165), new(276,112), new(184,112)],
         "Start" => [new(470,165), new(531,104), new(632,104)],
-        "Y" => [new(566,127), new(632,127)],
-        "X" => [new(529,167), new(544,156), new(632,156)],
+        "Y" => [new(564,123), new(602,123)],
+        "X" => [new(529,167), new(544,157), new(560,157), new(577,143)],
         "L3" => [new(223,188), new(184,211)],
         "Up" => [new(308,235), new(184,235)],
         "Left" => [new(280,263), new(184,263)],

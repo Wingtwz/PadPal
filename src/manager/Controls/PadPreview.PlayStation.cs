@@ -12,10 +12,6 @@ internal sealed partial class PadPreview
         "M16.25 14.4 Q21.3 12.45 26.85 14.25 C30.9 15.55 30.9 17.1 27.1 18.5 L16.25 22.35 " +
         "V19.35 L23.85 16.65 C25.5 16 24.15 15.4 22.35 15.55 Q21 15.6 19.9 16.05 L16.25 17.35Z");
 
-    private static readonly Geometry SenseGuideOutline = Geometry.Combine(PlayStationLogo,
-        PlayStationLogo.GetWidenedPathGeometry(new Pen(Brushes.Black, 2.7) { LineJoin = PenLineJoin.Round }),
-        GeometryCombineMode.Union, null);
-
     private static System.Windows.Shapes.Path? PlayStationIcon(string id) => id switch
     {
         "Y" => Icon("M13 2 L25 23 H1Z", 26, 26, 2.6),

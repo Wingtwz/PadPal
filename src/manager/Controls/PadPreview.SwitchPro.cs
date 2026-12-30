@@ -1,10 +1,23 @@
 using System.Windows;
 using System.Windows.Media;
+using Path = System.Windows.Shapes.Path;
 
 namespace PadPal;
 
 internal sealed partial class PadPreview
 {
+    private Diagram SwitchDiagram() => new(PadPalette.Graphite, SwitchLayout, SwitchRoute, DrawSwitch,
+        _ => Brushes.WhiteSmoke, SwitchIcon, LetterSize: 27, RowSpacing: 32,
+        LabelHeight: c => c.X <= 400 ? 32 : 27);
+
+    private static Path? SwitchIcon(string id) => id switch
+    {
+        "Back" => Icon("M2 9 H18"),
+        "Start" => Icon("M2 9 H18 M10 1 V17"),
+        "Capture" => Icon("M3 2 H17 V16 H3 Z"),
+        _ => DefaultIcon(id)
+    };
+
     private static PadControl SwitchLayout(PadControl c)
     {
         return c.Id switch
@@ -32,16 +45,16 @@ internal sealed partial class PadPreview
     private static Point[] SwitchRoute(PadControl c) => c.Id switch
     {
         "Back" => [new(314,132), new(276,112), new(184,112)],
-        "Start" => [new(488,131), new(521,109), new(632,109)],
-        "Guide" => [new(459,180), new(518,121), new(632,121)],
-        "Y" => [new(569,133), new(596,126), new(632,126)],
-        "X" => [new(531,174), new(559,174), new(588,146), new(632,146)],
+        "Start" => [new(488,131), new(538,81), new(632,81)],
+        "Guide" => [new(459,180), new(499,150), new(541,108), new(632,108)],
+        "Y" => [new(569,135), new(611,126)],
+        "X" => [new(531,174), new(543,166), new(563,166), new(582,152), new(616,152)],
         "L3" => [new(220,195), new(184,224)],
-        "Capture" => [new(345,190), new(301,217), new(271,232), new(184,232)],
-        "Up" => [new(307,226), new(184,248)],
-        "Left" => [new(276,255), new(184,278)],
-        "Down" => [new(307,284), new(184,292)],
-        "Right" => [new(346,265), new(346,293), new(328,309), new(184,309)],
+        "Capture" => [new(345,190), new(299,202), new(273,228), new(214,228)],
+        "Up" => [new(307,226), new(292,226), new(266,241), new(214,241)],
+        "Left" => [new(276,255), new(214,264)],
+        "Down" => [new(307,284), new(214,284)],
+        "Right" => [new(346,265), new(346,293), new(328,309), new(214,309)],
         "R3" => [new(500,276), new(578,338)],
         _ => [new(c.X + (c.X <= 400 ? -1 : 1) * (c.Radius - 2), c.Y)]
     };

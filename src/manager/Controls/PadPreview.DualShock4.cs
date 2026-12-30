@@ -6,6 +6,10 @@ namespace PadPal;
 
 internal sealed partial class PadPreview
 {
+    private Diagram DualShockDiagram() => new(PadPalette.JetBlack, DualShockLayout, DualShockRoute, DrawDualShock,
+        DualShockInk, PlayStationIcon, SplitDirections: true,
+        LabelHeight: c => c.X <= 400 ? DefaultLabelHeight : 34);
+
     private PadControl DualShockLayout(PadControl c)
     {
         return c.Id switch
@@ -32,15 +36,16 @@ internal sealed partial class PadPreview
     private static Point[] DualShockRoute(PadControl c) => c.Id switch
     {
         "Back" => [new(275,114), new(253,95), new(183,95)],
-        "Start" => [new(525,114), new(547,95), new(632,95)],
+        "Start" => [new(525,114), new(555,88), new(632,88)],
         "Touchpad" => [new(310,97), new(277,81), new(150,81)],
-        "Up" => [new(207,145), new(166,129)],
+        "Up" => [new(207,145)],
         "Left" => [new(173,182)],
-        "Right" => [new(261,193), new(246,220), new(232,237), new(169,237)],
-        "Down" => [new(206,221), new(174,222)],
-        "Guide" => [new(392,274), new(361,314), new(332,332), new(185,332)],
+        "Right" => [new(261,193), new(234,237), new(151,237)],
+        "Down" => [new(206,221), new(179,221)],
+        // Clear L3 even when Share and the touchpad push its label down.
+        "Guide" => [new(392,274), new(318,365), new(185,365)],
         "Y" => [new(598,130), new(632,119)],
-        "X" => [new(552,175), new(595,159), new(632,151)],
+        "X" => [new(552,175), new(595,159), new(632,156)],
         "L3" => [new(282,283), new(222,315)],
         "R3" => [new(518,283), new(578,315)],
         _ => [new(c.X + (c.X <= 400 ? -1 : 1) * (c.Radius - 2), c.Y)]

@@ -81,7 +81,8 @@ internal sealed partial class PadPreview : Canvas
     {
         Width = 800;
         this.model = model;
-        diagram = DiagramFor(model, resources);
+        diagram = DiagramFor(model, resources, id =>
+            profile.Actions.ContainsKey((section, id)) && controls.Any(c => c.Id == id));
         Height = diagram.Height;
         this.select = select;
         AutomationProperties.SetName(this, T("Gamepad"));
@@ -91,16 +92,36 @@ internal sealed partial class PadPreview : Canvas
         var rows = new Dictionary<PadControl, int>();
         foreach (var side in visible.Where(c => ActionFor(c) != null).GroupBy(c => c.X <= 400))
         {
-            var ordered = side.OrderBy(c => Route(c)[^1].Y).ToArray();
-            int spacing = ordered.Length > 11 ? 36 : 39;
-            int previous = -15;
+            var ordered = side.Select(c => (Control: c, Path: diagram.Route(c)))
+                .OrderBy(item => item.Path[^1].Y).ToArray();
+            // Adjacent label hit areas can differ in height.
+            int GapAbove(int i) => i == 0 ? CalloutHeight(ordered[0].Control) :
+                (CalloutHeight(ordered[i - 1].Control) + CalloutHeight(ordered[i].Control) + 1) / 2;
+            int spacing = diagram.RowSpacing ?? (ordered.Length > 11 ? 36 : 39);
+            // Reserve room above straight connectors so bent routes can fan upward.
+            var limits = new int[ordered.Length];
+            int limit = (int)Height - 36;
+            for (int i = ordered.Length - 1; i >= 0; i--)
+            {
+                var (control, path) = ordered[i];
+                // Keep the shoulder rows aligned even when the face buttons need more room.
+                if (control.Id is "LT" or "RT" or "LB" or "RB")
+                    limit = control.Y;
+                // Some bent routes also need space reserved above lower buttons.
+                else if (diagram.ReserveRouteHeight?.Invoke(control) == true)
+                    limit = Math.Min(limit, (int)path[^1].Y);
+                else if (path.Length == 1)
+                    limit = Math.Min(limit, (int)path[0].Y);
+                limits[i] = limit;
+                limit -= GapAbove(i);
+            }
+            int previous = -CalloutHeight(ordered[0].Control) / 2;
             for (int i = 0; i < ordered.Length; i++)
             {
-                var c = ordered[i];
-                int preferred = (int)Route(c)[^1].Y;
-                int last = (int)Height - 36 - (ordered.Length - i - 1) * spacing;
-                previous = Math.Min(last, Math.Max(preferred, previous + spacing));
-                rows.Add(c, previous);
+                var (control, path) = ordered[i];
+                int preferred = Math.Max((int)path[^1].Y, previous + spacing);
+                previous = Math.Max(previous + GapAbove(i), Math.Min(preferred, limits[i]));
+                rows.Add(control, previous);
             }
         }
         foreach (var control in visible)
@@ -126,38 +147,6 @@ internal sealed partial class PadPreview : Canvas
         SetTop(element, y);
         Children.Add(element);
     }
-
-    private static Path Icon(string data, double width = 20, double height = 18, double stroke = 1.7) => new()
-    {
-        Data = Geometry.Parse(data), StrokeThickness = stroke, StrokeLineJoin = PenLineJoin.Round,
-        StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
-        Width = width, Height = height, HorizontalAlignment = HorizontalAlignment.Center,
-        VerticalAlignment = VerticalAlignment.Center
-    };
-
-    private static Path? DefaultIcon(string id) => id switch
-    {
-        "Back" => Icon("M5 12 H1 V2 H14 V5 M6 6 H19 V16 H6 Z"),
-        "Guide" => Icon("M1 8 L10 1 L19 8 M3.5 6.5 V17 H8 V11 H12 V17 H16.5 V6.5"),
-        "Capture" => Icon("M2 9 V15 Q2 17 4 17 H16 Q18 17 18 15 V9 M10 12 V1 M6 5 L10 1 L14 5"),
-        _ => null
-    };
-
-    private static Path? SwitchIcon(string id) => id switch
-    {
-        "Back" => Icon("M2 9 H18"),
-        "Start" => Icon("M2 9 H18 M10 1 V17"),
-        "Capture" => Icon("M3 2 H17 V16 H3 Z"),
-        _ => DefaultIcon(id)
-    };
-
-    private static Path? XboxIcon(string id) => id switch
-    {
-        "Guide" => XboxLogo(),
-        "Capture" => Icon("M1 6 V10 H15 V6 M8 7 V1 M5 4 L8 1 11 4", 16, 11, 1.45),
-        "Start" => Icon("M2 4 H18 M2 9 H18 M2 14 H18"),
-        _ => DefaultIcon(id)
-    };
 
     internal static string ActionLabel(PadAction? action) =>
         action?.Kind == "Keyboard" ? AppliedProfile.KeyboardLabel(action.Value) : T(action?.Value ?? "Unassigned");
@@ -244,24 +233,7 @@ internal sealed partial class PadPreview : Canvas
     }
 
     // Exit the button cluster before fanning out to the dynamic label rows.
-    private Point[] Route(PadControl c) => diagram.Route(c);
-
-    private static Point[] GenericRoute(PadControl c) => c.Id switch
-    {
-        "Guide" => [new(385, 123), new(348, 108), new(185, 108)],
-        "Back" => [new(342, 180), new(274, 112), new(185, 112)],
-        "Start" => [new(458, 180), new(528, 110), new(632, 110)],
-        "Y" => [new(575, 136), new(596, 126), new(632, 126)],
-        "X" => [new(531, 181), new(548, 169), new(572, 169), new(593, 154), new(632, 154)],
-        "L3" => [new(219, 201), new(184, 222)],
-        "Capture" => [new(384, 221), new(326, 236), new(184, 236)],
-        "Up" => [new(314, 254), new(184, 254)],
-        "Left" => [new(286, 282), new(184, 282)],
-        "Down" => [new(314, 310), new(184, 310)],
-        "Right" => [new(353, 293), new(353, 329), new(332, 350), new(184, 350)],
-        "R3" => [new(501, 299), new(578, 358)],
-        _ => [new(c.X + (c.X <= 400 ? -1 : 1) * (c.Radius - 3), c.Y)]
-    };
+    private int CalloutHeight(PadControl c) => diagram.LabelHeight?.Invoke(c) ?? DefaultLabelHeight;
 
     private Canvas AddCallout(PadControl c, string value, Button target, int row, PadControl binding)
     {
@@ -287,14 +259,39 @@ internal sealed partial class PadPreview : Canvas
         var hitArea = new Border
         {
             Width = 116,
-            Height = 36,
+            Height = CalloutHeight(c),
             Background = Brushes.Transparent,
             Child = label
         };
         SetLeft(hitArea, left ? 0 : end + 7);
-        SetTop(hitArea, row - 18);
-        var points = new PointCollection(Route(c));
-        points.Add(new(left ? 136 : 664, row));
+        SetTop(hitArea, row - hitArea.Height / 2d);
+        var points = new PointCollection(diagram.Route(c));
+        if (diagram.AlignToRow?.Invoke(c, points[0], row) is Point bendPoint)
+            points = [points[0], bendPoint];
+        else if (c.Id == "L3")
+        {
+            // Extend the initial slope when nearby labels push the stick click down.
+            var origin = points[0];
+            var bend = points[1];
+            double slope = (bend.X - origin.X) / (bend.Y - origin.Y);
+            double x = bend.X + Math.Max(0, row - bend.Y) * slope;
+            points[1] = new(Math.Max(136, x), row);
+        }
+        else if (c.Id is "X" or "Y")
+        {
+            // End the diagonal at the actual label height. Keep X clear of B
+            // when a crowded layout pushes its label below the button cluster.
+            if (c.Id == "Y" && points.Count > 2)
+                points.RemoveAt(1);
+            if (points.Count > 3 && points[^2].Y == points[^1].Y && row <= points[^1].Y)
+                points.RemoveAt(points.Count - 1);
+            if (c.Id == "X" && row > points[^1].Y)
+                points.Add(new(664, row));
+            else
+                points[^1] = new(points[^1].X, row);
+        }
+        else
+            points.Add(new(left ? 136 : 664, row));
         points.Add(new(end, row));
         var line = new Polyline { Points = points, StrokeThickness = 1.1, Opacity = .8 };
         const double diameter = 5;

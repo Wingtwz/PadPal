@@ -5,6 +5,20 @@ namespace PadPal;
 
 internal sealed partial class PadPreview
 {
+    private Diagram DualSenseDiagram(Func<string, bool> assigned)
+    {
+        bool compact = !assigned("Back") && !assigned("Touchpad");
+        return new(PadPalette.White, DualSenseLayout, DualSenseRoute, DrawDualSense,
+            DualSenseInk, id => id == "Guide" ? null : PlayStationIcon(id), Height: 488,
+            SplitDirections: true, TouchSurface: SenseTouch, LightKeys: true,
+            LabelHeight: c => c.Id switch
+            {
+                "A" => 33,
+                "Up" or "Left" or "Down" or "Right" when compact => 27,
+                _ => DefaultLabelHeight
+            });
+    }
+
     private PadControl DualSenseLayout(PadControl c)
     {
         return c.Id switch
@@ -34,10 +48,10 @@ internal sealed partial class PadPreview
         "Back" => [new(262,123), new(229,105), new(162,105)],
         "Start" => [new(538,123), new(571,105), new(638,105)],
         "Touchpad" => [new(298,100), new(270,78), new(150,78)],
-        "Up" => [new(210,156), new(168,140)],
+        "Up" => [new(210,156)],
         "Left" => [new(180,193)],
         "Right" => [new(265,203), new(250,237), new(232,249), new(169,249)],
-        "Down" => [new(211,231), new(174,231)],
+        "Down" => [new(211,231), new(185,231)],
         "Guide" => [new(389,272), new(361,314), new(322,343), new(185,343)],
         "Capture" => [new(387,296), new(362,329), new(323,360), new(185,360)],
         "Y" => [new(593,141), new(632,131)],
@@ -58,8 +72,16 @@ internal sealed partial class PadPreview
         "M0 19 Q-1 6 13 5 Q110 -4 207 5 Q221 6 220 19 L204 99 Q199 122 174 122 " +
         "H46 Q21 122 16 99Z");
 
+    // The shared logo is initialized in another part of PadPreview.
+    private static readonly Lazy<Geometry> SenseGuideOutline = new(CreateSenseGuideOutline);
+
+    private static Geometry CreateSenseGuideOutline() => Geometry.Combine(PlayStationLogo,
+        PlayStationLogo.GetWidenedPathGeometry(new Pen(Brushes.Black, 2.7) { LineJoin = PenLineJoin.Round }),
+        GeometryCombineMode.Union, null);
+
     private static void DrawSenseGuide(DrawingContext dc, Point center, Brush accent, bool active, bool down, bool focused)
     {
+        var outline = SenseGuideOutline.Value;
         var bounds = PlayStationLogo.Bounds;
         dc.PushTransform(new TranslateTransform(center.X, center.Y));
         dc.PushTransform(new ScaleTransform(.94, .94));
@@ -67,10 +89,10 @@ internal sealed partial class PadPreview
 
         dc.PushTransform(new TranslateTransform(0, down ? .4 : 1.1));
         var shadow = Solid("08090C");
-        dc.DrawGeometry(shadow, new Pen(shadow, 1), SenseGuideOutline);
+        dc.DrawGeometry(shadow, new Pen(shadow, 1), outline);
         dc.Pop();
         var edge = Solid("090B10");
-        dc.DrawGeometry(edge, new Pen(edge, .8), SenseGuideOutline);
+        dc.DrawGeometry(edge, new Pen(edge, .8), outline);
         if (focused || active && !down)
         {
             var ring = new Pen(accent, 1.6)
@@ -78,7 +100,7 @@ internal sealed partial class PadPreview
                 LineJoin = PenLineJoin.Round,
                 DashStyle = focused ? new DashStyle(new double[] { 2.3, 1.7 }, 0) : DashStyles.Solid
             };
-            dc.DrawGeometry(null, ring, SenseGuideOutline);
+            dc.DrawGeometry(null, ring, outline);
         }
         if (!down)
         {

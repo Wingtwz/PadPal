@@ -1,10 +1,24 @@
 using System.Windows;
 using System.Windows.Media;
+using Path = System.Windows.Shapes.Path;
 
 namespace PadPal;
 
 internal sealed partial class PadPreview
 {
+    private Diagram XboxDiagram() => new(PadPalette.Charcoal, XboxLayout, XboxRoute, DrawXbox,
+        XboxInk, XboxIcon, Height: 496, LetterSize: 27, FlatGuide: true,
+        LabelHeight: c => c.X <= 400 ? DefaultLabelHeight : 32,
+        AlignToRow: (c, origin, row) => c.Id == "Start" ? new Point(origin.X + origin.Y - row, row) : null);
+
+    private static Path? XboxIcon(string id) => id switch
+    {
+        "Guide" => XboxLogo(),
+        "Capture" => Icon("M1 6 V10 H15 V6 M8 7 V1 M5 4 L8 1 11 4", 16, 11, 1.45),
+        "Start" => Icon("M2 4 H18 M2 9 H18 M2 14 H18"),
+        _ => DefaultIcon(id)
+    };
+
     private static PadControl XboxLayout(PadControl c) => c.Id switch
     {
         "LT" or "RT" => c with { X = c.Id == "LT" ? 251 : 549, Y = 19, HalfHeight = 13 },

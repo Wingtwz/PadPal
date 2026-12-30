@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using Path = System.Windows.Shapes.Path;
 
 namespace PadPal;
 
@@ -11,23 +12,39 @@ internal sealed partial class PadPreview
         Func<string, Brush> Ink, Func<string, System.Windows.Shapes.Path?> Icon,
         int Height = 462, int LetterSize = 26, int StickTravel = 6, bool FlatGuide = false, bool SplitDirections = false,
         Geometry? TouchSurface = null, bool LightKeys = false,
-        Func<DrawingContext, PadControl, Point, bool>? DrawKey = null);
+        Func<DrawingContext, PadControl, Point, bool>? DrawKey = null,
+        int? RowSpacing = null, Func<PadControl, int>? LabelHeight = null,
+        Func<PadControl, bool>? ReserveRouteHeight = null,
+        Func<PadControl, Point, int, Point?>? AlignToRow = null);
 
     private readonly Diagram diagram;
 
-    private Diagram DiagramFor(PadModel kind, ResourceDictionary resources) => kind switch
+    private const int DefaultLabelHeight = 35;
+
+    private Diagram DiagramFor(PadModel kind, ResourceDictionary resources, Func<string, bool> assigned) => kind switch
     {
-        PadModel.SwitchPro => new(PadPalette.Graphite, SwitchLayout, SwitchRoute, DrawSwitch,
-            _ => Brushes.WhiteSmoke, SwitchIcon, LetterSize: 27),
-        PadModel.Xbox360 => new(PadPalette.Ivory, Xbox360Layout, Xbox360Route, DrawXbox360,
-            Xbox360Ink, Xbox360Icon, Height: 496, LetterSize: 27, DrawKey: DrawXbox360Key),
-        PadModel.XboxOne or PadModel.XboxSeries => new(PadPalette.Charcoal, XboxLayout, XboxRoute, DrawXbox,
-            XboxInk, XboxIcon, Height: 496, LetterSize: 27, FlatGuide: true),
-        PadModel.DualShock4 => new(PadPalette.JetBlack, DualShockLayout, DualShockRoute, DrawDualShock,
-            DualShockInk, PlayStationIcon, SplitDirections: true),
-        PadModel.DualSense => new(PadPalette.White, DualSenseLayout, DualSenseRoute, DrawDualSense,
-            DualSenseInk, id => id == "Guide" ? null : PlayStationIcon(id), Height: 488, SplitDirections: true, TouchSurface: SenseTouch, LightKeys: true),
+        PadModel.SwitchPro => SwitchDiagram(),
+        PadModel.Xbox360 => Xbox360Diagram(),
+        PadModel.XboxOne or PadModel.XboxSeries => XboxDiagram(),
+        PadModel.DualShock4 => DualShockDiagram(),
+        PadModel.DualSense => DualSenseDiagram(assigned),
         _ => GenericDiagram(resources)
+    };
+
+    private static Path Icon(string data, double width = 20, double height = 18, double stroke = 1.7) => new()
+    {
+        Data = Geometry.Parse(data), StrokeThickness = stroke, StrokeLineJoin = PenLineJoin.Round,
+        StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+        Width = width, Height = height, HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Center
+    };
+
+    private static Path? DefaultIcon(string id) => id switch
+    {
+        "Back" => Icon("M5 12 H1 V2 H14 V5 M6 6 H19 V16 H6 Z"),
+        "Guide" => Icon("M1 8 L10 1 L19 8 M3.5 6.5 V17 H8 V11 H12 V17 H16.5 V6.5"),
+        "Capture" => Icon("M2 9 V15 Q2 17 4 17 H16 Q18 17 18 15 V9 M10 12 V1 M6 5 L10 1 L14 5"),
+        _ => null
     };
 
     private static SolidColorBrush Solid(string hex)
