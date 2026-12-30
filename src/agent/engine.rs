@@ -10,7 +10,6 @@ pub struct Engine {
     pub(crate) profile: Profile,
     pub desktop_on: bool,
     pub shift_on: bool,
-    pub shift_key_down: bool,
     previous: Vec<bool>,
     initialized: bool,
     shortcut_latched: bool,
@@ -29,7 +28,6 @@ impl Engine {
             profile: profile.clone(),
             desktop_on: profile.desktop_on_start,
             shift_on: profile.has_shift(),
-            shift_key_down: false,
             previous: vec![false; profile.controls.len()],
             initialized: false,
             shortcut_latched: false,
@@ -63,9 +61,7 @@ impl Engine {
     }
 
     pub fn shift_active(&self, down: &[bool]) -> bool {
-        self.shift_on
-            && ((self.profile.shift_key.is_some() && self.shift_key_down)
-                || self.profile.shift.is_some_and(|index| down[index]))
+        self.shift_on && self.profile.shift.is_some_and(|index| down[index])
     }
 
     fn release_inputs(&mut self, output: &mut impl Output) -> bool {
@@ -460,29 +456,19 @@ mod tests {
     }
 
     #[test]
-    fn keyboard_shift_is_an_alternative_to_the_button() {
+    fn legacy_keyboard_modifier_is_ignored() {
         let json = r#"{"version":1,"name":"Test",
             "desktop":{"enabled":false,"toggle":["button:0"],"bindings":{}},
             "shift":{"enabled":true,"keyboardKey":145,"modifier":"button:1","bindings":{
                 "button:3":{"type":"keyboard","keys":["Enter"],"mode":"hold"}}}}"#;
         let profile = Profile::parse(json).unwrap();
-        let mut engine = Engine::new(&profile);
-        let released = [false; 3];
-        assert!(!engine.shift_active(&released));
-        engine.shift_key_down = true;
-        assert!(engine.shift_active(&released));
-        engine.shift_key_down = false;
+        let engine = Engine::new(&profile);
+        assert!(!engine.shift_active(&[false; 3]));
         assert!(engine.shift_active(&[false, true, false]));
-        assert!(!engine.shift_active(&released));
         let only = json.replace(r#""modifier":"button:1","#, "");
         let profile = Profile::parse(&only).unwrap();
-        assert!(profile.has_shift() && profile.control_is_needed(1, false));
-        let mut engine = Engine::new(&profile);
-        engine.shift_key_down = true;
-        assert!(engine.shift_active(&[false; 2]));
-        engine.shift_on = false;
-        assert!(!engine.shift_active(&[false; 2]));
-        assert!(Profile::parse(&only.replace("145", "255")).is_err());
+        assert!(!profile.has_shift());
+        assert!(!profile.control_is_needed(1, false));
     }
 
     #[test]

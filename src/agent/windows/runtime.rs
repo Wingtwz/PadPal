@@ -329,8 +329,6 @@ fn run_agent(
             tray.set_shift_enabled(selected.has_shift().then_some(engine.shift_on));
             foreground.profile_changed(selected.pause_on_fullscreen);
             editor_capture = None;
-            output.winlogon = None;
-            retry_secure = now;
         }
         if let Some(pad) = &device {
             pad.poll_rumble();
@@ -369,13 +367,7 @@ fn run_agent(
             retry_secure = now + Duration::from_secs(2);
         }
         if secure && output.winlogon.is_none() && now >= retry_secure {
-            // Recreate the emitter on profile changes. Bind one shortcut for
-            // this emitter's lifetime, never for a pre-login agent.
-            let shortcut = engine
-                .profile
-                .shift_key
-                .filter(|_| seen_default && engine.shift_on);
-            match winlogon_emitter::Emitter::start(shortcut) {
+            match winlogon_emitter::Emitter::start() {
                 Ok(emitter) => output.winlogon = Some(emitter),
                 Err(error) => {
                     event_log::event(
@@ -426,16 +418,6 @@ fn run_agent(
         if let Some(pad) = device.as_ref() {
             pad.read(&mut down);
         }
-        let key = engine
-            .profile
-            .shift_key
-            .filter(|_| engine.shift_on && input_ready && device.is_some() && !keyboard.is_open());
-        let desktop_shift = gamepad_filter.shift_key(normal || locked_app, key);
-        let unlock_shift = output
-            .winlogon
-            .as_mut()
-            .is_some_and(|emitter| emitter.shift_active(locked && key.is_some()));
-        engine.shift_key_down = desktop_shift || unlock_shift;
         let mut shift = locked_app && input_ready && engine.shift_active(&down);
         if device.is_some() && lock_screen {
             engine.reset(&mut output);

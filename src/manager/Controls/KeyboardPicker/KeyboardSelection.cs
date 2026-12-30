@@ -1,33 +1,27 @@
 namespace PadPal;
 
-internal enum KeyboardPickerMode { SingleKey, Combination }
-
-internal sealed class KeyboardSelection(KeyboardPickerMode mode)
+internal sealed class KeyboardSelection
 {
     private static readonly string[] Modifiers = ["Win", "Ctrl", "Alt", "AltGr", "Shift"];
     private readonly List<string> selected = [];
     private readonly HashSet<string> pinned = [];
-    internal bool Single => mode == KeyboardPickerMode.SingleKey;
-    internal int? Vk { get; private set; }
     internal string Value => string.Join("+", selected);
     internal const int MaxKeys = 5;
     internal bool LimitReached { get; private set; }
-    internal bool CanAccept => Single || selected.Count is > 0 and <= MaxKeys;
+    internal bool CanAccept => selected.Count is > 0 and <= MaxKeys;
     internal bool HasModifier(string name) => selected.Contains(name);
-    internal bool Highlight(KeyboardKey key) => Single ? Vk == key.Vk : selected.Contains(key.Name);
+    internal bool Highlight(KeyboardKey key) => selected.Contains(key.Name);
 
     internal void Clear()
     {
         LimitReached = false;
         pinned.Clear();
         selected.Clear();
-        Vk = null;
     }
 
-    internal void Initialize(IEnumerable<KeyboardKey> keys, string? value, int? vk)
+    internal void Initialize(IEnumerable<KeyboardKey> keys, string? value)
     {
         Clear();
-        if (Single) { Vk = vk; return; }
         foreach (var token in (value ?? "").Split('+', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
         {
             // Keep the original order, including OEM keys absent from the current layout.
@@ -54,7 +48,6 @@ internal sealed class KeyboardSelection(KeyboardPickerMode mode)
 
     internal void Click(KeyboardKey key)
     {
-        if (Single) { Vk = key.Vk; return; }
         if (selected.Remove(key.Name)) pinned.Remove(key.Name);
         else if (selected.Count < MaxKeys) { Add(key.Name); pinned.Add(key.Name); }
         else { LimitReached = true; return; }
@@ -63,7 +56,6 @@ internal sealed class KeyboardSelection(KeyboardPickerMode mode)
 
     internal void Physical(int vk, IEnumerable<int> held)
     {
-        if (Single) { Vk = vk; return; }
         // Replace the previous physical chord, retaining keys explicitly added by mouse.
 
         var names = held.Append(vk).Select(KeyboardLayout.Name).OfType<string>().Distinct().ToList();

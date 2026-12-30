@@ -35,7 +35,6 @@ pub struct Profile {
     pub controls: Vec<Control>,
     pub toggle: Vec<usize>,
     pub toggle_hold_ms: u64,
-    pub shift_key: Option<u16>,
     pub shift: Option<usize>,
     pub desktop: HashMap<usize, Action>,
     pub shift_map: HashMap<usize, Action>,
@@ -105,8 +104,6 @@ struct Desktop {
 #[derive(Deserialize)]
 struct Shift {
     modifier: Option<Modifier>,
-    #[serde(rename = "keyboardKey")]
-    keyboard_key: Option<u16>,
     bindings: Entries<Binding>,
 }
 
@@ -225,10 +222,6 @@ fn default_true() -> bool {
 }
 
 pub const MAX_PROFILE: usize = 256 * 1024;
-
-pub(crate) fn valid_shift_key(vk: u16) -> bool {
-    matches!(vk, 0x08..=0x09 | 0x0c..=0x0d | 0x13..=0x14 | 0x1b | 0x20..=0x28 | 0x2c..=0x2e | 0x30..=0x39 | 0x41..=0x5a | 0x5d | 0x60..=0x87 | 0x90..=0x91 | 0xa0..=0xb7 | 0xba..=0xc0 | 0xdb..=0xdf | 0xe2)
-}
 
 // Read one extra byte to distinguish an exact fit from a truncated profile.
 pub(crate) fn read_profile(reader: impl Read) -> io::Result<Vec<u8>> {
@@ -360,9 +353,6 @@ impl Profile {
         if !(300..=2000).contains(&desktop.toggle_hold_ms) {
             return Err("Desktop hold time must be between 300 and 2000 ms.".into());
         }
-        if shift.keyboard_key.is_some_and(|vk| !valid_shift_key(vk)) {
-            return Err("Invalid Shift keyboard key.".into());
-        }
         let mut profile = Self {
             source: String::new(),
             customizations: HashMap::new(),
@@ -373,7 +363,6 @@ impl Profile {
             controls: vec![],
             toggle: vec![],
             toggle_hold_ms: desktop.toggle_hold_ms,
-            shift_key: shift.keyboard_key,
             shift: None,
             desktop: HashMap::new(),
             shift_map: HashMap::new(),
@@ -438,13 +427,12 @@ impl Profile {
     }
 
     pub fn has_shift(&self) -> bool {
-        self.shift_key.is_some() || self.shift.is_some()
+        self.shift.is_some()
     }
 
     pub fn control_is_needed(&self, index: usize, available_shift: bool) -> bool {
         self.desktop.contains_key(&index)
             || self.toggle.contains(&index)
-            || (self.shift_key.is_some() && self.shift_map.contains_key(&index))
             || (available_shift
                 && (self.shift == Some(index) || self.shift_map.contains_key(&index)))
     }

@@ -190,7 +190,6 @@ fn recover_defaults(out: &mut Value, src: &Value) -> Result<(), String> {
         }
     }
     let shortcuts = fields(&["/desktop/toggle", "/shift/modifier"]);
-    apply(out, fields(&["/shift/keyboardKey"]));
     apply(out, shortcuts);
 
     if let Some(s) = src.get("foregroundSuspension").filter(|s| s.is_object()) {

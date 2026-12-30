@@ -21,9 +21,9 @@ internal sealed class KeyboardPicker : UserControl
     internal event Action? Changed;
     private readonly CheckBox extras = new() { VerticalAlignment = VerticalAlignment.Center };
 
-    internal KeyboardPicker(KeyboardPickerMode mode, string? value, int? vk)
+    internal KeyboardPicker(string? value)
     {
-        Selection = new(mode);
+        Selection = new();
 
         var panel = new StackPanel();
         Content = panel;
@@ -47,7 +47,7 @@ internal sealed class KeyboardPicker : UserControl
         extras.Checked += (_, _) => Expand(true);
         extras.Unchecked += (_, _) => Expand(false);
         Rebuild();
-        Selection.Initialize(keys, value, vk);
+        Selection.Initialize(keys, value);
         Update();
     }
 
@@ -77,7 +77,7 @@ internal sealed class KeyboardPicker : UserControl
                 Focusable = false, ToolTip = Describe(key)
                     + (key.Shift == null ? "" : "   ·   Shift  " + key.Shift)
                     + (key.AltGr == null ? "" : "   ·   AltGr  " + key.AltGr),
-                IsEnabled = key.Vk != 0 && (!Selection.Single || key.Vk is not (91 or 92))
+                IsEnabled = key.Vk != 0
             };
             AutomationProperties.SetName(button, Describe(key));
             Canvas.SetLeft(button, key.X * Unit + 2.5);
@@ -110,10 +110,6 @@ internal sealed class KeyboardPicker : UserControl
         return key.Label.Replace('\n', ' ');
     }
 
-    internal static string KeyLabel(int vk) =>
-        KeyboardLayout.Build(Localization.English).FirstOrDefault(k => k.Vk == vk) is { } key
-            ? Describe(key) : KeyInterop.KeyFromVirtualKey(vk).ToString();
-
     internal void Clear() { Selection.Clear(); Update(); }
 
     private readonly List<int> pressed = [];
@@ -124,7 +120,7 @@ internal sealed class KeyboardPicker : UserControl
         if (e.IsRepeat) return;
         var physical = e.Key == Key.System ? e.SystemKey : e.Key;
         int vk = KeyInterop.VirtualKeyFromKey(physical);
-        if (KeyboardLayout.Name(vk) == null || (Selection.Single && vk is 91 or 92))
+        if (KeyboardLayout.Name(vk) == null)
         {
             preview.Text = T("Unsupported key. Press another key.");
             return;
@@ -149,9 +145,7 @@ internal sealed class KeyboardPicker : UserControl
             button.SetResourceReference(ForegroundProperty, selected && !button.IsMouseOver ? "On" : "Ink");
             button.SetResourceReference(BorderBrushProperty, selected ? "Accent" : "Rule");
         }
-        string text = Selection.Single
-            ? Selection.Vk is int vk ? (keys.FirstOrDefault(k => k.Vk == vk) is { } current ? Describe(current) : KeyLabel(vk)) : T("Off")
-            : string.Join(" + ", Selection.Value.Split('+', StringSplitOptions.RemoveEmptyEntries)
+        string text = string.Join(" + ", Selection.Value.Split('+', StringSplitOptions.RemoveEmptyEntries)
                 .Select(name => keys.FirstOrDefault(k => k.Name == name) is { } key ? Describe(key) : name));
         preview.Text = T("Selection") + "   " + (text.Length == 0 ? "—" : text);
         if (Selection.LimitReached) preview.Text += "   ·   " + T("Maximum 5 keys. Remove a key to add another.");
@@ -161,11 +155,11 @@ internal sealed class KeyboardPicker : UserControl
 
 public partial class MainWindow
 {
-    private KeyboardSelection? PickKeys(Window owner, KeyboardPickerMode mode, string? value = null, int? vk = null)
+    private KeyboardSelection? PickKeys(Window owner, string? value = null)
     {
-        var picker = new KeyboardPicker(mode, value, vk);
+        var picker = new KeyboardPicker(value);
         var panel = new StackPanel { Margin = new Thickness(24) };
-        string title = mode == KeyboardPickerMode.SingleKey ? T("Shift key") : T("Capture shortcut");
+        string title = T("Capture shortcut");
         var window = new Window
         {
             Owner = owner, Title = title, ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.CenterOwner,
@@ -177,9 +171,7 @@ public partial class MainWindow
         };
         window.Resources.MergedDictionaries.Add(Resources);
         panel.Children.Add(Label(title, 20, true));
-        var hint = Label(T(mode == KeyboardPickerMode.SingleKey
-            ? "Click or press one key. Clear the selection to disable it."
-            : "Click to select or deselect up to 5 keys, or press them together on your keyboard."), 14);
+        var hint = Label(T("Click to select or deselect up to 5 keys, or press them together on your keyboard."), 14);
         hint.Margin = new Thickness(0, 6, 0, 20);
         panel.Children.Add(hint);
         panel.Children.Add(picker);

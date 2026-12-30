@@ -140,18 +140,11 @@ if (args is ["--keyboard-picker"])
         if ((handle & 0xffff) == 0x0c0a) Check(Key(192).Label == "Ñ" && input.Iso);
         Check(KeyboardLayout.Build(english, input, true).Any(k => k.X == 1.25 && k.Y == 4.3));
         Check(!KeyboardLayout.Build(english, input, false).Any(k => k.X == 1.25 && k.Y == 4.3));
-        var retained = new KeyboardSelection(KeyboardPickerMode.Combination);
-        retained.Initialize(KeyboardLayout.Build(english, input, false), "Ctrl+Oem102", null);
+        var retained = new KeyboardSelection();
+        retained.Initialize(KeyboardLayout.Build(english, input, false), "Ctrl+Oem102");
         Check(retained.Value == "Ctrl+Oem102");
         Check(layout.All(k => k.X + k.Width <= 22.71 && k.Y + k.Height <= 7.61));
-        var single = new KeyboardSelection(KeyboardPickerMode.SingleKey);
-        single.Click(Key(144));
-        Check(single.Vk == 144 && single.Highlight(Key(144)));
-        single.Physical(27, []);
-        Check(single.Vk == 27 && !single.Highlight(Key(144)));
-        single.Clear();
-        Check(single.Vk == null && single.CanAccept);
-        var chord = new KeyboardSelection(KeyboardPickerMode.Combination);
+        var chord = new KeyboardSelection();
         chord.Click(Key(162));
         chord.Physical(67, []);
         Check(chord.Value == "Ctrl+C");
@@ -161,7 +154,7 @@ if (args is ["--keyboard-picker"])
         Check(chord.Value == "C");
         chord.Physical(135, [160, 162]);
         Check(chord.Value == "Ctrl+Shift+F24");
-        chord.Initialize(layout, "Ctrl+NumLock", null);
+        chord.Initialize(layout, "Ctrl+NumLock");
         Check(chord.Highlight(Key(144)) && chord.Value == "Ctrl+NumLock");
         chord.Clear();
         Check(!chord.CanAccept);
@@ -176,7 +169,7 @@ if (args is ["--keyboard-picker"])
         Check(chord.Value == "Ctrl+A+B");
         chord.Physical(113, [112, 113]);
         Check(chord.Value == "F1+F2");
-        chord.Initialize(layout, "Ctrl+A+B+VolumeUp", null);
+        chord.Initialize(layout, "Ctrl+A+B+VolumeUp");
         Check(chord.Value == "Ctrl+A+B+VolumeUp");
         chord.Clear();
         foreach (int vk in new[] { 162, 65, 66, 67, 68, 69 }) chord.Click(Key(vk));
@@ -188,7 +181,7 @@ if (args is ["--keyboard-picker"])
         chord.Physical(68, [162, 65, 66, 67]);
         chord.Physical(69, [162, 65, 66, 67, 68]);
         Check(chord.LimitReached && chord.Value == "Ctrl+A+B+C+D");
-        chord.Initialize(layout, "Ctrl+A+B+C+D+E", null);
+        chord.Initialize(layout, "Ctrl+A+B+C+D+E");
         Check(!chord.CanAccept && chord.Value == "Ctrl+A+B+C+D+E");
         chord.Click(Key(69));
         Check(chord.CanAccept && !chord.LimitReached);
@@ -278,10 +271,9 @@ if (args is ["--language"])
         Expect(T("PadPal license"), "PadPal license", "Licencia de PadPal");
         Expect(T("Source code on GitHub"), "Source code on GitHub", "Código fuente en GitHub");
         Expect(T("Open licenses folder"), "Open licenses folder", "Abrir carpeta de licencias");
-        Expect(T("Enable the Desktop layer when PadPal starts."),
-            "Enable the Desktop layer when PadPal starts.", "Activa la capa Escritorio al iniciar PadPal.");
-        Expect(T("Use the Shift layer while holding its modifier."),
-            "Use the Shift layer while holding its modifier.", "Usa la capa Shift mientras mantienes pulsado su modificador.");
+        Expect(T("Enable layer when PadPal starts"), "Enable layer when PadPal starts", "Activar la capa al iniciar PadPal");
+        Expect(T("Import profile"), "Import profile", "Importar perfil");
+        Expect(T("Capture shortcut"), "Capture shortcut", "Capturar combinación");
         Expect(T("Run the PadPal installer to install or repair the Windows service."),
             "Run the PadPal installer to install or repair the Windows service.",
             "Ejecuta el instalador de PadPal para instalar o reparar el servicio de Windows.");
@@ -352,11 +344,17 @@ if (args is ["--profiles"])
     draft.SetShortcut(true, ["pad:misc1"], 700);
     draft.Bind(1, "A", null);
     draft.EditDocument(root => root["pauseOnFullscreen"] = false);
+    var old = System.Text.Json.Nodes.JsonNode.Parse(draft.Current.Json)!;
+    old["customizations"]![guid]!["shift"]!["keyboardKey"] = 144;
+    draft = new ProfileDraft(Read(old.ToJsonString(), guid));
+    if (draft.Dirty)
+        throw new InvalidDataException("Legacy custom Shift key");
     draft = new ProfileDraft(Read(draft.Current.Json, guid));
     if (draft.Current.Modifier != "pad:misc1" || draft.Current.Actions.ContainsKey((1,"A")))
         throw new InvalidDataException("Custom settings after reload");
     var saved = System.Text.Json.Nodes.JsonNode.Parse(draft.Current.Json)!;
-    if (saved["future"]?.GetValue<string>() != "preserved" ||
+    if (saved["customizations"]?[guid]?["shift"]?["keyboardKey"]?.GetValue<int>() != 144 ||
+        saved["future"]?.GetValue<string>() != "preserved" ||
         saved["desktop"]?["cursor"]?["future"]?.GetValue<int>() != 42 ||
         saved["shift"]?["enabled"]?.GetValue<bool>() != false)
         throw new InvalidDataException("Unknown settings lost after reload");
@@ -412,6 +410,7 @@ if (args is ["--shortcuts"])
 
     var legacy = System.Text.Json.Nodes.JsonNode.Parse(profile.Json)!;
     legacy["shift"]!["modifier"] = new System.Text.Json.Nodes.JsonArray("pad:guide", "button:43");
+    legacy["shift"]!["keyboardKey"] = 144;
     var loaded = AppliedProfile.Parse(System.Text.Json.JsonSerializer.SerializeToElement(legacy));
     var migrated = new ProfileDraft(loaded);
     if (loaded.Modifier != "pad:guide" || loaded.IsReserved("button:43") ||
@@ -419,7 +418,8 @@ if (args is ["--shortcuts"])
         throw new InvalidDataException("Legacy Shift modifier");
     migrated.SetShortcut(false, ["button:43"], 850);
     using var saved = System.Text.Json.JsonDocument.Parse(migrated.Current.Json);
-    if (saved.RootElement.GetProperty("shift").GetProperty("modifier").GetString() != "pad:guide" ||
+    if (saved.RootElement.GetProperty("shift").GetProperty("keyboardKey").GetInt32() != 144 ||
+        saved.RootElement.GetProperty("shift").GetProperty("modifier").GetString() != "pad:guide" ||
         AppliedProfile.Parse(saved.RootElement).Shortcut.Single() != "button:43")
         throw new InvalidDataException("Legacy Shift round trip");
     Console.WriteLine("PASS");

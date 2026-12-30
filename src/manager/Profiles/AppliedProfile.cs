@@ -48,7 +48,6 @@ internal sealed class AppliedProfile
     internal required bool DesktopOnStart { get; init; }
     internal bool PauseOnFullscreen { get; init; }
     internal bool ExcludeBrowsers { get; init; } = true;
-    internal int? ShiftKey { get; init; }
     internal string? Modifier { get; init; }
     internal string[] ShortcutCodes(bool shift) => shift ? (Modifier == null ? [] : [Modifier]) : Shortcut;
     internal required string[] Shortcut { get; init; }
@@ -148,7 +147,6 @@ internal sealed class AppliedProfile
             DesktopOnStart = desktop.GetProperty("enabled").GetBoolean(),
             PauseOnFullscreen = root.TryGetProperty("pauseOnFullscreen", out var games) && games.GetBoolean(),
             ExcludeBrowsers = !root.TryGetProperty("excludeBrowsers", out var browsers) || browsers.GetBoolean(),
-            ShiftKey = shift.TryGetProperty("keyboardKey", out var keyCode) ? keyCode.Deserialize<int?>() : null,
             Modifier = !shift.TryGetProperty("modifier", out var modifier) || modifier.ValueKind == JsonValueKind.Null
                 ? null : modifier.ValueKind == JsonValueKind.Array
                     ? modifier[0].GetString() : modifier.GetString(),

@@ -411,7 +411,7 @@ public partial class MainWindow
                 {
                     if (kind == "Keyboard")
                     {
-                        if (PickKeys(this, KeyboardPickerMode.Combination) is { } result)
+                        if (PickKeys(this) is { } result)
                         {
                             bool media = AppliedProfile.MediaKeys.Values.Contains(result.Value);
                             Bind(new("Keyboard", result.Value, media ? "Tap" : "Hold"));
@@ -431,7 +431,7 @@ public partial class MainWindow
                 Field(T("Key"));
                 var key = CommandButton("", () =>
                 {
-                    if (PickKeys(this, KeyboardPickerMode.Combination, action.Value) is { } result)
+                    if (PickKeys(this, action.Value) is { } result)
                         Bind(action with { Value = result.Value });
                 }, Editable);
                 string shortcut = AppliedProfile.KeyboardLabel(action.Value);

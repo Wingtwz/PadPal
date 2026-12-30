@@ -9,14 +9,13 @@
 ### Changed
 
 - Pause or resume Desktop and Shift from the system tray. The layer switches have been removed. Set Desktop startup behavior in **General**. Shift now works whenever a modifier is assigned, even if previously disabled.
-- Choose a single Shift modifier by pressing it on your gamepad. If your profile used two buttons, the first now activates Shift and you can reassign the second.
+- Choose a single Shift modifier by pressing it on your gamepad. Keyboard keys no longer activate Shift and PadPal no longer blocks them. If your profile used two buttons, the first now activates Shift and you can reassign the second.
 - PadPal now shows the button layout and labels of supported gamepads. The redesigned generic diagram adapts to your theme.
 - **Additional controls** now lists all detected extra buttons and shows their assigned actions in Desktop and Shift.
 
 ### Fixed
 
 - A missing stick or Desktop shortcut button no longer prevents PadPal from using the rest of the gamepad.
-- The optional keyboard key for activating Shift now works on the lock screen.
 
 ## [0.2.2] - 2026-12-23
 
