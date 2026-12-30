@@ -8,7 +8,7 @@
 </h1>
 
 <p align="center">
-  <strong>Control Windows from the couch with your gamepad.</strong>
+  <strong>Control your PC with the same controller you use for gaming.</strong>
 </p>
 
 <p align="center">
@@ -20,7 +20,7 @@
 
 <p align="center"><strong>English</strong> · <a href="README.es.md">Español</a></p>
 
-Playing PC games on the living room TV? With PadPal, you can close a window, search for a video, or launch another game without putting down your gamepad to reach for the mouse.
+Playing PC games on the living room TV? With PadPal, you can sign in to Windows, close a window, search for a video, or launch another game without putting down your gamepad to reach for the mouse.
 
 [Download PadPal for Windows x64](https://github.com/Wingtwz/PadPal/releases/latest) · [Changelog](CHANGELOG.md)
 
@@ -61,7 +61,7 @@ Choose an `SDL3.dll` file for Windows x64 from a trusted source. To switch back 
 2. Run the installer and approve the Windows administrator prompt.
 3. Connect your gamepad, open **PadPal** from the Start menu, and move the left stick. The pointer should follow along.
 
-To use your gamepad on the Windows sign-in screen, turn on **General → Start with Windows**.
+**From the moment you turn on your PC.** Turn on **General → Start with Windows** to use your gamepad on the lock screen, sign in, and respond to User Account Control (UAC) prompts.
 
 ## Default controls
 
@@ -115,7 +115,7 @@ Use **Repair profile** only if you trust the saved file. PadPal replaces the fil
 
 ## About the project
 
-I started PadPal as a personal project to solve a simple problem. I wanted to control my PC from the couch with the gamepad I already owned, but none of the apps I tried supported it.
+I started PadPal as a personal project to solve a simple problem. I wanted to control my PC from the couch with the gamepad I already owned, but none of the apps I tried supported it. My goal was to use the gamepad as soon as I turned on my PC, without having to reach for the keyboard and mouse to sign in, respond to a Windows prompt, or launch a game.
 
 That’s why, from the start, I’ve made it a priority to support as many different gamepads as possible and let people tailor the controls to the way they use their computers.
 

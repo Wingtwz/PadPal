@@ -8,7 +8,7 @@
 </h1>
 
 <p align="center">
-  <strong>Controla Windows con el mando desde el sofá.</strong>
+  <strong>Controla tu PC con el mismo mando con el que juegas.</strong>
 </p>
 
 <p align="center">
@@ -20,7 +20,7 @@
 
 <p align="center"><a href="README.md">English</a> · <strong>Español</strong></p>
 
-¿Juegas en el PC desde el sofá? Con PadPal puedes cerrar una ventana, buscar un vídeo o abrir otro juego sin dejar el mando para ir a por el ratón.
+¿Juegas en el PC desde el sofá? Con PadPal puedes iniciar sesión en Windows, cerrar una ventana, buscar un vídeo o abrir otro juego sin dejar el mando para ir a por el ratón.
 
 [Descargar PadPal para Windows x64](https://github.com/Wingtwz/PadPal/releases/latest) · [Historial de cambios en inglés](CHANGELOG.md)
 
@@ -61,7 +61,7 @@ Elige un archivo `SDL3.dll` para Windows x64 de una fuente de confianza. Para vo
 2. Ejecuta el instalador y acepta la solicitud de permisos de administrador de Windows.
 3. Conecta el mando, abre **PadPal** desde el menú Inicio y mueve el stick izquierdo. El puntero debería seguir el movimiento del stick.
 
-Si quieres usar el mando desde la pantalla de inicio de sesión, activa **General → Iniciar con Windows**.
+**Desde que enciendes el PC.** Activa **General → Iniciar con Windows** para usar el mando en la pantalla de bloqueo, iniciar sesión y responder a los avisos del Control de cuentas de usuario (UAC).
 
 ## Controles predeterminados
 
@@ -115,7 +115,7 @@ Usa **Reparar perfil** solo si confías en el archivo guardado. PadPal sustituye
 
 ## Proyecto
 
-PadPal nació como un proyecto personal a raíz de un problema bastante sencillo. Quería controlar mi PC desde el sofá con el mando que ya tenía, pero ninguna de las aplicaciones que probé era compatible con él.
+PadPal nació como un proyecto personal a raíz de un problema bastante sencillo. Quería controlar mi PC desde el sofá con el mando que ya tenía, pero ninguna de las aplicaciones que probé era compatible con él. Mi intención era poder utilizarlo desde el momento en que encendía el ordenador, sin tener que recurrir al teclado y al ratón para iniciar sesión, aceptar un aviso de Windows o abrir un juego.
 
 Por eso, desde el principio, una de mis prioridades ha sido ofrecer compatibilidad con la mayor variedad posible de mandos y permitir que cada persona adapte los controles a su manera de usar el ordenador.
 
