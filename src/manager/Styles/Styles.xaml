@@ -40,6 +40,10 @@
   M 50,27 A 11,11 0 0 1 61,38 V 49 A 11,11 0 0 1 39,49 V 38 A 11,11 0 0 1 50,27 Z
   M 50,34 V 40
  </Geometry>
+    <Viewbox x:Key="AppMarkView" x:Shared="False" Width="28" Height="28">
+     <Path Width="64" Height="64" Data="{StaticResource AppMark}" Stroke="{DynamicResource Ink}"
+           StrokeThickness="4.3" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+    </Viewbox>
  <Geometry x:Key="Gamepad">M8 5h8q4-1 5 4l2 8q0 5-5 1l-2-2H8l-2 2q-5 4-5-1l2-8q1-5 5-4zM5 10h5M7.5 7.5v5M16 11h.5M18 8h.5</Geometry>
  <Style x:Key="Icon" TargetType="Path">
   <Setter Property="Width" Value="24"/><Setter Property="Height" Value="24"/>

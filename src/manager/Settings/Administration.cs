@@ -75,10 +75,10 @@ public partial class MainWindow
         return Card(T("Startup and permissions"), rows.ToArray());
     }
 
-    private Border LibraryCard()
+    private Border LibraryCard(Action<Action> runAfterClose)
     {
         var rows = new List<UIElement>();
-        rows.Add(Row(agent?.Sdl ?? T("No active version"), CommandButton(T("Select…"), SelectLibrary),
+        rows.Add(Row(agent?.Sdl ?? T("No active version"), CommandButton(T("Select…"), () => runAfterClose(SelectLibrary)),
             agent?.UnsafeCustomSdl == true ? T("Custom SDL permissions have changed. Select a trusted DLL or use the bundled SDL to discard the unsafe copy.") : agent?.CustomSdl switch
             {
                 true => T("An external SDL is in use. You can choose another x64 SDL3.dll."),
@@ -87,8 +87,7 @@ public partial class MainWindow
             }));
         if (File.Exists(SdlCheck.Bundled) && (agent?.CustomSdl != false || agent.UnsafeCustomSdl))
             rows.Add(CommandButton(T("Use bundled SDL"),
-                () => InspectLibrary(SdlCheck.Bundled)));
-        if (!string.IsNullOrEmpty(notice)) rows.Add(Label(T(notice), 14));
+                () => runAfterClose(() => InspectLibrary(SdlCheck.Bundled))));
         return Card("SDL3", rows.ToArray());
     }
 
@@ -163,19 +162,31 @@ public partial class MainWindow
 
     private void Advanced()
     {
-        bool import = false;
-        string action = Prompt(T("Local settings and diagnostics"),
+        Action? pending = null;
+        string action = Prompt(T("Advanced"),
             $"{T("Account preferences")}\n{LocalSettings.FileName}\n\n" +
+            $"{T("Manager")} {CurrentVersion}\n" +
             (agent == null ? T("Disconnected from the agent.") :
-            $"{agent.Sdl} · PID {agent.Pid} · {T("Revision")} {agent.Revision}\n{agent.Status.Device ?? T("No gamepad")}\n{(agent.Apply ? T("Direct editing") : T("Read only"))}"),
+            $"{T("Agent")} {agent.Agent} · {agent.Sdl}\nPID {agent.Pid} · {T("Revision")} {agent.Revision}\n{T("Instance")} {agent.Instance}\n{agent.Status.Device ?? T("No gamepad")}\n{(agent.Apply ? T("Direct editing") : T("Read only"))}"),
             ["Reset", "Restart service", "Close"], (popup, box, _) =>
             {
-                var importButton = CommandButton("Import profile", () => { import = true; popup.Close(); });
-                importButton.Margin = new Thickness(0, 0, 0, 6);
+                void RunAfterClose(Action command)
+                {
+                    pending = command;
+                    popup.Close();
+                }
+                var importButton = CommandButton("Import profile", () => RunAfterClose(ImportProfile));
+                importButton.Margin = new Thickness(0, 0, 0, 8);
                 box.Children.Add(importButton);
                 box.Children.Add(Label(T("Load a JSON file into the draft. Review or undo the changes before saving."), 14));
+                if (StartupMode != null)
+                {
+                    var library = LibraryCard(RunAfterClose);
+                    library.Margin = new Thickness(0, 16, 0, 0);
+                    box.Children.Add(library);
+                }
             }, separateLastAction: true);
-        if (import) { ImportProfile(); return; }
+        if (pending != null) { pending(); return; }
         if (action == "Reset")
         {
             if (!Editable || agent?.Apply != true)

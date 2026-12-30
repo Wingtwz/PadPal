@@ -31,10 +31,13 @@ public partial class MainWindow
         return page;
     }
 
-    private Border Card(string heading, params UIElement[] rows)
+    private Border Card(string heading, params UIElement[] rows) =>
+        Card(heading.Length > 0 ? Label(heading, 18.5, true) : null, rows);
+
+    private Border Card(UIElement? heading, params UIElement[] rows)
     {
         var stack = new StackPanel();
-        if (heading.Length > 0) stack.Children.Add(Label(heading, 18.5, true));
+        if (heading != null) stack.Children.Add(heading);
         double gap = shortWindow ? 11 : 14;
         for (int i = 0; i < rows.Length; i++)
         {
@@ -68,7 +71,7 @@ public partial class MainWindow
         return row;
     }
 
-    private DockPanel General()
+    private (Grid Grid, StackPanel Left, StackPanel Right) SettingsColumns()
     {
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition());
@@ -81,6 +84,12 @@ public partial class MainWindow
         Grid.SetRow(right, compact ? 1 : 0);
         grid.Children.Add(left);
         grid.Children.Add(right);
+        return (grid, left, right);
+    }
+
+    private DockPanel General()
+    {
+        var (grid, left, right) = SettingsColumns();
         var mode = StartupMode;
         left.Children.Add(ServiceCard(mode));
         var startup = Setting(T("Enable layer when PadPal starts"), Preview.DesktopOnStart,
@@ -100,7 +109,15 @@ public partial class MainWindow
             Row(T("Vibrate on toggle"), vibration),
             Row(T("Pause in full screen"), games, T("Shift remains available.")),
             browserRow));
-        left.Children.Add(UpdateCard());
+        var advanced = new List<UIElement>
+        {
+            Row(T("Advanced"), CommandButton(T("Options    ›"), Advanced),
+                T("Local settings and diagnostics"))
+        };
+        if (mode != null && agent?.UnsafeCustomSdl == true)
+            advanced.Add(Label(T("Custom SDL permissions have changed. Open Advanced to review SDL3."), 14));
+        if (!string.IsNullOrEmpty(notice)) advanced.Add(Label(T(notice), 14));
+        left.Children.Add(Card("", advanced.ToArray()));
 
         var appearance = new StackPanel();
         appearance.Children.Add(Label(T("Theme")));
@@ -140,8 +157,7 @@ public partial class MainWindow
         languageRow.Margin = new Thickness(0, 14, 0, 0);
         appearance.Children.Add(languageRow);
         right.Children.Add(Card(T("Appearance"), appearance));
-        if (mode != null) right.Children.Add(LibraryCard());
-        right.Children.Add(Card("", Row(T("Advanced"), CommandButton(T("Options    ›"), Advanced), T("Local settings and diagnostics"))));
+        right.Children.Add(UpdateCard());
         return SettingsPage(grid);
     }
 
@@ -185,25 +201,43 @@ public partial class MainWindow
 
     private DockPanel About()
     {
-        var stack = new StackPanel();
-        stack.Children.Add(Card(ProductInfo.Name,
-            Label($"{T("Manager")} {CurrentVersion} · Windows x64 · {T("JSON profile v1")}"),
-            Label(T("Ctrl + S   Save and apply     ·     Ctrl + Z   Undo     ·     Ctrl + Y   Redo"), 14)));
-        stack.Children.Add(Card(T("Agent status"), Label(agent == null
-            ? T("Offline. Check the library and service in General.")
-            : $"{T("Agent")} {agent.Agent} · PID {agent.Pid} · {agent.Sdl} · {T("Revision")} {agent.Revision}\n" +
-              $"{(agent.Mode == "service" ? T("Windows service") : T("Manual startup"))} · {(agent.Apply ? T("Direct editing") : T("Read only"))}\n" +
-              $"{T("Instance")} {agent.Instance}")));
+        static DockPanel Detail(string name, string value) => Row(T(name), Label(value, muted: true));
+
+        var (grid, left, right) = SettingsColumns();
+        var icon = (Viewbox)FindResource("AppMarkView");
+        icon.Margin = new Thickness(0, 0, 8, 0);
+        var title = Horizontal(icon, Label(ProductInfo.Name, 18.5, true));
+        left.Children.Add(Card(title,
+            Detail("Version", CurrentVersion),
+            Detail("Platform", "Windows x64"),
+            Detail("Profile format", "JSON v1")));
+
+        var status = new List<UIElement>
+        {
+            Detail("Status", T(agent == null ? "Disconnected" : "Connected"))
+        };
+        if (agent != null)
+        {
+            if (agent.Agent != CurrentVersion) status.Add(Detail("Agent version", agent.Agent));
+            status.Add(Detail("SDL", agent.Sdl.StartsWith("SDL ", StringComparison.Ordinal) ? agent.Sdl[4..] : agent.Sdl));
+            status.Add(Detail("Execution", T(agent.Mode == "service" ? "Windows service" : "Manual startup")));
+            status.Add(Detail("Access", T(agent.Apply ? "Direct editing" : "Read only")));
+        }
+        else status.Add(Label(T("Check the Windows service in General."), 14, muted: true));
+        left.Children.Add(Card(T("Agent status"), status.ToArray()));
+
         var licenses = System.IO.Path.Combine(AppContext.BaseDirectory, "Licenses");
-        var links = new WrapPanel();
+        var links = new Grid();
+        links.ColumnDefinitions.Add(new ColumnDefinition());
+        links.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+        links.ColumnDefinitions.Add(new ColumnDefinition());
         string repository = $"https://github.com/{InstallerRelease.Repository}";
         var license = CommandButton("PadPal license", () => OpenAboutLink($"{repository}/blob/main/LICENSE"));
-        license.Margin = new Thickness(0, 0, 8, 4);
-        links.Children.Add(license);
         var source = CommandButton("Source code on GitHub", () => OpenAboutLink(repository));
-        source.Margin = new Thickness(0, 0, 0, 4);
+        Grid.SetColumn(source, 2);
+        links.Children.Add(license);
         links.Children.Add(source);
-        stack.Children.Add(Card(T("License"), Label("GNU General Public License v3.0 · GPL-3.0-only"),
+        right.Children.Add(Card(T("License"), Label("GNU General Public License v3.0"),
             Label(T("You may redistribute PadPal under the GNU GPL version 3. PadPal comes without warranty.")), links));
 
         var components = new List<UIElement>
@@ -213,8 +247,8 @@ public partial class MainWindow
         };
         if (System.IO.Directory.Exists(licenses))
             components.Add(CommandButton("Open licenses folder", () => OpenAboutLink(licenses)));
-        stack.Children.Add(Card(T("Components"), components.ToArray()));
-        return SettingsPage(stack);
+        right.Children.Add(Card(T("Components"), components.ToArray()));
+        return SettingsPage(grid);
     }
 
     private void OpenAboutLink(string target)

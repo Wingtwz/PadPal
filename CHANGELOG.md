@@ -8,6 +8,8 @@
 
 ### Changed
 
+- **About** groups app and agent details alongside licenses and components. Find technical diagnostics in **General → Advanced**.
+- Select or restore the SDL3 library in **General → Advanced**.
 - Pause or resume Desktop and Shift from the system tray. The layer switches have been removed. Set Desktop startup behavior in **General**. Shift now works whenever a modifier is assigned, even if previously disabled.
 - Choose a single Shift modifier by pressing it on your gamepad. Keyboard keys no longer activate Shift and PadPal no longer blocks them. If your profile used two buttons, the first now activates Shift and you can reassign the second.
 - PadPal now shows the button layout and labels of supported gamepads. The redesigned generic diagram adapts to your theme.
