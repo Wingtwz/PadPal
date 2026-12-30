@@ -256,9 +256,9 @@ public partial class MainWindow
         button.Content = content;
         update = model =>
         {
-            text.Text = shift ? T("Modifier · ") + AppliedProfile.ShortcutLabel(Preview.ShortcutCodes(true), model)
+            text.Text = shift ? T("Button · ") + AppliedProfile.ShortcutLabel(Preview.ShortcutCodes(true), model)
                 : T("Shortcut · ") + AppliedProfile.ShortcutLabel(Preview.Shortcut, model);
-            button.ToolTip = text.Text + (shift ? T(" · Change modifier") : T(" · Toggle Desktop"));
+            button.ToolTip = text.Text + Environment.NewLine + (shift ? T("Choose which button to hold to use Shift.") : T("Set the shortcut and hold time to pause or resume Desktop."));
             AutomationProperties.SetName(button, text.Text);
         };
         update(PadModel.Generic);
@@ -294,10 +294,10 @@ public partial class MainWindow
         var codes = Preview.ShortcutCodes(shift).ToList();
         int holdMs = Preview.ToggleHoldMs;
         var accept = new Button { IsDefault = true };
-        var answer = Prompt(shift ? T("Shift modifier") : T("Desktop shortcut"),
-            shift ? T("Press an unassigned button on your gamepad. Hold it to activate Shift.") :
-                T("Choose one unassigned button or two buttons you can also use individually."),
-            shift ? ["Cancel", "Remove modifier", "OK"] : ["Cancel", "Remove shortcut", "OK"], (_, box, _) =>
+        var answer = Prompt(shift ? T("Shift button") : T("Desktop shortcut"),
+            shift ? T("Press an unassigned button on your gamepad. Shift stays active while you hold it down.") :
+                T("Hold one unassigned button or two buttons together to pause or resume Desktop. If you choose two, you can still use them individually."),
+            shift ? ["Cancel", "Remove button", "OK"] : ["Cancel", "Remove shortcut", "OK"], (_, box, _) =>
             {
                 var selection = Label("", 16, true);
                 var hint = Label("", 13, false, true);
@@ -312,7 +312,7 @@ public partial class MainWindow
                         button.IsChecked = codes.Any(code => AppliedProfile.Id(code) == id);
                     string? error = Preview.ShortcutError(shift, codes);
                     accept.IsEnabled = codes.Count > 0 && error == null;
-                    hint.Text = error != null ? T(error) : shift ? "" : T("Press the gamepad buttons or select them here.");
+                    hint.Text = error != null ? T(error) : shift ? "" : T("Use your gamepad or select below.");
                     hint.Visibility = hint.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
                 }
                 box.Children.Add(selection);
@@ -395,7 +395,7 @@ public partial class MainWindow
             }, primaryButton: accept);
         if (!Editable) return;
         if (answer == "Remove shortcut") Change(d => d.SetShortcut(false, [], holdMs));
-        else if (answer == "Remove modifier")
+        else if (answer == "Remove button")
         {
             Change(d => d.Edit(root =>
             {

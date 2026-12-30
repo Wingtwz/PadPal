@@ -70,7 +70,7 @@ internal sealed class AppliedProfile
             if (other.Any(button => Id(button) == id))
                 return "Desktop and Shift must use different buttons.";
             if ((shift || codes.Count == 1) && (Actions.ContainsKey((1, id)) || Actions.ContainsKey((2, id))))
-                return shift ? "A layer shortcut control is also assigned to an action." :
+                return shift ? "This button already has an action. Choose an unassigned button for Shift." :
                     "This button has an action. Add another button or choose an unassigned one.";
         }
         return null;
