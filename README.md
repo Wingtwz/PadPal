@@ -1,62 +1,109 @@
-# PadPal
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.png">
+    <img src="docs/logo.png" width="84" alt="">
+  </picture>
+  <br>
+  PadPal
+</h1>
 
-**English** · [Español](README.es.md)
+<p align="center">
+  <strong>Control Windows from the couch with your gamepad.</strong>
+</p>
 
-Control the Windows desktop with your gamepad. Move the pointer, click, scroll and open the on-screen keyboard. The **Shift** layer keeps your shortcuts available even while you’re gaming. For example, hold **Guide** and press **A** to pause or resume your music.
+<p align="center">
+  <a href="https://github.com/Wingtwz/PadPal/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Wingtwz/PadPal?label=release&amp;color=497454"></a>
+  <img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-0078D4">
+  <img alt="Languages EN / ES" src="https://img.shields.io/badge/languages-EN_%2F_ES-397A80">
+  <a href="LICENSE"><img alt="License GPL 3.0" src="https://img.shields.io/badge/license-GPL_3.0-65558F"></a>
+</p>
 
-![Desktop layer with the default gamepad controls and A set to hold Enter](docs/screenshots/desktop-en.png)
+<p align="center"><strong>English</strong> · <a href="README.es.md">Español</a></p>
+
+Playing PC games on the living room TV? With PadPal, you can close a window, search for a video, or launch another game without putting down your gamepad to reach for the mouse.
+
+[Download PadPal for Windows x64](https://github.com/Wingtwz/PadPal/releases/latest) · [Changelog](CHANGELOG.md)
+
+![Desktop with a generic gamepad and two unassigned buttons, L4 and R4, under Additional controls](docs/screenshots/desktop-en.png)
+
+## From desktop to game
+
+Move the pointer with the left stick and pull the right trigger to click. Need to type? Press the left stick to open the on-screen keyboard.
+
+By default, PadPal pauses **Desktop** controls when it detects a full-screen app, so you can play without accidentally moving the pointer or sending keystrokes. The controls resume automatically when you return to the desktop.
+
+On the desktop, the bottom face button acts as **Enter**. To pause or resume your music, hold **Guide** and press **A** on an Xbox controller, or hold **PS** and press **×** on a DualSense. That’s how **Shift** works. It gives you a second layer of shortcuts you can use while gaming, even when Desktop is paused.
+
+![Shift on a DualSense with PS + × set to play or pause media](docs/screenshots/shift-en.png)
+
+## Supported gamepads
+
+PadPal works with a range of wired and wireless gamepads, including Xbox controllers, PlayStation controllers, and the Nintendo Switch Pro Controller.
+
+![Xbox Series, DualShock 4, DualSense, Nintendo Switch Pro, and PadPal’s generic gamepad design](docs/gamepads.png)
+
+When PadPal recognizes your model, it shows the matching layout and button labels. Other gamepads use a generic layout.
+
+If your gamepad has extra buttons such as rear paddles, you can assign actions to them under **Additional controls** as long as PadPal detects them individually.
+
+<details>
+<summary>What if PadPal doesn’t recognize my gamepad yet?</summary>
+
+PadPal uses SDL3 to recognize gamepads. If a newer version of the library adds support for your gamepad, you can select it under **General → Advanced → SDL3** without waiting for a PadPal update.
+
+Choose an `SDL3.dll` file for Windows x64 from a trusted source. To switch back to the version that comes with PadPal, select **Use bundled SDL**.
+
+</details>
 
 ## Get started
 
-1. Download the Windows x64 installer (`PadPal-<version>-x64.exe`) from [Releases](https://github.com/Wingtwz/PadPal/releases).
+1. Download `PadPal-<version>-x64.exe` from the [latest release](https://github.com/Wingtwz/PadPal/releases/latest).
 2. Run the installer and approve the Windows administrator prompt.
-3. Connect your gamepad and open **PadPal** from the Start menu. Move the left stick to try it out.
+3. Connect your gamepad, open **PadPal** from the Start menu, and move the left stick. The pointer should follow along.
 
-To use your gamepad at the sign-in screen, enable **General → Start with Windows**.
-
-![General settings for startup, full-screen behavior, updates, appearance and language](docs/screenshots/general-en.png)
+To use your gamepad on the Windows sign-in screen, turn on **General → Start with Windows**.
 
 ## Default controls
 
-| Gamepad | Action |
+The table uses Xbox button names. On other gamepads, go by button position. For example, the bottom face button is **A** on Xbox, **B** on a Switch Pro Controller, and **×** on PlayStation.
+
+| Action | Control |
 | --- | --- |
-| Left stick | Move the pointer |
-| Press the left stick | Open the on-screen keyboard |
-| Right stick | Scroll |
-| RT / LT | Left-click / right-click |
-| D-pad | Arrow keys |
-| A / B | Enter / Escape |
-| Hold Guide and press A | Play or pause media |
+| Move the pointer | Left stick |
+| Left-click | Right trigger (RT) |
+| Right-click | Left trigger (LT) |
+| Scroll | Right stick |
+| Go back or forward in your browser | LB (back) or RB (forward) |
+| Open the on-screen keyboard | Press the left stick |
+| Navigate menus | D-pad |
+| Press Enter or Escape | A (Enter) or B (Escape) |
+| Pause or resume music | Guide + A |
 
-Hold **Select + Start** (**View + Menu** on Xbox One and Series) for 0.7 seconds to pause or resume the **Desktop** layer. The **Shift** shortcuts still work while Desktop is paused. By default, PadPal also pauses Desktop when it detects a full-screen application.
-
-![Shift layer with Guide as the modifier and A mapped to Play / Pause](docs/screenshots/shift-en.png)
+**Playing in windowed mode?** Hold the shortcut on your gamepad to pause or resume **Desktop**. You can adjust the hold time under **Shortcut**.
 
 ## Customize your controls
 
-To set the **Shift** modifier, open the modifier dialog, press an unassigned button on your gamepad and select **OK**. Hold that button to use the layer.
+Want to use the D-pad to adjust the volume and still use it to navigate menus? Add two shortcuts to **Shift** and keep your **Desktop** controls as they are.
 
-Open **Desktop** or **Shift**, select a control on the gamepad diagram or under **Additional controls** and choose an action. Select **Save and apply** or press **Ctrl + S**.
+1. Open **Shift** and select Up on the D-pad in the gamepad diagram.
+2. Under **Action**, choose **Keyboard**. Turn on **Additional keys**, select **Vol+**, then click **OK**.
+3. Repeat for Down on the D-pad and **Vol−**.
+4. Click **Save and apply** or press **Ctrl + S**. Hold **Guide** on Xbox or **PS** on DualSense and try both directions.
 
-PadPal shows a matching diagram for supported Xbox, Nintendo Switch Pro, DualShock 4 and DualSense controllers. Other gamepads use a generic diagram. Assignments follow button positions. For example, the bottom button is **A** on Xbox, **B** on Switch Pro and **×** on PlayStation controllers.
+![Keyboard with Additional keys enabled and Vol+ selected](docs/screenshots/volume-en.png)
 
-To identify an extra button, open **Gamepad** and press it to see which label lights up. In **Desktop** and **Shift**, look under **Additional controls** to see what each button does. Hover over a button to read the full action.
+In **Shift**, select **Button** to choose which button to hold when using shortcuts.
 
-In **General → Desktop**, choose whether to enable the layer when PadPal starts.
+To identify an extra button, open **Gamepad** and press it to see which label lights up. Look for that label under **Additional controls** in Desktop or Shift.
 
-### Customize controls for one gamepad
+### Using multiple gamepads
 
-PadPal uses the first active gamepad until it disconnects, then selects the next available one. Save your changes before switching gamepads. Switching configurations discards unsaved edits.
+PadPal uses the first active gamepad until you disconnect it. Save your changes before switching gamepads.
 
-1. Make sure the gamepad you want to customize is active, then open **Desktop** or **Shift**.
-2. Turn on **Custom settings**. The first time, PadPal copies the saved defaults for both layers. If a shortcut uses a button your gamepad lacks, choose another shortcut or remove it.
-3. Adjust the controls and select **Save and apply**. For example, you can use Capture for Shift on one gamepad and Guide on another.
+Turn on **Custom settings** in **Desktop** or **Shift** to customize both layers for that gamepad. For example, you can use **Capture** for Shift on a Switch Pro Controller and keep **Guide** on Xbox. Turn off **Custom settings** to go back to the shared defaults. PadPal keeps your custom controls in case you want to switch back.
 
-Turn off **Custom settings** to use or edit the shared defaults. Turn it back on to restore your saved controls. You can also edit the defaults with no gamepad connected. Full-screen and app-specific pause settings apply to all gamepads.
-
-If PadPal recognizes two gamepads as the same device, they share custom settings. If you switch between wired and wireless connections, you may need to set up the same gamepad twice.
-
-### Import and repair
+<details>
+<summary>Import or repair a profile</summary>
 
 Choose **General → Advanced → Import profile** and select a JSON file up to 256 KiB. A complete profile replaces the defaults and global settings. A partial profile updates only the valid settings it contains.
 
@@ -64,4 +111,14 @@ Importing replaces all custom settings for each gamepad in the file. Other gamep
 
 Use **Repair profile** only if you trust the saved file. PadPal replaces the file without keeping a backup. It keeps valid settings and restores defaults for the rest. If PadPal cannot read the file, it restores the entire default profile.
 
-[Changelog](CHANGELOG.md)
+</details>
+
+## About the project
+
+I started PadPal as a personal project to solve a simple problem. I wanted to control my PC from the couch with the gamepad I already owned, but none of the apps I tried supported it.
+
+That’s why, from the start, I’ve made it a priority to support as many different gamepads as possible and let people tailor the controls to the way they use their computers.
+
+I design PadPal, lead its development, and review every change. I also write code alongside AI agents.
+
+PadPal is free software licensed under the [GNU GPL 3.0](LICENSE). If something goes wrong, please [open an issue](https://github.com/Wingtwz/PadPal/issues) and include your gamepad model, how you connect it, and the steps to reproduce the problem.

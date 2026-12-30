@@ -1,62 +1,109 @@
-# PadPal
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.png">
+    <img src="docs/logo.png" width="84" alt="">
+  </picture>
+  <br>
+  PadPal
+</h1>
 
-[English](README.md) · **Español**
+<p align="center">
+  <strong>Controla Windows con el mando desde el sofá.</strong>
+</p>
 
-Controla el escritorio de Windows con tu mando. Mueve el puntero, haz clic, desplázate por una página y abre el teclado en pantalla. Con la capa **Shift**, tus atajos siguen disponibles incluso mientras juegas. Por ejemplo, mantén pulsado **Guía** y pulsa **A** para pausar o reanudar la música.
+<p align="center">
+  <a href="https://github.com/Wingtwz/PadPal/releases/latest"><img alt="Última versión" src="https://img.shields.io/github/v/release/Wingtwz/PadPal?label=versi%C3%B3n&amp;color=497454"></a>
+  <img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-0078D4">
+  <img alt="Idiomas EN / ES" src="https://img.shields.io/badge/idiomas-EN_%2F_ES-397A80">
+  <a href="LICENSE"><img alt="Licencia GPL 3.0" src="https://img.shields.io/badge/licencia-GPL_3.0-65558F"></a>
+</p>
 
-![Capa Escritorio con los controles predeterminados del mando y el botón A configurado para mantener pulsada la tecla Intro](docs/screenshots/desktop-es.png)
+<p align="center"><a href="README.md">English</a> · <strong>Español</strong></p>
+
+¿Juegas en el PC desde el sofá? Con PadPal puedes cerrar una ventana, buscar un vídeo o abrir otro juego sin dejar el mando para ir a por el ratón.
+
+[Descargar PadPal para Windows x64](https://github.com/Wingtwz/PadPal/releases/latest) · [Historial de cambios en inglés](CHANGELOG.md)
+
+![Escritorio con un mando genérico y los controles adicionales L4 y R4 sin asignar](docs/screenshots/desktop-es.png)
+
+## Del escritorio al juego
+
+En el escritorio, mueve el puntero con el stick izquierdo y pulsa el gatillo derecho para hacer clic. Si necesitas escribir, pulsa el stick izquierdo para abrir el teclado en pantalla.
+
+Por defecto, al detectar una aplicación a pantalla completa, PadPal pausa los controles de **Escritorio** para que puedas jugar sin mover el puntero ni enviar pulsaciones de teclado por accidente. Al volver al escritorio, los recuperas automáticamente.
+
+En el escritorio, el botón inferior del mando equivale a **Intro**. Para pausar o reanudar la música, mantén pulsado **Guía** y pulsa **A** en Xbox, o mantén pulsado **PS** y pulsa **×** en DualSense. Así funciona **Shift**, una segunda capa de atajos que puedes seguir usando mientras juegas, incluso con Escritorio en pausa.
+
+![Shift en un DualSense con el botón PS y el atajo PS + × para reproducir o pausar](docs/screenshots/shift-es.png)
+
+## Mandos compatibles
+
+PadPal funciona con mandos de Xbox, PlayStation, Nintendo Switch y otros fabricantes, tanto por cable como de forma inalámbrica.
+
+![Mandos de Xbox Series, DualShock 4, DualSense, Nintendo Switch Pro y diseño genérico de PadPal](docs/gamepads.png)
+
+Cuando PadPal reconoce el modelo, muestra su diseño y los nombres de sus botones. Para los demás mandos usa un diseño genérico.
+
+Si tu mando tiene botones extra, como palancas traseras, puedes asignarles acciones en **Controles adicionales** siempre que PadPal los detecte por separado.
+
+<details>
+<summary>¿Y si PadPal todavía no reconoce mi mando?</summary>
+
+PadPal utiliza SDL3 para reconocer los mandos. Si una versión más reciente de esta biblioteca añade compatibilidad con tu mando, puedes seleccionarla en **General → Avanzado → SDL3** sin esperar a que se actualice PadPal.
+
+Elige un archivo `SDL3.dll` para Windows x64 de una fuente de confianza. Para volver a la versión que viene con PadPal, selecciona **Usar SDL incluida**.
+
+</details>
 
 ## Primeros pasos
 
-1. Descarga el instalador para Windows x64 (`PadPal-<versión>-x64.exe`) desde [Releases](https://github.com/Wingtwz/PadPal/releases).
+1. Descarga el archivo `PadPal-<versión>-x64.exe` de la [última versión](https://github.com/Wingtwz/PadPal/releases/latest).
 2. Ejecuta el instalador y acepta la solicitud de permisos de administrador de Windows.
-3. Conecta el mando y abre **PadPal** desde el menú Inicio. Mueve el stick izquierdo para probarlo.
+3. Conecta el mando, abre **PadPal** desde el menú Inicio y mueve el stick izquierdo. El puntero debería seguir el movimiento del stick.
 
-Para usar el mando en la pantalla de inicio de sesión, activa **General → Iniciar con Windows**.
-
-![Ajustes de General para el inicio, la pantalla completa, las actualizaciones, la apariencia y el idioma](docs/screenshots/general-es.png)
+Si quieres usar el mando desde la pantalla de inicio de sesión, activa **General → Iniciar con Windows**.
 
 ## Controles predeterminados
 
-| Mando | Acción |
+La tabla usa los nombres de un mando de Xbox. Si usas otro mando, fíjate en la posición de los botones. El botón inferior, por ejemplo, es **A** en Xbox, **B** en Switch Pro y **×** en PlayStation.
+
+| Acción | Control |
 | --- | --- |
-| Stick izquierdo | Mover el puntero |
-| Pulsar el stick izquierdo | Abrir el teclado en pantalla |
-| Stick derecho | Desplazarse por la página |
-| RT / LT | Clic izquierdo / derecho |
-| Cruceta | Teclas de dirección |
-| A / B | Intro / Escape |
-| Mantener pulsado Guía y pulsar A | Reproducir o pausar contenido multimedia |
+| Mover el puntero | Stick izquierdo |
+| Clic izquierdo | Gatillo derecho (RT) |
+| Clic derecho | Gatillo izquierdo (LT) |
+| Desplazarte por una página | Stick derecho |
+| Retroceder o avanzar en el navegador | LB (atrás) o RB (adelante) |
+| Abrir el teclado en pantalla | Pulsa el stick izquierdo |
+| Moverte por los menús | Cruceta |
+| Pulsar Intro o Escape | A (Intro) o B (Escape) |
+| Pausar o reanudar la música | Guía + A |
 
-Mantén pulsados **Select + Start** (**Vista + Menú** en Xbox One y Series) durante 0,7 segundos para pausar o reanudar la capa **Escritorio**. Los atajos de **Shift** siguen funcionando mientras Escritorio está en pausa. De forma predeterminada, PadPal también pausa Escritorio al detectar una aplicación a pantalla completa.
+**¿Juegas en modo ventana?** Para pausar o reanudar **Escritorio**, mantén pulsado el atajo del mando. Puedes ajustar el tiempo de pulsación en **Atajo**.
 
-![Capa Shift con Guía como modificador y el botón A asignado a Reproducir / Pausar](docs/screenshots/shift-es.png)
+## Adapta el mando a tu gusto
 
-## Personaliza los controles
+Imagina que quieres subir y bajar el volumen con la cruceta y seguir usándola para moverte por los menús. Puedes añadir esos dos atajos en **Shift** y conservar los controles de **Escritorio**.
 
-Para configurar el modificador de **Shift**, abre el diálogo del modificador, pulsa un botón libre del mando y selecciona **Aceptar**. Mantén pulsado ese botón para usar la capa.
+1. Abre **Shift** y selecciona la dirección hacia arriba de la cruceta en el dibujo del mando.
+2. En **Acción**, elige **Teclado**. Activa **Teclas adicionales**, selecciona **Vol+** y pulsa **Aceptar**.
+3. Repite el proceso con la dirección hacia abajo y **Vol−**.
+4. Pulsa **Guardar y aplicar** o **Ctrl + S**. Mantén pulsado **Guía** en Xbox o **PS** en DualSense y prueba ambas direcciones.
 
-Abre **Escritorio** o **Shift**, selecciona un control en el dibujo del mando o en **Controles adicionales** y elige una acción. Pulsa **Guardar y aplicar** o **Ctrl + S**.
+![Teclado con las teclas adicionales visibles y Vol+ seleccionado](docs/screenshots/volume-es.png)
 
-PadPal muestra el dibujo correspondiente para los mandos compatibles de Xbox, Nintendo Switch Pro, DualShock 4 y DualSense. Para los demás usa un dibujo genérico. Las asignaciones siguen la posición de los botones. Por ejemplo, el botón inferior es **A** en Xbox, **B** en Switch Pro y **×** en los mandos de PlayStation.
+En **Shift**, selecciona **Botón** para elegir qué botón mantener pulsado al usar los atajos.
 
-Para identificar un botón adicional, abre **Mando** y púlsalo para ver qué etiqueta se ilumina. En **Escritorio** y **Shift**, consulta **Controles adicionales** para ver la acción de cada botón. Pasa el ratón sobre el botón para leer la acción completa.
+Para identificar un botón extra, abre **Mando** y púlsalo para ver qué etiqueta se ilumina. Después, busca esa etiqueta en **Controles adicionales** de Escritorio o Shift.
 
-En **General → Escritorio**, elige si quieres activar la capa al iniciar PadPal.
+### Si usas varios mandos
 
-### Personalizar los controles de un mando
+PadPal usa el primer mando activo hasta que lo desconectas. Guarda los cambios antes de cambiar de mando.
 
-PadPal utiliza el primer mando activo hasta que se desconecta. Entonces selecciona el siguiente disponible. Guarda los cambios antes de cambiar de mando. Al cambiar de configuración se descartan los cambios sin guardar.
+Activa **Configuración personalizada** en **Escritorio** o **Shift** para ajustar las dos capas de ese mando. Por ejemplo, puedes usar **Captura** para activar Shift en un Switch Pro y mantener **Guía** en Xbox. Si desactivas la opción, vuelves a los ajustes compartidos y PadPal conserva los tuyos por si quieres recuperarlos.
 
-1. Comprueba que el mando que quieres personalizar esté activo y abre **Escritorio** o **Shift**.
-2. Activa **Configuración personalizada**. La primera vez, PadPal copia la configuración predeterminada guardada de ambas capas. Si un atajo usa un botón que tu mando no tiene, elige otro atajo o quítalo.
-3. Ajusta los controles y pulsa **Guardar y aplicar**. Por ejemplo, puedes usar Captura como modificador de Shift en un mando y Guía en otro.
-
-Desactiva **Configuración personalizada** para usar o editar los ajustes predeterminados que comparten los mandos. Vuelve a activarla para recuperar tus controles. También puedes editar los ajustes predeterminados sin ningún mando conectado. Las opciones de pausa por pantalla completa y por aplicación se aplican a todos los mandos.
-
-Si PadPal reconoce dos mandos como el mismo dispositivo, ambos comparten la configuración personalizada. Si alternas entre la conexión por cable y la inalámbrica, puede que tengas que configurar el mismo mando dos veces.
-
-### Importar y reparar
+<details>
+<summary>Importar o reparar un perfil</summary>
 
 En **General → Avanzado → Importar perfil**, elige un archivo JSON de hasta 256 KiB. Un perfil completo sustituye la configuración predeterminada y los ajustes globales. Un perfil parcial solo actualiza los ajustes válidos que contiene.
 
@@ -64,4 +111,14 @@ La importación sustituye toda la configuración personalizada de cada mando inc
 
 Usa **Reparar perfil** solo si confías en el archivo guardado. PadPal sustituye el archivo sin guardar una copia de seguridad. Conserva los ajustes válidos y restablece los demás a sus valores predeterminados. Si PadPal no puede leer el archivo, restaura todo el perfil predeterminado.
 
-[Historial de cambios (en inglés)](CHANGELOG.md)
+</details>
+
+## Proyecto
+
+PadPal nació como un proyecto personal a raíz de un problema bastante sencillo. Quería controlar mi PC desde el sofá con el mando que ya tenía, pero ninguna de las aplicaciones que probé era compatible con él.
+
+Por eso, desde el principio, una de mis prioridades ha sido ofrecer compatibilidad con la mayor variedad posible de mandos y permitir que cada persona adapte los controles a su manera de usar el ordenador.
+
+Me encargo del diseño, la dirección del desarrollo y la revisión de cada cambio. También participo en la implementación del software junto con agentes de inteligencia artificial.
+
+PadPal es software libre bajo la [licencia GPL 3.0](LICENSE). Si algo falla, puedes [abrir una incidencia](https://github.com/Wingtwz/PadPal/issues) indicando qué mando usas, cómo lo conectas y qué pasos permiten reproducir el problema.
