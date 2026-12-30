@@ -44,7 +44,14 @@
      <Path Width="64" Height="64" Data="{StaticResource AppMark}" Stroke="{DynamicResource Ink}"
            StrokeThickness="4.3" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
     </Viewbox>
- <Geometry x:Key="Gamepad">M8 5h8q4-1 5 4l2 8q0 5-5 1l-2-2H8l-2 2q-5 4-5-1l2-8q1-5 5-4zM5 10h5M7.5 7.5v5M16 11h.5M18 8h.5</Geometry>
+ <Geometry x:Key="Gamepad">
+  M 7.5,3.8 Q 12,5.1 16.5,3.8
+  C 19.8,3.8 21.1,6.2 21.9,10.2 L 22.8,16.5
+  C 23.5,21.7 19.9,22.5 17.1,19.3 L 14.3,16.1 H 9.7 L 6.9,19.3
+  C 4.1,22.5 .5,21.7 1.2,16.5 L 2.1,10.2 C 2.9,6.2 4.2,3.8 7.5,3.8 Z
+  M 5,10.5 H 10 M 7.5,8 V 13
+  M 15.9,7.5 h .2 M 18.9,10.5 h .2 M 15.9,13.5 h .2 M 12.9,10.5 h .2
+ </Geometry>
  <Style x:Key="Icon" TargetType="Path">
   <Setter Property="Width" Value="24"/><Setter Property="Height" Value="24"/>
   <Setter Property="Stroke" Value="{DynamicResource Ink}"/><Setter Property="StrokeThickness" Value="1.6"/>
