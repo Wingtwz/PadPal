@@ -28,7 +28,7 @@ impl Engine {
         Self {
             profile: profile.clone(),
             desktop_on: profile.desktop_on_start,
-            shift_on: profile.shift_enabled,
+            shift_on: profile.has_shift(),
             shift_key_down: false,
             previous: vec![false; profile.controls.len()],
             initialized: false,
@@ -51,7 +51,7 @@ impl Engine {
         commit: impl FnOnce() -> Result<(), &'static str>,
     ) -> Result<(), &'static str> {
         next.desktop_on = self.desktop_on;
-        if self.profile.shift_enabled == next.profile.shift_enabled && next.profile.has_shift() {
+        if self.profile.has_shift() && next.profile.has_shift() {
             next.shift_on = self.shift_on;
         }
         if !self.release_inputs(output) {
@@ -498,8 +498,7 @@ mod tests {
         let mut out = Recording::default();
         let now = Instant::now();
         let held = [false, true, true];
-        assert!(!engine.shift_active(&held));
-        engine.shift_on = true;
+        assert!(engine.shift_active(&held));
         engine.update(&[false; 3], false, now, &mut out);
         engine.update(&held, false, now, &mut out);
         engine.shift_on = false;
@@ -511,14 +510,8 @@ mod tests {
             .replace(Engine::new(&profile), &mut out, || Ok(()))
             .unwrap();
         assert!(engine.shift_on);
-        assert!(!Engine::new(&profile).shift_on);
-        let mut changed = profile.clone();
-        changed.shift_enabled = true;
+        assert!(Engine::new(&profile).shift_on);
         engine.shift_on = false;
-        engine
-            .replace(Engine::new(&changed), &mut out, || Ok(()))
-            .unwrap();
-        assert!(engine.shift_on);
         engine
             .replace(Engine::new(&profile), &mut out, || Ok(()))
             .unwrap();

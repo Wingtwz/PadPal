@@ -42,7 +42,7 @@ PadPal muestra el dibujo correspondiente para los mandos compatibles de Xbox, Ni
 
 Para identificar un botón adicional, abre **Mando** y púlsalo para ver qué etiqueta se ilumina. En **Escritorio** y **Shift**, consulta **Controles adicionales** para ver la acción de cada botón. Pasa el ratón sobre el botón para leer la acción completa.
 
-Para activar o desactivar temporalmente una capa, haz clic derecho en el icono de PadPal de la bandeja del sistema y selecciona **Capa Escritorio** o **Capa Shift**. Si prefieres controlar Escritorio desde la bandeja, selecciona **Quitar atajo** en **Combinación de Escritorio**.
+En **General → Escritorio**, elige si quieres activar la capa al iniciar PadPal.
 
 ### Personalizar los controles de un mando
 

@@ -42,7 +42,7 @@ PadPal shows a matching diagram for supported Xbox, Nintendo Switch Pro, DualSho
 
 To identify an extra button, open **Gamepad** and press it to see which label lights up. In **Desktop** and **Shift**, look under **Additional controls** to see what each button does. Hover over a button to read the full action.
 
-To temporarily turn either layer on or off, right-click the PadPal icon in the system tray and choose **Desktop layer** or **Shift layer**. If you prefer to use the tray for Desktop, choose **Remove shortcut** in the **Desktop shortcut** dialog.
+In **General → Desktop**, choose whether to enable the layer when PadPal starts.
 
 ### Customize controls for one gamepad
 

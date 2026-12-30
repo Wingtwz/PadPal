@@ -94,7 +94,7 @@ fn run_agent(
     let mut tray = Tray::new(
         profile.desktop_on_start,
         manager.is_some(),
-        profile.has_shift().then_some(profile.shift_enabled),
+        profile.has_shift().then_some(true),
     )?;
     let stop = KernelHandle::event(w!(r"Local\PadPal.ManagedStop"), true)?;
     let vibration = KernelHandle::event(w!(r"Local\PadPal.VibrationTest"), false)?;
@@ -324,7 +324,7 @@ fn run_agent(
             down = vec![false; selected.controls.len()];
             desktop_down = down.clone();
             engine.desktop_on = selected.desktop_on_start;
-            engine.shift_on = selected.shift_enabled;
+            engine.shift_on = selected.has_shift();
             tray.set_desktop_enabled(engine.desktop_on);
             tray.set_shift_enabled(selected.has_shift().then_some(engine.shift_on));
             foreground.profile_changed(selected.pause_on_fullscreen);
@@ -579,7 +579,7 @@ fn run_agent(
                         if active_key.as_deref() != next_key {
                             active_key = next_key.map(str::to_owned);
                             engine.desktop_on = selected.desktop_on_start;
-                            engine.shift_on = selected.shift_enabled;
+                            engine.shift_on = selected.has_shift();
                             tray.set_desktop_enabled(engine.desktop_on);
                         }
                         tray.set_shift_enabled(

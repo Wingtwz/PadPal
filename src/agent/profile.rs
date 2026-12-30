@@ -35,7 +35,6 @@ pub struct Profile {
     pub controls: Vec<Control>,
     pub toggle: Vec<usize>,
     pub toggle_hold_ms: u64,
-    pub shift_enabled: bool,
     pub shift_key: Option<u16>,
     pub shift: Option<usize>,
     pub desktop: HashMap<usize, Action>,
@@ -63,7 +62,7 @@ impl Cursor {
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 struct Document {
     #[serde(default)]
     customizations: Entries<Customization>,
@@ -82,7 +81,6 @@ struct Document {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Customization {
     enabled: bool,
     #[serde(rename = "dedicatedSticks", default)]
@@ -92,7 +90,6 @@ struct Customization {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Desktop {
     enabled: bool,
     #[serde(rename = "vibrateOnToggle", default = "default_true")]
@@ -106,9 +103,7 @@ struct Desktop {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Shift {
-    enabled: bool,
     modifier: Option<Modifier>,
     #[serde(rename = "keyboardKey")]
     keyboard_key: Option<u16>,
@@ -124,14 +119,13 @@ enum Modifier {
 }
 
 #[derive(Default, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Suspension {
     enabled: bool,
     executables: Vec<String>,
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 struct Stick {
     stick: Side,
     dead_zone: f64,
@@ -162,6 +156,7 @@ enum Mode {
 }
 
 #[derive(Deserialize)]
+// Unknown action parameters could change what input is emitted.
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 enum Binding {
     Keyboard { keys: Vec<String>, mode: Mode },
@@ -378,7 +373,6 @@ impl Profile {
             controls: vec![],
             toggle: vec![],
             toggle_hold_ms: desktop.toggle_hold_ms,
-            shift_enabled: shift.enabled,
             shift_key: shift.keyboard_key,
             shift: None,
             desktop: HashMap::new(),
@@ -397,7 +391,7 @@ impl Profile {
         let modifier = match shift.modifier {
             Some(Modifier::Single(id)) => Some(id),
             Some(Modifier::Legacy(ids)) if (1..=2).contains(&ids.len()) => ids.into_iter().next(),
-            None if !shift.enabled || shift.keyboard_key.is_some() => None,
+            None => None,
             _ => return Err("Choose one button for Shift.".into()),
         };
         if let Some(id) = modifier {
@@ -806,12 +800,33 @@ mod tests {
     }
 
     #[test]
+    fn preserves_unknown_settings_but_rejects_unknown_action_parameters() {
+        use serde_json::json;
+        let mut doc: serde_json::Value = serde_json::from_str(BASE).unwrap();
+        doc["future"] = json!({"values": [1, 2]});
+        doc["desktop"]["cursor"]["future"] = json!(42);
+        doc["desktop"]["future"] = json!(true);
+        doc["shift"]["enabled"] = json!(false);
+        doc["foregroundSuspension"]["future"] = json!("value");
+        let guid = "00112233445566778899aabbccddeeff";
+        doc["customizations"] = json!({(guid): {
+            "enabled": true, "future": true, "desktop": doc["desktop"], "shift": doc["shift"]
+        }});
+        doc["customizations"][guid]["dedicatedSticks"] = doc["dedicatedSticks"].clone();
+        let source = doc.to_string();
+        let profile = Profile::parse(&source).unwrap();
+        assert_eq!(profile.source, source);
+        assert!(profile.resolve(Some(guid)).has_shift());
+        doc["desktop"]["bindings"]["pad:a"]["future"] = json!(true);
+        assert!(Profile::parse(&doc.to_string()).is_err());
+    }
+
+    #[test]
     fn rejects_invalid_profiles() {
         for (old, new) in [
             ("\"version\": 1,", ""),
             ("\"version\": 1", "\"version\": 2"),
             ("\"name\":", "\"version\":1,\"name\":"),
-            ("\"name\":", "\"device\":\"*\",\"name\":"),
             (
                 "\"pad:a\":",
                 "\"pad:a\":{\"type\":\"onScreenKeyboard\"},\"pad:a\":",
@@ -881,22 +896,16 @@ mod tests {
         assert_eq!(p.controls[p.shift.unwrap()], Control::Pad("guide".into()));
         doc["shift"]["enabled"] = json!(false);
         let disabled = Profile::parse(&doc.to_string()).unwrap();
-        assert!(!disabled.shift_enabled);
         assert_eq!(disabled.shift, p.shift);
     }
 
     #[test]
-    fn keeps_disabled_shift_and_validates_suspension() {
+    fn ignores_legacy_shift_flag_and_validates_suspension() {
         let mut v: serde_json::Value = serde_json::from_str(BASE).unwrap();
         v["shift"] = serde_json::json!({"enabled":false,"modifier":"pad:misc1","bindings":{"pad:x":{"type":"onScreenKeyboard"}}});
         v["foregroundSuspension"] = serde_json::json!({"enabled":true,"executables":["GAME.EXE"]});
         let p = Profile::parse(&v.to_string()).unwrap();
-        assert!(
-            !p.shift_enabled
-                && p.shift.is_some()
-                && p.shift_map.len() == 1
-                && p.suspend.contains("game.exe")
-        );
+        assert!(p.shift.is_some() && p.shift_map.len() == 1 && p.suspend.contains("game.exe"));
         v["foregroundSuspension"]["executables"][0] = serde_json::json!("folder/game.exe");
         assert!(Profile::parse(&v.to_string()).is_err());
     }

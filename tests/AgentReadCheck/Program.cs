@@ -335,12 +335,16 @@ if (args is ["--profiles"])
     }
     var pad = new GamepadInfo(1, "Gamepad", true, 1, 16, 6, 1, [], [], false,
         ["pad:guide", "pad:back", "pad:paddle3", "RightStick"], Guid: guid);
-    var draft = new ProfileDraft(Read(AppliedProfile.Base.Json, guid));
+    var future = System.Text.Json.Nodes.JsonNode.Parse(AppliedProfile.Base.Json)!;
+    future["future"] = "preserved";
+    future["desktop"]!["cursor"]!["future"] = 42;
+    future["shift"]!["enabled"] = false;
+    var draft = new ProfileDraft(Read(future.ToJsonString(), guid));
     draft.Bind(2, "R5", new PadAction("Keyboard", "K"));
     var original = draft.Current;
     draft.Customize(pad, true);
     var custom = draft.Current;
-    if (custom.ActiveKey != guid || custom.Modifier != null || custom.ShiftEnabled ||
+    if (custom.ActiveKey != guid || custom.Modifier != null ||
         custom.Shortcut.Length != 0 || custom.Actions.ContainsKey((2,"R5")) ||
         custom.Actions.ContainsKey((1,"RightStick")) || !custom.Actions.ContainsKey((1,"LeftStick")) ||
         !custom.Actions.ContainsKey((2,"A")))
@@ -351,6 +355,11 @@ if (args is ["--profiles"])
     draft = new ProfileDraft(Read(draft.Current.Json, guid));
     if (draft.Current.Modifier != "pad:misc1" || draft.Current.Actions.ContainsKey((1,"A")))
         throw new InvalidDataException("Custom settings after reload");
+    var saved = System.Text.Json.Nodes.JsonNode.Parse(draft.Current.Json)!;
+    if (saved["future"]?.GetValue<string>() != "preserved" ||
+        saved["desktop"]?["cursor"]?["future"]?.GetValue<int>() != 42 ||
+        saved["shift"]?["enabled"]?.GetValue<bool>() != false)
+        throw new InvalidDataException("Unknown settings lost after reload");
     var shared = Read(draft.Current.Json, other);
     if (shared.HasCustomization || shared.Modifier != original.Modifier || shared.PauseOnFullscreen ||
         !shared.Actions.ContainsKey((1,"A")) || !shared.Actions.ContainsKey((2,"R5")))
@@ -661,7 +670,7 @@ static async Task CheckDraft(AgentClient client)
             d.Bind(1, "A", new("Keyboard", "Ctrl+Shift+Z", "Tap"));
             d.Bind(2, "R4", new("Mouse", "Middle click"));
             d.Bind(2, "L5", new("Open virtual keyboard", "Open virtual keyboard"));
-            d.Edit(root => { root["shift"]!["modifier"] = "pad:misc1"; root["shift"]!["enabled"] = true; });
+            d.Edit(root => root["shift"]!["modifier"] = "pad:misc1");
             d.Stick("LeftStick", "Scroll");
             var candidate = d.Current.Json;
             if (!d.Dirty || d.Current.Actions[(1,"RightStick")].Value != "Cursor" ||

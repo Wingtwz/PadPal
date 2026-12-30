@@ -83,6 +83,8 @@ public partial class MainWindow
         grid.Children.Add(right);
         var mode = StartupMode;
         left.Children.Add(ServiceCard(mode));
+        var startup = Setting(T("Enable layer when PadPal starts"), Preview.DesktopOnStart,
+            Editable ? enabled => Change(d => d.Edit(root => root["desktop"]!["enabled"] = enabled)) : null);
         var vibration = Setting(T("Vibrate on toggle"), Preview.VibrateOnToggle,
             Editable ? enabled => Change(d => d.Edit(root => root["desktop"]!["vibrateOnToggle"] = enabled)) : null);
         var games = Setting(T("Pause in full screen"), Preview.PauseOnFullscreen,
@@ -94,7 +96,7 @@ public partial class MainWindow
         browserRow.Margin = new Thickness(18, 0, 0, 0);
         browserRow.Opacity = browsers.IsEnabled ? 1 : .65;
         left.Children.Add(Card(T("Desktop"),
-            Row(T("Enable when agent starts"), Toggle("Desktop at startup")),
+            Row(T("Enable layer when PadPal starts"), startup),
             Row(T("Vibrate on toggle"), vibration),
             Row(T("Pause in full screen"), games, T("Shift remains available.")),
             browserRow));

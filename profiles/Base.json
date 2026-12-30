@@ -25,7 +25,6 @@
     }
   },
   "shift": {
-    "enabled": true,
     "modifier": "pad:guide",
     "bindings": {
       "pad:a": { "keys": ["MediaPlayPause"], "mode": "tap", "type": "keyboard" },

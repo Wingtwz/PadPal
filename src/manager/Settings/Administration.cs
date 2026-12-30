@@ -57,7 +57,7 @@ public partial class MainWindow
         if (mode == null)
             return Card(T("Service not installed"), Label(T("Run the PadPal installer to install or repair the Windows service."), 14));
         bool online = agent?.Mode == "service";
-        var description = T("Start with Windows to use the gamepad on the lock screen, at sign-in and on UAC prompts. When off, the service starts when you open the app and only controls the desktop.");
+        var description = T("Start with Windows to use the gamepad on the lock screen, at sign-in and on UAC prompts. If you turn this off, you'll need to open PadPal manually.");
         var auto = Setting(T("Start with Windows"), mode == 2, mode is 2 or 3 ?
             enabled => Manage(enabled ? "auto" : "manual", enabled ?
                 T("Gamepad input will be enabled for UAC, the lock screen and sign-in. The service will restart.") :
@@ -175,7 +175,6 @@ public partial class MainWindow
                 else
                 {
                     shift.Remove("keyboardKey");
-                    if (shift["modifier"] == null) shift["enabled"] = false;
                 }
             }), rebuild: false);
             button.Content = Caption();

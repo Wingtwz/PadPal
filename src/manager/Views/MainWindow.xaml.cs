@@ -305,17 +305,4 @@ public partial class MainWindow : Window
         if (muted) label.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
         return label;
     }
-
-    private CheckBox Toggle(string key)
-    {
-        if (key is "Desktop at startup" or "Shift")
-        {
-            bool shift = key == "Shift";
-            var toggle = new CheckBox { IsChecked = shift ? Preview.ShiftEnabled : Preview.DesktopOnStart, IsEnabled = Editable };
-            AutomationProperties.SetName(toggle, T(key));
-            toggle.Click += (_, _) => Change(d => d.Edit(root => root[shift ? "shift" : "desktop"]!["enabled"] = toggle.IsChecked == true));
-            return toggle;
-        }
-        throw new ArgumentOutOfRangeException(nameof(key));
-    }
 }

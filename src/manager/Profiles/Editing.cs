@@ -400,7 +400,6 @@ public partial class MainWindow
             Change(d => d.Edit(root =>
             {
                 root["shift"]!.AsObject().Remove("modifier");
-                if (root["shift"]!["keyboardKey"] == null) root["shift"]!["enabled"] = false;
             }));
         }
         else if (answer == "OK" && codes.Count > 0 && Preview.ShortcutError(shift, codes) == null)

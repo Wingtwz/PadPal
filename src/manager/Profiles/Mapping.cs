@@ -96,14 +96,6 @@ public partial class MainWindow
         Action<PadModel>? updateShortcut = null;
         if (section != 3)
         {
-            string key = section == 1 ? "Desktop at startup" : "Shift";
-            var toggle = Toggle(key);
-            toggle.Margin = new Thickness(13, 0, 0, 0);
-            toggle.ToolTip = section == 1
-                ? T("Enable the Desktop layer when PadPal starts.")
-                : T("Use the Shift layer while holding its modifier.");
-            ToolTipService.SetShowOnDisabled(toggle, true);
-            heading.Children.Add(toggle);
             var shortcut = ShortcutButton(section == 2, out updateShortcut);
             shortcut.HorizontalAlignment = HorizontalAlignment.Left;
             shortcut.Margin = new Thickness(14, 0, 0, 0);

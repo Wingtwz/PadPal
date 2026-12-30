@@ -95,7 +95,6 @@ internal sealed class ProfileDraft
             if (shift["modifier"] is JsonNode modifier && missing.Contains(modifier.GetValue<string>()))
             {
                 shift.Remove("modifier");
-                if (shift["keyboardKey"] == null) shift["enabled"] = false;
             }
             if (desktop["toggle"]!.AsArray().Any(code => missing.Contains(code!.GetValue<string>())))
                 desktop["toggle"] = new JsonArray();

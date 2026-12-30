@@ -413,22 +413,27 @@ fn show_menu(window: HWND) {
         }
         AppendMenuW(
             menu,
-            layer_flags(Some(DESKTOP_ON.load(Relaxed))),
+            MF_STRING,
             TOGGLE_DESKTOP as usize,
-            if english {
-                w!("Desktop layer")
-            } else {
-                w!("Capa Escritorio")
+            match (english, DESKTOP_ON.load(Relaxed)) {
+                (true, true) => w!("Pause Desktop layer"),
+                (true, false) => w!("Resume Desktop layer"),
+                (false, true) => w!("Pausar capa Escritorio"),
+                (false, false) => w!("Reanudar capa Escritorio"),
             },
         );
+        let shift = SHIFT_FLAGS.load(Relaxed);
         AppendMenuW(
             menu,
-            SHIFT_FLAGS.load(Relaxed),
+            shift & MF_GRAYED,
             TOGGLE_SHIFT as usize,
-            if english {
-                w!("Shift layer")
-            } else {
-                w!("Capa Shift")
+            match (english, shift) {
+                (true, MF_GRAYED) => w!("Shift layer unavailable"),
+                (false, MF_GRAYED) => w!("Capa Shift no disponible"),
+                (true, MF_CHECKED) => w!("Pause Shift layer"),
+                (false, MF_CHECKED) => w!("Pausar capa Shift"),
+                (true, _) => w!("Resume Shift layer"),
+                (false, _) => w!("Reanudar capa Shift"),
             },
         );
         AppendMenuW(menu, MF_SEPARATOR, 0, null());

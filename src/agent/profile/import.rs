@@ -135,7 +135,6 @@ fn recover_defaults(out: &mut Value, src: &Value) -> Result<(), String> {
         && src["desktop"]["bindings"].is_object()
         && src["shift"]["bindings"].is_object()
         && src["desktop"]["enabled"].is_boolean()
-        && src["shift"]["enabled"].is_boolean()
     {
         for layer in ["desktop", "shift"] {
             out[layer]["bindings"]
@@ -190,7 +189,7 @@ fn recover_defaults(out: &mut Value, src: &Value) -> Result<(), String> {
             apply(out, vec![(path, stick)]);
         }
     }
-    let shortcuts = fields(&["/desktop/toggle", "/shift/modifier", "/shift/enabled"]);
+    let shortcuts = fields(&["/desktop/toggle", "/shift/modifier"]);
     apply(out, fields(&["/shift/keyboardKey"]));
     apply(out, shortcuts);
 
