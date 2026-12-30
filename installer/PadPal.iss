@@ -27,6 +27,8 @@ Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
 Name: "en"; MessagesFile: "compiler:Default.isl"
 
 [CustomMessages]
+es.RuntimeTerms=Al pulsar «Instalar», aceptas las <a id="terms">condiciones de licencia de Microsoft .NET</a>.
+en.RuntimeTerms=By clicking Install, you accept the <a id="terms">Microsoft .NET license terms</a>.
 es.Changelog=Historial de cambios (en inglés)
 en.Changelog=Changelog
 es.Existing=Comprueba la ruta de instalación y que no haya otra copia de {#ProductName} instalada.
@@ -48,6 +50,7 @@ es.SetupServiceError=No se pudo registrar el servicio de {#ProductName}.
 en.SetupServiceError=Could not register the {#ProductName} service.
 
 [Files]
+Source: "DotNet-Licenses.txt"; Flags: dontcopy
 Source: "{#Payload}\Changelog.txt"; Flags: dontcopy
 Source: "{#Payload}\PadPal-Agent.exe"; DestName: "PadPal-UpdateHelper.exe"; Flags: dontcopy
 Source: "{#DesktopRuntime}"; DestName: "runtime.exe"; Flags: dontcopy noencryption nocompression
@@ -80,6 +83,55 @@ const
   UninstallKey = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PadPal_is1';
 var
   Updating, Prepared, Activated, Committed, Extracted: Boolean;
+
+procedure ShowRuntimeTerms(Sender: TObject; const Link: string; LinkType: TSysLinkType);
+var
+  Dialog: TSetupForm;
+  Terms: TNewMemo;
+  CloseButton: TNewButton;
+begin
+  if not FileExists(ExpandConstant('{tmp}\DotNet-Licenses.txt')) then
+    ExtractTemporaryFile('DotNet-Licenses.txt');
+  Dialog := CreateCustomForm(WizardForm.ClientWidth, WizardForm.ClientHeight, False, True);
+  try
+    Dialog.Caption := 'Microsoft .NET';
+    CloseButton := TNewButton.Create(Dialog);
+    CloseButton.Parent := Dialog;
+    CloseButton.Caption := SetupMessage(msgButtonOK);
+    CloseButton.SetBounds(Dialog.ClientWidth - WizardForm.NextButton.Width - ScaleX(16),
+      Dialog.ClientHeight - WizardForm.NextButton.Height - ScaleY(16),
+      WizardForm.NextButton.Width, WizardForm.NextButton.Height);
+    CloseButton.ModalResult := mrOk;
+    CloseButton.Cancel := True;
+    CloseButton.Default := True;
+    Terms := TNewMemo.Create(Dialog);
+    Terms.Parent := Dialog;
+    Terms.SetBounds(ScaleX(16), ScaleY(16), Dialog.ClientWidth - ScaleX(32),
+      CloseButton.Top - ScaleY(32));
+    Terms.ReadOnly := True;
+    Terms.ScrollBars := ssVertical;
+    Terms.Lines.LoadFromFile(ExpandConstant('{tmp}\DotNet-Licenses.txt'));
+    Dialog.ShowModal;
+  finally
+    Dialog.Free;
+  end;
+end;
+
+procedure InitializeWizard;
+var
+  Notice: TNewLinkLabel;
+begin
+  Notice := TNewLinkLabel.Create(WizardForm);
+  Notice.AutoSize := False;
+  Notice.Caption := CustomMessage('RuntimeTerms');
+  Notice.OnLinkClick := @ShowRuntimeTerms;
+  Notice.Parent := WizardForm.ReadyPage;
+  Notice.Left := WizardForm.ReadyMemo.Left;
+  Notice.Width := WizardForm.ReadyMemo.Width;
+  Notice.AdjustHeight;
+  Notice.Top := WizardForm.ReadyMemo.Top + WizardForm.ReadyMemo.Height - Notice.Height;
+  WizardForm.ReadyMemo.Height := Notice.Top - WizardForm.ReadyMemo.Top - ScaleY(8);
+end;
 
 function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo,
   MemoComponentsInfo, MemoGroupInfo, MemoTasksInfo: String): String;
