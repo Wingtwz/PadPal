@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.1] - 2027-01-02
+
 ### Fixed
 
 - On the on-screen keyboard, holding the selected key, space or backspace now repeats at the Windows keyboard rate. Moving the selection stops the selected key from repeating.
@@ -106,7 +108,8 @@
 
 - Added initial PadPal implementation with basic features.
 
-[Unreleased]: https://github.com/Wingtwz/PadPal/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/Wingtwz/PadPal/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/Wingtwz/PadPal/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/Wingtwz/PadPal/compare/v0.2.2...v0.3.0
 [0.2.2]: https://github.com/Wingtwz/PadPal/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/Wingtwz/PadPal/compare/v0.2.0...v0.2.1
