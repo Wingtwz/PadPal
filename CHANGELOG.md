@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- On the on-screen keyboard, holding the selected key, space or backspace now repeats at the Windows keyboard rate. Moving the selection stops the selected key from repeating.
 - In **Hold** mode, typing, navigation and volume keys now repeat at the delay and speed set in Windows. Mute and playback controls still act once per press.
 - Action labels in Desktop and Shift are easier to match to gamepad controls, with fewer crossing lines even when many actions are assigned.
 

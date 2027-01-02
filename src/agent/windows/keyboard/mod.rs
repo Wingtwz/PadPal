@@ -121,6 +121,7 @@ impl Keyboard {
         profile: &Profile,
         down: &[bool],
         trigger: Option<usize>,
+        timing: (Duration, Duration),
     ) -> bool {
         let position_axis = profile.scroll.as_ref().map_or_else(
             || {
@@ -143,7 +144,7 @@ impl Keyboard {
                 }
             }
             Self::Open(overlay) => {
-                if !overlay.update(down, pad.keyboard_buttons().unwrap_or_default()) {
+                if !overlay.update(down, pad.keyboard_buttons().unwrap_or_default(), timing) {
                     *self = Self::AwaitRelease;
                 } else {
                     overlay.reposition([pad.axis(position_axis), pad.axis(position_axis + 1)]);
@@ -171,17 +172,192 @@ impl Keyboard {
     }
 }
 
-pub(super) struct Overlay {
-    window: HWND,
-    target: HWND,
-    trigger: usize,
-    trigger_down: bool,
+struct KeyboardInput {
     previous: [bool; 8],
     repeat_at: [Option<Instant>; 8],
     symbols: bool,
     upper: bool,
     row: usize,
     col: usize,
+}
+
+impl KeyboardInput {
+    fn new(previous: [bool; 8]) -> Self {
+        Self {
+            previous,
+            repeat_at: [None; 8],
+            symbols: false,
+            upper: false,
+            row: 1,
+            col: 0,
+        }
+    }
+
+    fn press(
+        &mut self,
+        buttons: [bool; 8],
+        now: Instant,
+        timing: (Duration, Duration),
+        english: bool,
+    ) -> Option<char> {
+        let held_select = self.previous[0];
+        let previous_col = self.col;
+        let [select, up, lower, left, right, backspace, space, shift] = std::array::from_fn(|i| {
+            if !buttons[i] {
+                self.repeat_at[i] = None;
+                return false;
+            }
+            let (delay, interval) = match i {
+                1..=4 => (Duration::from_millis(360), Duration::from_millis(85)),
+                7 => return !self.previous[i], // Shift toggles once per press.
+                _ => timing,
+            };
+            if !self.previous[i] {
+                self.repeat_at[i] = Some(now + delay);
+                return true;
+            }
+            if let Some(next) = self.repeat_at[i].filter(|&next| now >= next) {
+                // Keep the typing cadence without replaying missed events.
+                self.repeat_at[i] = Some(if (1..=4).contains(&i) || next + interval <= now {
+                    now + interval
+                } else {
+                    next + interval
+                });
+                return true;
+            }
+            false
+        });
+        self.previous = buttons;
+        self.upper ^= shift;
+        let previous_row = self.row;
+        self.row = (self.row + usize::from(lower))
+            .saturating_sub(usize::from(up))
+            .min(LAYOUTS[0][0].len() - 1);
+        if previous_row != self.row {
+            let action_row = LAYOUTS[0][0].len() - 1;
+            if self.row == action_row {
+                self.col = [0, 0, 1, 2, 2, 2, 2, 3, 4, 4][self.col];
+            } else if previous_row == action_row {
+                self.col = [0, 2, 4, 7, 8][self.col];
+            }
+        }
+        let row = rows(english, self.symbols, self.upper)[self.row];
+        self.col = (self.col + usize::from(right))
+            .saturating_sub(usize::from(left))
+            .min(row.chars().count() - 1);
+        // Movement takes priority even on the frame a repeat is due.
+        let cancel = held_select && (previous_row, previous_col) != (self.row, self.col);
+        if cancel {
+            self.repeat_at[0] = None;
+        }
+        let mut key = if select && !cancel {
+            row.chars().nth(self.col)
+        } else {
+            None
+        };
+        if key == Some('\0') {
+            self.repeat_at[0] = None;
+            self.symbols = !self.symbols;
+            self.upper = false;
+            key = None;
+        }
+        if backspace {
+            key = Some('\u{8}');
+        }
+        if space {
+            key = Some(' ');
+        }
+        key
+    }
+}
+
+#[cfg(test)]
+mod input_tests {
+    use super::*;
+
+    fn press(input: &mut KeyboardInput, start: Instant, ms: u64, held: &[usize]) -> Option<char> {
+        input.press(
+            std::array::from_fn(|i| held.contains(&i)),
+            start + Duration::from_millis(ms),
+            (Duration::from_millis(500), Duration::from_millis(40)),
+            false,
+        )
+    }
+
+    #[test]
+    fn typing_and_shortcuts_use_keyboard_timing() {
+        let start = Instant::now();
+        for (button, row, col, key) in [
+            (0, 1, 0, 'q'),
+            (0, 4, 1, '\t'),
+            (0, 4, 2, ' '),
+            (0, 4, 3, '\r'),
+            (0, 4, 4, '\u{8}'),
+            (5, 1, 0, '\u{8}'),
+            (6, 1, 0, ' '),
+        ] {
+            let mut input = KeyboardInput::new([false; 8]);
+            input.row = row;
+            input.col = col;
+            for (ms, expected) in [
+                (0, true),
+                (499, false),
+                (500, true),
+                (539, false),
+                (540, true),
+                (900, true),
+                (901, false),
+            ] {
+                assert_eq!(
+                    press(&mut input, start, ms, &[button]),
+                    expected.then_some(key)
+                );
+            }
+            assert_eq!(press(&mut input, start, 940, &[]), None);
+            assert_eq!(press(&mut input, start, 941, &[button]), Some(key));
+        }
+    }
+
+    #[test]
+    fn movement_cancels_select_until_release_and_keeps_navigation_timing() {
+        let mut input = KeyboardInput::new([false; 8]);
+        let start = Instant::now();
+        assert_eq!(press(&mut input, start, 0, &[0]), Some('q'));
+        for (ms, col) in [(500, 1), (859, 1), (860, 2), (944, 2), (945, 3)] {
+            assert_eq!(press(&mut input, start, ms, &[0, 4]), None);
+            assert_eq!(input.col, col);
+        }
+        assert_eq!(press(&mut input, start, 1100, &[0]), None);
+        press(&mut input, start, 1101, &[]);
+        assert_eq!(press(&mut input, start, 1102, &[0]), Some('r'));
+    }
+
+    #[test]
+    fn opening_buttons_and_layout_toggles_never_repeat() {
+        let start = Instant::now();
+        let mut input = KeyboardInput::new([true; 8]);
+        for ms in [0, 600] {
+            assert_eq!(press(&mut input, start, ms, &[0]), None);
+        }
+        input.row = 4;
+        press(&mut input, start, 601, &[]);
+        for ms in [602, 1102] {
+            assert_eq!(press(&mut input, start, ms, &[0]), None);
+            assert!(input.symbols);
+        }
+        for ms in [1103, 1603] {
+            assert_eq!(press(&mut input, start, ms, &[7]), None);
+            assert!(input.upper);
+        }
+    }
+}
+
+pub(super) struct Overlay {
+    window: HWND,
+    target: HWND,
+    trigger: usize,
+    trigger_down: bool,
+    input: KeyboardInput,
     work: RECT,
     size: [i32; 2],
     position_sector: Option<i32>,
@@ -338,12 +514,7 @@ impl Overlay {
                 target,
                 trigger,
                 trigger_down: true,
-                previous,
-                repeat_at: [None; 8],
-                symbols: false,
-                upper: false,
-                row: 1,
-                col: 0,
+                input: KeyboardInput::new(previous),
                 work,
                 size: [width, height],
                 position_sector: None,
@@ -373,69 +544,20 @@ impl Overlay {
         }
     }
 
-    fn update(&mut self, down: &[bool], buttons: [bool; 8]) -> bool {
+    fn update(&mut self, down: &[bool], buttons: [bool; 8], timing: (Duration, Duration)) -> bool {
         let close = down[self.trigger] && !self.trigger_down;
         self.trigger_down = down[self.trigger];
         if close || unsafe { GetForegroundWindow() } != self.target {
             return false;
         }
-        let now = Instant::now();
-        let [select, up, lower, left, right, backspace, space, shift] = std::array::from_fn(|i| {
-            if !buttons[i] {
-                self.repeat_at[i] = None;
-                return false;
-            }
-            if !self.previous[i] {
-                if (1..=5).contains(&i) {
-                    self.repeat_at[i] = Some(now + Duration::from_millis(360));
-                }
-                return true;
-            }
-            if self.repeat_at[i].is_some_and(|next| now >= next) {
-                self.repeat_at[i] = Some(now + Duration::from_millis(85));
-                return true;
-            }
-            false
-        });
-        self.previous = buttons;
-        self.upper ^= shift;
-        let previous_row = self.row;
-        self.row = (self.row + usize::from(lower))
-            .saturating_sub(usize::from(up))
-            .min(LAYOUTS[0][0].len() - 1);
-        if previous_row != self.row {
-            let action_row = LAYOUTS[0][0].len() - 1;
-            if self.row == action_row {
-                self.col = [0, 0, 1, 2, 2, 2, 2, 3, 4, 4][self.col];
-            } else if previous_row == action_row {
-                self.col = [0, 2, 4, 7, 8][self.col];
-            }
-        }
-        let row = rows(self.appearance.english(), self.symbols, self.upper)[self.row];
-        self.col = (self.col + usize::from(right))
-            .saturating_sub(usize::from(left))
-            .min(row.chars().count() - 1);
-        let mut key = if select {
-            row.chars().nth(self.col)
-        } else {
-            None
-        };
-        if key == Some('\0') {
-            self.symbols = !self.symbols;
-            self.upper = false;
-            key = None;
-        }
-        if backspace {
-            key = Some('\u{8}');
-        }
-        if space {
-            key = Some(' ');
-        }
+        let key = self
+            .input
+            .press(buttons, Instant::now(), timing, self.appearance.english());
         unsafe {
             let selection = self.appearance.state()
-                | (self.row * 16 + self.col) as isize
-                | ((self.upper as isize) << 8)
-                | ((self.symbols as isize) << 9);
+                | (self.input.row * 16 + self.input.col) as isize
+                | ((self.input.upper as isize) << 8)
+                | ((self.input.symbols as isize) << 9);
             if GetWindowLongPtrW(self.window, GWLP_USERDATA) != selection {
                 SetWindowLongPtrW(self.window, GWLP_USERDATA, selection);
                 InvalidateRect(self.window, null(), 0);

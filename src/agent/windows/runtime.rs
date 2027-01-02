@@ -453,7 +453,8 @@ fn run_agent(
                 None
             };
             let was_open = keyboard.is_open();
-            let intercepted = keyboard.consume(pad, &engine.profile, &down, trigger);
+            let intercepted =
+                keyboard.consume(pad, &engine.profile, &down, trigger, output.repeat_timing());
             let (desktop, changed) = if let Some(opening_control) = keyboard.opening_control() {
                 if !was_open {
                     keyboard_reserved = pad.keyboard_reserved();
