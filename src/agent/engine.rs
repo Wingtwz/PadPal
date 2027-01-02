@@ -2,11 +2,35 @@ use crate::profile::{Action, MouseButton, Profile};
 use std::time::{Duration, Instant};
 
 pub trait Output {
+    fn repeat_timing(&self) -> (Duration, Duration) {
+        (Duration::from_millis(500), Duration::from_millis(33))
+    }
+
     fn key(&mut self, key: u16, pressed: bool) -> bool;
     fn mouse_button(&mut self, button: MouseButton, pressed: bool) -> bool;
 }
 
+// Opt in by Windows virtual-key code so new special keys default to a single press.
+fn repeats_on_hold(key: u16) -> bool {
+    matches!(
+        key,
+        0x08 | 0x09 | 0x0c | 0x0d | 0x1b // Backspace, Tab, Clear, Enter, Escape
+        | 0x20..=0x28 | 0x2e // Space, navigation and Delete
+        | 0x30..=0x39 | 0x41..=0x5a // Digits and letters
+        | 0x60..=0x6f | 0x70..=0x87 // Numeric keypad and F1-F24
+        | 0xae | 0xaf // Volume down and up
+        | 0xba..=0xc0 | 0xdb..=0xdf | 0xe2 // Layout-specific punctuation
+    )
+}
+
+struct KeyRepeat {
+    key: u16,
+    next: Instant,
+    interval: Duration,
+}
+
 pub struct Engine {
+    repeat: Option<KeyRepeat>,
     pub(crate) profile: Profile,
     pub desktop_on: bool,
     pub shift_on: bool,
@@ -34,6 +58,7 @@ impl Engine {
             shortcut_started: None,
             pending: vec![None; profile.controls.len()],
             holds: vec![None; profile.controls.len()],
+            repeat: None,
             pressed: Vec::new(),
             desired: Vec::new(),
             pressed_mouse: Vec::new(),
@@ -84,6 +109,7 @@ impl Engine {
         self.initialized = false;
         self.shortcut_started = None;
         self.pending.fill(None);
+        self.repeat = None;
         self.holds.fill(None);
         self.desired.clear();
         self.desired_mouse.clear();
@@ -222,13 +248,41 @@ impl Engine {
                 _ => unreachable!(),
             }
         }
+        let mut new_key = None;
         if !apply(&mut self.pressed, &self.desired, |k, down| {
+            // Only the most recently pressed eligible key repeats.
+            if down && repeats_on_hold(k) {
+                new_key = Some(k);
+            }
             output.key(k, down)
         }) || !apply(&mut self.pressed_mouse, &self.desired_mouse, |b, down| {
             output.mouse_button(b, down)
         }) {
             self.reset(output);
             return (desktop, changed);
+        }
+
+        if let Some(key) = new_key {
+            let (delay, interval) = output.repeat_timing();
+            self.repeat = Some(KeyRepeat {
+                key,
+                next: now + delay,
+                interval,
+            });
+        } else if let Some(repeat) = &mut self.repeat {
+            if !self.desired.contains(&repeat.key) {
+                self.repeat = None;
+            } else if now >= repeat.next {
+                if !output.key(repeat.key, true) {
+                    self.reset(output);
+                    return (desktop, changed);
+                }
+                // Preserve cadence across polling jitter without replaying missed events.
+                repeat.next += repeat.interval;
+                if repeat.next <= now {
+                    repeat.next = now + repeat.interval;
+                }
+            }
         }
 
         for (index, &active) in down.iter().enumerate() {
@@ -841,6 +895,105 @@ mod tests {
         assert_eq!(step(false, false, 600), [(Left, false)]);
         assert!(step(true, true, 700).is_empty());
         assert!(step(false, false, 800).is_empty());
+    }
+
+    #[test]
+    fn hold_repeats_volume_but_skips_special_keys() {
+        for name in [
+            "Ctrl",
+            "Alt",
+            "AltGr",
+            "Shift",
+            "Win",
+            "CapsLock",
+            "NumLock",
+            "ScrollLock",
+            "Pause",
+            "PrintScreen",
+            "Apps",
+            "Insert",
+            "BrowserBack",
+            "BrowserForward",
+            "VolumeMute",
+            "MediaPlayPause",
+            "MediaStop",
+            "MediaNextTrack",
+            "MediaPreviousTrack",
+            "VolumeUp",
+            "VolumeDown",
+        ] {
+            let profile = Profile::parse(
+                &r#"{"version":1,"name":"Test",
+                "desktop":{"enabled":true,"toggle":["button:0"],"bindings":{
+                    "button:1":{"type":"keyboard","keys":["KEY"],"mode":"hold"}}},
+                "shift":{"enabled":false,"bindings":{}}}"#
+                    .replace("KEY", name),
+            )
+            .unwrap();
+            let mut engine = Engine::new(&profile);
+            let mut out = Recording::default();
+            let start = Instant::now();
+            for (ms, held) in [(0, false), (1, true), (600, true), (700, false)] {
+                engine.update(
+                    &[false, held],
+                    false,
+                    start + Duration::from_millis(ms),
+                    &mut out,
+                );
+            }
+            let key = out.0[0].0;
+            if matches!(name, "VolumeUp" | "VolumeDown") {
+                assert_eq!(out.0, [(key, true), (key, true), (key, false)], "{name}");
+            } else {
+                assert_eq!(out.0, [(key, true), (key, false)], "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn hold_repeats_only_the_key_until_release() {
+        let profile = Profile::parse(
+            r#"{"version":1,"name":"Test",
+            "desktop":{"enabled":true,"toggle":["button:0"],"bindings":{
+                "button:1":{"type":"keyboard","keys":["Ctrl","A"],"mode":"hold"}}},
+            "shift":{"enabled":false,"bindings":{}}}"#,
+        )
+        .unwrap();
+        let mut engine = Engine::new(&profile);
+        let mut out = Recording::default();
+        let start = Instant::now();
+        for (ms, held, count) in [
+            (0, false, 0),
+            (1, true, 2),
+            (500, true, 2),
+            (501, true, 3),
+            (533, true, 3),
+            (534, true, 4),
+            (900, true, 5),
+            (901, true, 5),
+            (933, false, 7),
+            (999, false, 7),
+        ] {
+            engine.update(
+                &[false, held],
+                false,
+                start + Duration::from_millis(ms),
+                &mut out,
+            );
+            assert_eq!(out.0.len(), count, "at {ms} ms");
+        }
+        assert_eq!(
+            out.0,
+            [
+                (0xa2, true),
+                (65, true),
+                (65, true),
+                (65, true),
+                (65, true),
+                (65, false),
+                (0xa2, false)
+            ]
+        );
     }
 
     #[test]

@@ -92,6 +92,8 @@ Want to use the D-pad to adjust the volume and still use it to navigate menus? A
 
 ![Keyboard with Additional keys enabled and Vol+ selected](docs/screenshots/volume-en.png)
 
+Choose **Hold** to repeat a key while you hold the gamepad button. PadPal uses the keyboard repeat delay and speed set in Windows.
+
 In **Shift**, select **Button** to choose which button to hold when using shortcuts.
 
 To identify an extra button, open **Gamepad** and press it to see which label lights up. Look for that label under **Additional controls** in Desktop or Shift.

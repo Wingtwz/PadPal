@@ -56,6 +56,7 @@ static EXIT_REQUESTED: AtomicBool = AtomicBool::new(false);
 static OPEN_REQUESTED: AtomicBool = AtomicBool::new(false);
 static HAS_MANAGER: AtomicBool = AtomicBool::new(false);
 static ICON_REGISTERED: AtomicBool = AtomicBool::new(false);
+static SETTINGS_CHANGED: AtomicBool = AtomicBool::new(false);
 static ICON_DIRTY: AtomicBool = AtomicBool::new(false);
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 
@@ -231,6 +232,10 @@ impl Tray {
         EXIT_REQUESTED.store(true, Relaxed);
     }
 
+    pub fn take_settings_change(&self) -> bool {
+        SETTINGS_CHANGED.swap(false, Relaxed)
+    }
+
     pub fn take_open_request(&self) -> bool {
         OPEN_REQUESTED.swap(false, Relaxed)
     }
@@ -363,6 +368,9 @@ unsafe extern "system" fn window_proc(
             0
         }
         WM_SETTINGCHANGE | WM_THEMECHANGED | WM_DPICHANGED => {
+            if message == WM_SETTINGCHANGE {
+                SETTINGS_CHANGED.store(true, Relaxed);
+            }
             ICON_DIRTY.store(true, Relaxed);
             0
         }

@@ -92,6 +92,8 @@ Imagina que quieres subir y bajar el volumen con la cruceta y seguir usándola p
 
 ![Teclado con las teclas adicionales visibles y Vol+ seleccionado](docs/screenshots/volume-es.png)
 
+Elige **Mantener** para repetir una tecla mientras mantienes pulsado el botón del mando. PadPal usa el retardo y la velocidad de repetición del teclado configurados en Windows.
+
 En **Shift**, selecciona **Botón** para elegir qué botón mantener pulsado al usar los atajos.
 
 Para identificar un botón extra, abre **Mando** y púlsalo para ver qué etiqueta se ilumina. Después, busca esa etiqueta en **Controles adicionales** de Escritorio o Shift.

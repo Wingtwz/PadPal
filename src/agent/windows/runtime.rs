@@ -129,7 +129,7 @@ fn run_agent(
     let mut engine = Engine::new(profile);
     let mut keyboard = keyboard::Keyboard::default();
     let mut gamepad_filter = gamepad_filter::Filter::default();
-    let mut output = WindowsOutput::default();
+    let mut output = WindowsOutput::new();
     let protected = service_stop.is_some() && padpal_shared::windows::service_config::automatic();
     let mut secure_requested = false;
     let mut lock_input = LockInput::default();
@@ -168,6 +168,9 @@ fn run_agent(
         let now = Instant::now();
         if limit.is_some_and(|duration| now.duration_since(start) >= duration) {
             break Ok(());
+        }
+        if tray.take_settings_change() {
+            output.refresh_repeat_timing();
         }
         if tray.take_open_request() {
             if let Some(image) = manager.as_ref() {

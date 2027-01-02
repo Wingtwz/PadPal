@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- In **Hold** mode, typing, navigation and volume keys now repeat at the delay and speed set in Windows. Mute and playback controls still act once per press.
 - Action labels in Desktop and Shift are easier to match to gamepad controls, with fewer crossing lines even when many actions are assigned.
 
 ## [0.3.0] - 2026-12-30
